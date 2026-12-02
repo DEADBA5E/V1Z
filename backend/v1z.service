@@ -1,0 +1,19 @@
+[Unit]
+Description=V1Z projectM visuals and now-playing HUD on the projector
+After=deadca7-compositor.service deadca7-onair.service deadca7-recorder.service
+Requires=deadca7-compositor.service
+Wants=deadca7-onair.service deadca7-recorder.service
+# V1Z replaces these two on the same output.
+Conflicts=deadca7-visualizer-hdmi-a-2.service deadca7-kiosk-hdmi-a-2.service
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=SDL_VIDEODRIVER=wayland
+ExecStart=%h/.local/bin/v1z -render-scale 0.75
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
