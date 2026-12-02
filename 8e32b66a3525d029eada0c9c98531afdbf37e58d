@@ -1,0 +1,60 @@
+{
+  "base": "3ed985809f46baa5922b5f86aed0f4a5cb7d6197",
+  "commit": "9f02daea26df76d3e4932c203554014c82f44cde",
+  "cost_usd": 2.0265884,
+  "findings": [
+    {
+      "file": "backend/api.go",
+      "line": 48,
+      "message": "Only an upper bound is applied to `w`. With `?w=1` the height `width*9/16` is 0, so `Snapshot` allocates an empty buffer and `\u0026buf[0]` panics. Widths below 16 never succeed either, because C clamps the frame to at least 16 pixels, which is bigger than the Go buffer, so those requests wait 1s and return 503. Clamp the width to the same minimum the renderer uses, or size the buffer from what C will produce.",
+      "severity": "blocking"
+    },
+    {
+      "file": "backend/audio.go",
+      "line": 72,
+      "message": "`readSocket` pushes every chunk to the renderer, including silent ones. When the V10 is connected but silent and a deck is playing (the case the synthetic kick exists for), projectM gets the synth kick interleaved with an equal amount of silent PCM, about 2x real-time audio. This breaks the kick's timing and weakens beat detection. Only push socket PCM while it is the live source, or drop it when its level is below the threshold.",
+      "severity": "blocking"
+    },
+    {
+      "file": "backend/render.cpp",
+      "line": 223,
+      "message": "The blackout quad is drawn before the now-playing card and the REC pill, so the card and REC light stay visible during blackout. The UI tells users blackout will 'Fade the projector to black'. Draw the blackout rect last, or scale the HUD alpha by brightness.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/show.go",
+      "line": 251,
+      "message": "When a manual take fails, `s.current` and the persisted state still name the failed preset, while projectM keeps showing the previous one. The Program view and the live marker report the wrong preset, and after a restart v1z tries the failed preset again. Restore the previous current preset on a non-auto failure.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/show.go",
+      "line": 254,
+      "message": "With `skipProblems` off, failed presets stay candidates. If there is only one candidate, or all candidates fail, `nextLocked(true)` reloads a failing preset on every frame. That loops forever and floods the log with 'preset failed'. Skip presets in `s.failed` during auto-advance even when `skipProblems` is false.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/render.cpp",
+      "line": 697,
+      "message": "Snapshot requests share one global slot. A second client, like a browser next to V1Z.app, can overwrite the requested size or take the other client's frame by resetting `snapshotReadyW`, so the first request times out with 503 after a second. Either serialise `Renderer.Snapshot` with a mutex or tag each request so a client only takes its own frame.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/audio.go",
+      "line": 55,
+      "message": "Each successful PCM connection starts a goroutine that waits only on `ctx.Done()`, so every recorder reconnect leaks one goroutine for the life of the process. Close the connection from a per-connection context, or use `context.AfterFunc` and call its stop function when the read loop exits.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/api.go",
+      "line": 87,
+      "message": "The control API listens on `:8790` with no auth, and the POST handlers decode JSON whatever the Content-Type. Any web page opened in a browser on the venue LAN can send a simple text/plain POST that blacks out the projector or changes settings. Requiring `Content-Type: application/json` blocks these cross-site simple requests cheaply.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds the v1z projectM renderer (Go and cgo) with onair/dbserver now-playing data, PCM or synthetic audio, a rotation API, and the V1Z.app Mac remote. The structure is sound, but there are a few real bugs: the snapshot endpoint can panic, the synthetic kick gets mixed with silent recorder PCM, and blackout leaves the HUD visible.",
+  "tree": "8e32b66a3525d029eada0c9c98531afdbf37e58d",
+  "version": 1
+}
