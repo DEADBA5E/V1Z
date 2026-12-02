@@ -1,0 +1,36 @@
+{
+  "base": "3ed985809f46baa5922b5f86aed0f4a5cb7d6197",
+  "commit": "f75ee5854c8b525337c244f916fb4c690c02ee30",
+  "cost_usd": 1.5473645999999999,
+  "findings": [
+    {
+      "file": "Makefile",
+      "line": 16,
+      "message": "On Darwin, `all` includes `frontend`, which runs `cd frontend \u0026\u0026 swift build`. No frontend/ directory exists in this commit, so plain `make` on a Mac fails after building projectM. Drop `frontend` (and the `run` target) until the app lands.",
+      "severity": "blocking"
+    },
+    {
+      "file": "README.md",
+      "line": 82,
+      "message": "The README describes V1Z.app, `make run`, the cue/program monitors and keyboard shortcuts, but this commit ships no frontend. Readers will follow instructions that can't work. Move this section to the commit that adds frontend/.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/onair.go",
+      "line": 345,
+      "message": "When the timeout fires, the goroutine running fromDBServer is abandoned. If the CDJ accepts the connection but never answers Menu/Request, that goroutine and its TCP connection stay open indefinitely, and each new track on an unresponsive player leaks another. Put a deadline on the dbserver connection, or close it on timeout.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/go.mod",
+      "line": 9,
+      "message": "main.go, onair.go and render_stub.go import github.com/cockroachdb/errors directly, but go.mod marks it `// indirect`. `go mod tidy` will rewrite go.mod, and any tidy check in CI or hooks will flag it. Move it to the direct require block.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds the v1z backend: a Go and cgo projectM renderer with artwork grading and a now-playing HUD, onair/Pro DJ Link metadata, PCM or synthesised audio, downbeat preset rotation, and an HTTP control API, plus god CI and hooks. The Go logic holds up, but the Makefile and README point to a frontend/ directory that isn't in this commit, so the default `make` fails on a Mac.",
+  "tree": "83f139dad72a9db3a7a3be20baa38dc3dfcb8e5f",
+  "version": 1
+}
