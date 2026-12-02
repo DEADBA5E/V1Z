@@ -1,11 +1,12 @@
 # V1Z
 
 projectM visuals for DJ sets: a portable renderer backend (Linux and macOS) that
-drives the projector.
+drives the projector, and a Mac app frontend that VJs it.
 
 | Directory | What |
 | --- | --- |
 | `backend/` | `v1z`: Go + C++ (cgo) renderer and control API. Fullscreen on the nuc, windowed for development on a Mac. |
+| `frontend/` | `V1Z.app`: SwiftUI remote with a local projectM cue monitor. |
 | `third_party/projectm` | projectM, pinned submodule, built once as a static library for both. |
 
 ```
@@ -81,6 +82,24 @@ projector with simple cross-site requests.
 
 `scope` is a family path (`"Reaction"`, `"Reaction/Feedback"`), `""` for
 everything, or `"@favorites"`.
+
+## Frontend (`frontend/`)
+
+```sh
+make run           # builds projectM (once), the app, and opens build/V1Z.app
+```
+
+Sidebar families (▶ cycles a family on the projector), a searchable preset list
+with the nuc profiling flags, a **Cue** monitor that renders the selected preset
+locally, and a **Program** monitor mirroring the projector. Double-click or
+Return takes a preset live.
+
+Keys: ←/→ preset · Space random · ↑/↓ family · Return take cue · B blackout ·
+A auto-advance · H HUD · F favourite.
+
+The cue monitor reads presets from
+`~/Library/Application Support/DEADCA7/presets-cream-of-the-crop` (the same
+Cream of the Crop pack the nuc uses); change it from the cue panel.
 
 projectM is pinned as a submodule in `third_party/projectm` (master, for
 `projectm_opengl_render_frame_fbo` and `projectm_set_frame_time`).
