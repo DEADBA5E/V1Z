@@ -1,0 +1,42 @@
+{
+  "base": "85b1ca2491d135898ff952a2e41b267736613d82",
+  "commit": "da1a061b27b794e2c650f3bd6a243d0f3425b12f",
+  "cost_usd": 0.9866812999999999,
+  "findings": [
+    {
+      "file": "frontend/Sources/V1Z/NucClient.swift",
+      "line": 65,
+      "message": "`families: [String]` is not optional, but the backend's `Library.Families` and `Presets` are nil slices when the library is empty, so Go sends `null`. Decoding then fails on every poll, and the app reports the projector as offline instead of showing an empty library. Make these fields optional, or have the backend always send `[]`.",
+      "severity": "advice"
+    },
+    {
+      "file": "frontend/Sources/V1Z/RemoteModel.swift",
+      "line": 226,
+      "message": "The rule `settingsInFlight == 1` applies whichever response finishes last, not the newest request. If two slider POSTs return out of order, the older settings get applied and the control snaps back to a stale value until the next change. Tag each request with a sequence number and only apply the latest one.",
+      "severity": "advice"
+    },
+    {
+      "file": "frontend/Sources/V1Z/RemoteModel.swift",
+      "line": 279,
+      "message": "The local key monitor captures ←/→/↑/↓, Space and Return whenever no text field has focus. So when the preset list or a toggle has focus, arrow keys and Space change the live projector instead of moving the list selection or pressing the focused control. During a set this makes accidental live changes easy, and the list can't be browsed from the keyboard to cue a preset.",
+      "severity": "advice"
+    },
+    {
+      "file": "frontend/Sources/VJEngine/VJEngine.mm",
+      "line": 420,
+      "message": "The render loop runs projectM at 60 fps and 960×540 from app launch, even when nothing is cued, the cue view is hidden, or the app is in the background. This keeps the Mac's GPU busy for no benefit. Pause rendering when no surface is attached, or start the engine on the first cue.",
+      "severity": "advice"
+    },
+    {
+      "file": "frontend/Sources/V1Z/NucClient.swift",
+      "line": 0,
+      "message": "No test checks that the Swift models decode real backend JSON from `/api/state` and `/api/presets`, or that `buildFamilies` behaves correctly. Any field rename or `null` slice on the Go side will silently break the remote, so a fixture-based decode test is worth adding.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds a SwiftUI Mac remote (V1Z.app) that drives the backend's control API, with a local projectM cue monitor and Makefile targets to build and run it. It works for the normal case, but a few edge cases can break the connection or send unintended changes to the projector.",
+  "tree": "5e9a30ca57de06e62b7323b692c49651f2a548a3",
+  "version": 1
+}
