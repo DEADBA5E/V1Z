@@ -29,6 +29,7 @@ github.com/DEADBA5E/V1Z/backend
       master
       nothing playing
     late title
+    late title while loading
     snapshot
     track file
       no path

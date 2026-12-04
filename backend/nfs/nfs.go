@@ -16,6 +16,7 @@ import (
 
 const (
 	BlockSize = 32768
+	MaxRead   = 8192
 	NFSPort   = 2049
 )
 
@@ -253,9 +254,16 @@ func (f *File) block(i int64) ([]byte, error) {
 	if f.fetched+int64(count) > f.budget {
 		return nil, errors.WithStack(ErrBudget)
 	}
-	b, err := f.c.read(f.h, i*BlockSize, count)
-	if err != nil {
-		return nil, err
+	b := make([]byte, 0, count)
+	for len(b) < count {
+		chunk, err := f.c.read(f.h, i*BlockSize+int64(len(b)), min(MaxRead, count-len(b)))
+		if err != nil {
+			return nil, err
+		}
+		if len(chunk) == 0 {
+			break
+		}
+		b = append(b, chunk...)
 	}
 	f.fetched += int64(len(b))
 	f.blocks[i] = b

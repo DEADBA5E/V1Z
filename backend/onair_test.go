@@ -104,7 +104,7 @@ func TestOnair(t *testing.T) {
 		o := NewOnair("http://127.0.0.1:1", 7, &Renderer{}, nil)
 		deck := onairDeck{Device: 4, Master: true, Slot: "sd", Source: 4, TrackID: 3056}
 		o.trackKey = trackKey(&deck)
-		o.track = &Track{Artwork: []byte{1}, Title: "Track 3056"}
+		o.track = &Track{Artwork: []byte{1}, Key: o.trackKey, Title: "Track 3056"}
 		o.cache[o.trackKey] = o.track
 		deck.Title, deck.Artist = "Goodbye", "Erol Alkan"
 		o.apply(onairState{NowPlaying: []onairDeck{deck}})
@@ -113,6 +113,18 @@ func TestOnair(t *testing.T) {
 		}
 		if o.cache[o.trackKey] != o.track {
 			t.Fatal("cache still holds the placeholder title")
+		}
+	})
+
+	t.Run("late title while loading", func(t *testing.T) {
+		o := NewOnair("http://127.0.0.1:1", 7, &Renderer{}, nil)
+		previous := &Track{Artwork: []byte{1}, Key: "4/sd/1", Title: "Previous"}
+		o.track = previous
+		deck := onairDeck{Artist: "Erol Alkan", Device: 4, Master: true, Slot: "sd", Source: 4, Title: "Goodbye", TrackID: 3056}
+		o.trackKey = trackKey(&deck)
+		o.apply(onairState{NowPlaying: []onairDeck{deck}})
+		if o.track != previous || previous.Title != "Previous" {
+			t.Fatalf("track = %+v; want the previous track untouched until the new one loads", o.track)
 		}
 	})
 

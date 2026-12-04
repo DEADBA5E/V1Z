@@ -296,7 +296,7 @@ func (o *Onair) apply(st onairState) {
 
 // ! onair resolves titles after the load event, so a track first shown as "Track N" picks up its name on a later update.
 func (o *Onair) renameLocked(d *onairDeck) {
-	if o.track == nil || d.Title == "" || (o.track.Title == d.Title && (d.Artist == "" || o.track.Artist == d.Artist)) {
+	if o.track == nil || o.track.Key != o.trackKey || d.Title == "" || (o.track.Title == d.Title && (d.Artist == "" || o.track.Artist == d.Artist)) {
 		return
 	}
 	t := *o.track
