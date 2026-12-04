@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -43,12 +44,26 @@ struct TrackUpdate {
     std::string artist;
 };
 
+struct QrUpdate {
+    std::vector<unsigned char> modules;
+    int size = 0;
+    std::string label;
+};
+
+// Artwork layer controls; effect 0 off, 1 vinyl, 2 VHS, 3 DVD, 4 pixel, 5 ASCII.
+struct ArtworkLook {
+    double opacity = 0, scale = .5, warp = .6, key = 0, screen = .35;
+    int effect = 0;
+};
+
 struct Shared {
     std::mutex lock;
     std::optional<std::string> preset;
     std::vector<float> pcm;
     std::optional<TrackUpdate> track;
     std::optional<std::string> detail;
+    std::optional<QrUpdate> qr;
+    bool qrVisible = true;
     double transition = 2.0;
     double beatSensitivity = 1.0;
     bool blackout = false;
@@ -62,6 +77,7 @@ struct Shared {
     int gradeMode = 0;
     float palette[27] = {0};
     bool paletteActive = false;
+    ArtworkLook artwork;
 } shared;
 
 const size_t kMaxQueuedFrames = 16384;
@@ -180,6 +196,7 @@ public:
         artistFont_ = open(config.font_regular, 54);
         detailFont_ = open(config.font_regular, 38);
         recFont_ = open(config.font_bold, 40);
+        qrFont_ = open(config.font_bold, 34);
         return true;
     }
 
@@ -189,7 +206,9 @@ public:
         artist_.release();
         detail_.release();
         rec_.release();
-        for (TTF_Font *f : {titleFont_, artistFont_, detailFont_, recFont_}) {
+        qr_.release();
+        qrLabel_.release();
+        for (TTF_Font *f : {titleFont_, artistFont_, detailFont_, recFont_, qrFont_}) {
             if (f) TTF_CloseFont(f);
         }
         if (program_) glDeleteProgram(program_);
@@ -202,13 +221,40 @@ public:
         if (cardAlpha_ <= 0.01f) applyPending();
     }
 
+    void setQr(const QrUpdate &qr) {
+        qr_.release();
+        text(qrLabel_, qrFont_, qr.label);
+        if (qr.size <= 0 || (int)qr.modules.size() < qr.size * qr.size) return;
+        const int quiet = 3;
+        const int side = qr.size + quiet * 2;
+        std::vector<unsigned char> rgba((size_t)side * side * 4, 255);
+        for (int y = 0; y < qr.size; ++y) {
+            for (int x = 0; x < qr.size; ++x) {
+                if (qr.modules[(size_t)y * qr.size + x] == 0) continue;
+                unsigned char *px = &rgba[((size_t)(y + quiet) * side + x + quiet) * 4];
+                px[0] = px[1] = px[2] = 0;
+            }
+        }
+        glGenTextures(1, &qr_.id);
+        glBindTexture(GL_TEXTURE_2D, qr_.id);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, side, side, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        qr_.width = qr_.height = side;
+    }
+
     void setDetail(const std::string &detail) {
         if (detail == detailText_) return;
         detailText_ = detail;
         text(detail_, detailFont_, detail);
     }
 
-    void draw(int width, int height, double dt, bool hud, bool recording, double recordingStarted, float blackout) {
+    void draw(int width, int height, double dt, bool hud, bool recording, double recordingStarted, bool qr,
+              float blackout) {
         bool hasCard = !titleText_.empty() || art_.id != 0;
         float target = (hud && hasCard && !pending_) ? 1.0f : 0.0f;
         float step = (float)(dt / 0.6);
@@ -223,6 +269,7 @@ public:
 
         if (cardAlpha_ > 0.001f) drawCard(height, cardAlpha_);
         if (hud && recording) drawRecording(width, recordingStarted);
+        if (hud && qr && qr_.id != 0) drawQr();
         if (blackout > 0.001f) {
             rect(0, 0, (float)width, (float)height, 0, 0.5f, 0, 0, 0, blackout);
         }
@@ -340,6 +387,22 @@ private:
              1, 0.92f, &rec_);
     }
 
+    void drawQr() {
+        const float s = scale_;
+        const float side = 300 * s;
+        const float pad = 16 * s;
+        const float x = 110 * s;
+        const float y = 100 * s;
+        float labelH = qrLabel_.id ? (float)qrLabel_.height + pad : 0;
+        float panelW = std::max(side, (float)qrLabel_.width) + pad * 2;
+        rect(x, y, panelW, side + labelH + pad * 2, 24 * s, 1.0f, 0.03f, 0.03f, 0.04f, 0.55f);
+        rect(x + (panelW - side) * 0.5f, y + pad, side, side, 12 * s, 1.0f, 1, 1, 1, 1, &qr_);
+        if (qrLabel_.id) {
+            rect(x + (panelW - qrLabel_.width) * 0.5f, y + pad + side + pad * 0.6f, (float)qrLabel_.width,
+                 (float)qrLabel_.height, 0, 0.5f, 1, 1, 1, 0.9f, &qrLabel_);
+        }
+    }
+
     GLuint program_ = 0;
     GLuint vao_ = 0;
     float scale_ = 1;
@@ -347,7 +410,8 @@ private:
     TTF_Font *artistFont_ = nullptr;
     TTF_Font *detailFont_ = nullptr;
     TTF_Font *recFont_ = nullptr;
-    Texture art_, title_, artist_, detail_, rec_;
+    TTF_Font *qrFont_ = nullptr;
+    Texture art_, title_, artist_, detail_, rec_, qr_, qrLabel_;
     std::string titleText_, detailText_, recText_;
     std::optional<TrackUpdate> pending_;
     float cardAlpha_ = 0;
@@ -428,11 +492,67 @@ void main() {
 }
 )";
 
+// Scene energy and its rise, from twelve scene samples, smoothed in a 1x1
+// history texture (deadviz shaders/pulse.frag).
+const char *kPulseFragment = R"(#version 330 core
+uniform sampler2D uScene;
+uniform sampler2D uHistory;
+uniform ivec2 sceneSize;
+uniform int initialized;
+out vec4 color;
+void main() {
+  float total = 0.0, peak = 0.0;
+  for (int y = 0; y < 3; ++y) for (int x = 0; x < 4; ++x) {
+    ivec2 p = ivec2((2 * x + 1) * sceneSize.x / 8, (2 * y + 1) * sceneSize.y / 6);
+    float l = dot(clamp(texelFetch(uScene, p, 0).rgb, 0.0, 1.0), vec3(.2126, .7152, .0722));
+    total += l;
+    peak = max(peak, l);
+  }
+  float energy = total / 12.0 * .7 + peak * .3;
+  float previous = texelFetch(uHistory, ivec2(0), 0).r;
+  float smoothEnergy = initialized == 0 ? energy : mix(previous, energy, .22);
+  float pulse = initialized == 0 ? 0.0 : min(1.0, max(0.0, smoothEnergy - previous) * 4.0 + max(0.0, energy - smoothEnergy) * .45);
+  color = vec4(smoothEnergy, pulse, 0.0, 1.0);
+}
+)";
+
+// Palette grade (DEADCA7 Linux luma / Mac hue) followed by the artwork layer
+// from deadviz shaders/artwork.frag, reduced to one slot: preset-inspired warp
+// (scene flow, sphere, rotation, zoom, pulse), black key, normal/screen blend
+// and the vinyl, VHS, DVD, pixel and ASCII effects. Artwork is composited
+// after grading and is not graded itself.
 const char *kGradeFragment = R"(#version 330 core
 uniform sampler2D uScene;
+uniform sampler2D uArt;
+uniform sampler2D uArtPrev;
+uniform sampler2D uPulse;
 uniform vec3 palette[9];
 uniform float paletteGrade;
 uniform int gradeMode;
+uniform vec2 resolution;
+uniform float time;
+uniform float artAspect;
+uniform float artBlend;
+uniform float artPresence;
+uniform float artOpacity;
+uniform float artScale;
+uniform float artWarp;
+uniform float artKey;
+uniform float artScreen;
+uniform int effectMode;
+uniform float effectBlend;
+uniform float effectA;
+uniform float effectB;
+uniform float spinPhase;
+uniform float bouncePhase;
+uniform float bounceBlend;
+uniform float pixelScale;
+uniform float asciiScale;
+uniform float cueSphere;
+uniform float cueFlow;
+uniform float cueRotate;
+uniform float cueZoom;
+uniform float cuePulse;
 in vec2 vUV;
 out vec4 color;
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -478,9 +598,8 @@ vec3 nearestPaletteHue(vec3 source) {
   }
   return chosen;
 }
-void main() {
-  vec3 scene = texture(uScene, vUV).rgb;
-  if (paletteGrade <= 0.001) { color = vec4(scene, 1.0); return; }
+vec3 grade(vec3 scene) {
+  if (paletteGrade <= 0.001) { return scene; }
   float brightness = luma(scene);
   float sceneSat = saturation(scene);
   float sceneChroma = max(scene.r, max(scene.g, scene.b)) - min(scene.r, min(scene.g, scene.b));
@@ -491,39 +610,455 @@ void main() {
   vec3 target;
   float tone;
   if (gradeMode == 0) {
-    // DEADCA7 Linux visualizer: recolour by brightness only.
     target = rampTint;
     tone = smoothstep(0.02, 0.28, brightness);
   } else {
-    // DEADCA7 Mac renderer: keep hue where the palette has one nearby.
     target = mix(rampTint, snapTint, smoothstep(0.04, 0.22, sceneSat));
     tone = smoothstep(0.015, 0.24, max(brightness, sceneChroma));
   }
-  color = vec4(mix(scene, target, clamp(paletteGrade, 0.0, 1.0) * tone), 1.0);
+  return mix(scene, target, clamp(paletteGrade, 0.0, 1.0) * tone);
+}
+vec4 artworkSample(vec2 uv) { return mix(texture(uArtPrev, uv), texture(uArt, uv), artBlend); }
+vec3 sampleArtwork(vec2 uv) {
+  vec4 c = artworkSample(uv);
+  return c.a > 0.00001 ? c.rgb / c.a : vec3(0.0);
+}
+vec2 pixelatedUv(vec2 uv, float blockScale) {
+  vec2 imagePixels = max(vec2(resolution.y * artAspect, resolution.y), vec2(1.0));
+  vec2 block = max(vec2(blockScale), vec2(1.0));
+  vec2 pixel = floor(uv * imagePixels / block) * block + block * 0.5;
+  return clamp(pixel / imagePixels, 0.0, 1.0);
+}
+float characterGlyph(int n, vec2 p) {
+  p = floor(p * vec2(4.0, 4.0) + 2.5);
+  if (clamp(p.x, 0.0, 4.0) == p.x && clamp(p.y, 0.0, 4.0) == p.y) {
+    int a = int(round(p.x) + 5.0 * round(p.y));
+    return ((n >> a) & 1) == 1 ? 1.0 : 0.0;
+  }
+  return 0.0;
+}
+vec3 asciiArtwork(vec2 uv) {
+  float cellScale = max(0.45, asciiScale);
+  vec2 imagePixels = max(vec2(resolution.y * artAspect, resolution.y), vec2(1.0));
+  vec2 pix = uv * imagePixels;
+  vec2 cell = vec2(cellScale * 8.0);
+  vec3 cellSource = sampleArtwork(clamp(floor(pix / cell) * cell / imagePixels, 0.0, 1.0));
+  float gray = luma(cellSource);
+  int n = 4096;
+  if (gray > 0.2) { n = 65600; }
+  if (gray > 0.3) { n = 332772; }
+  if (gray > 0.4) { n = 15255086; }
+  if (gray > 0.5) { n = 23385164; }
+  if (gray > 0.6) { n = 15252014; }
+  if (gray > 0.7) { n = 13199452; }
+  if (gray > 0.8) { n = 11512810; }
+  vec2 glyphUv = mod(pix / max(vec2(cellScale * 4.0), vec2(1.0)), vec2(2.0)) - vec2(1.0);
+  return cellSource * characterGlyph(n, glyphUv) * max(0.45, gray * 1.35);
+}
+float artworkHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec2 rotateArtworkUv(vec2 uv, float angle) {
+  vec2 p = uv - 0.5;
+  float ca = cos(angle);
+  float sa = sin(angle);
+  return vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca) + 0.5;
+}
+vec3 vinylArtwork(vec2 uv) {
+  float crop = step(0.5, effectB);
+  vec3 art = sampleArtwork(clamp(rotateArtworkUv(uv, spinPhase), 0.0, 1.0));
+  float r = length(uv - 0.5);
+  float disc = mix(1.0, 1.0 - smoothstep(0.47, 0.505, r), crop);
+  float hole = mix(1.0, smoothstep(0.028, 0.044, r), crop);
+  return art * disc * hole;
+}
+float vhsBar(float pos, float y, float width, float offset) {
+  return smoothstep(pos - width, pos, y) * offset - smoothstep(pos, pos + width, y) * offset;
+}
+vec2 vhsUv(vec2 uv) {
+  float wave = mix(0.002, 0.055, clamp(effectA, 0.0, 1.0));
+  float noiseAmount = mix(0.0, 0.085, clamp(effectB, 0.0, 1.0));
+  vec2 warped = uv;
+  for (float i = 0.0; i < 0.72; i += 0.18) {
+    float pos = fract(time * (0.07 + i * 0.11) + i * 1.37);
+    float offset = sin(time * (0.55 + i) + i * 7.0) * wave;
+    warped.x += vhsBar(pos, uv.y, 0.035 + 0.05 * i, offset);
+  }
+  float line = floor(uv.y * resolution.y / 3.0);
+  warped.x += (artworkHash(vec2(line, floor(time * 24.0))) - 0.5) * noiseAmount;
+  return clamp(warped, 0.0, 1.0);
+}
+vec3 vhsArtwork(vec2 uv) {
+  vec2 warped = vhsUv(uv);
+  float noiseAmount = mix(0.0, 0.085, clamp(effectB, 0.0, 1.0));
+  float line = floor(uv.y * resolution.y / 3.0);
+  float chroma = mix(0.0015, 0.018, clamp(effectB, 0.0, 1.0));
+  float r = sampleArtwork(clamp(warped + vec2(chroma, 0.0), 0.0, 1.0)).r;
+  float g = sampleArtwork(clamp(warped - vec2(chroma * 0.55, 0.0), 0.0, 1.0)).g;
+  float b = sampleArtwork(warped).b;
+  float scan = 0.86 + 0.14 * sin(uv.y * resolution.y * 1.7);
+  float fleck = (artworkHash(vec2(uv.x * resolution.x, line + time * 60.0)) - 0.5) * noiseAmount * 1.7;
+  return clamp(vec3(r, g, b) * scan + fleck, 0.0, 1.0);
+}
+vec2 sphereArtworkUv(vec2 uv, float amount) {
+  float strength = clamp(amount, 0.0, 1.0);
+  vec2 p = (uv - 0.5) * 2.0;
+  float r = length(p);
+  float z = sqrt(max(0.0, 1.0 - min(r, 1.0) * min(r, 1.0)));
+  float sphereScale = 1.0 / max(1.0 + z, 0.001);
+  float edgePull = mix(1.0, 1.10, smoothstep(0.55, 1.0, r));
+  float ripple = sin(r * 11.0 - time * 0.8) * 0.018 * (1.0 - smoothstep(0.45, 1.0, r));
+  return mix(uv, 0.5 + p * (sphereScale * edgePull + ripple) * 0.5, strength);
+}
+float sphereArtworkMask(vec2 uv, float rectMask, float amount) {
+  float strength = clamp(amount, 0.0, 1.0);
+  float r = length(uv * 2.0 - 1.0);
+  float sphereMask = 1.0 - smoothstep(0.94, 1.01, r);
+  float rim = smoothstep(0.72, 0.96, r) * (1.0 - smoothstep(0.96, 1.02, r));
+  return rectMask * clamp(mix(1.0, max(sphereMask, rim * 0.72), strength), 0.0, 1.0);
+}
+void main() {
+  vec3 scene = texture(uScene, vUV).rgb;
+  vec3 composite = grade(scene);
+  float opacity = clamp(artPresence * artOpacity, 0.0, 1.0);
+  if (opacity <= 0.001) { color = vec4(composite, 1.0); return; }
+
+  float pulse = texelFetch(uPulse, ivec2(0), 0).g;
+  float viewAspect = resolution.x / max(resolution.y, 1.0);
+  vec2 c = vUV - 0.5;
+  c.x *= viewAspect;
+  float response = clamp(artWarp, 0.0, 1.0) * opacity;
+  float semanticFlow = response * mix(0.16, 0.38, clamp(cueFlow, 0.0, 1.0));
+  vec3 flow = textureLod(uScene, vUV * 0.4 + 0.03 * vec2(sin(time * 0.15), cos(time * 0.13)), 5.0).rgb;
+  float flowLuma = luma(flow);
+  c += (flow.rg - vec2(flowLuma)) * smoothstep(0.02, 0.35, flowLuma) * semanticFlow;
+  float semanticPulse = response * clamp(cuePulse, 0.0, 1.0) * clamp(pulse, 0.0, 1.0);
+  float semanticZoom = response * clamp(cueZoom, 0.0, 1.0);
+  float semanticRotate = response * clamp(cueRotate, 0.0, 1.0);
+  float angle = semanticRotate * (0.18 * sin(time * 0.35) + 0.10 * pulse);
+  float ca = cos(angle);
+  float sa = sin(angle);
+  c = vec2(c.x * ca - c.y * sa, c.x * sa + c.y * ca);
+  float pulseScale = 1.0 + 0.18 * semanticPulse + 0.08 * semanticZoom * sin(time * 0.5);
+
+  float entry = smoothstep(0.0, 0.75, artPresence);
+  float artHeight = max(mix(0.38, 1.25, clamp(artScale, 0.0, 1.0)) * pulseScale * mix(0.92, 1.0, entry), 0.05);
+  float artWidth = artHeight * max(artAspect, 0.001);
+  float fit = min(1.0, (viewAspect * 0.88) / max(artWidth, 0.001));
+  artHeight *= fit;
+  artWidth *= fit;
+  vec2 local = c;
+  local.y += (1.0 - entry) * 0.05;
+  float fx = clamp(effectBlend, 0.0, 1.0);
+  if (effectMode == 3) {
+    vec2 room = max(vec2(viewAspect * 0.5, 0.5) - vec2(artWidth, artHeight) * 0.5, vec2(0.0));
+    vec2 phase = fract(vec2(0.25) + vec2(bouncePhase * 0.23, bouncePhase * 0.31));
+    vec2 bounce = abs(phase * 2.0 - 1.0) * 2.0 - 1.0;
+    local -= bounce * room * fx * clamp(bounceBlend, 0.0, 1.0);
+  }
+  vec2 artUv = vec2(local.x / artWidth, local.y / artHeight) + 0.5;
+  float rectMask = step(0.0, artUv.x) * step(artUv.x, 1.0) * step(0.0, artUv.y) * step(artUv.y, 1.0);
+  float sphereAmount = clamp(artWarp, 0.0, 1.0) * clamp(cueSphere, 0.0, 1.0);
+  vec2 effectUv = clamp(sphereArtworkUv(artUv, sphereAmount), 0.0, 1.0);
+  vec3 baseArt = sampleArtwork(effectUv);
+  vec3 effectArt = baseArt;
+  vec2 alphaUv = effectUv;
+  if (effectMode == 1) { effectArt = vinylArtwork(effectUv); alphaUv = clamp(rotateArtworkUv(effectUv, spinPhase), 0.0, 1.0); }
+  else if (effectMode == 2) { effectArt = vhsArtwork(effectUv); alphaUv = vhsUv(effectUv); }
+  else if (effectMode == 4) { alphaUv = pixelatedUv(effectUv, pixelScale); effectArt = sampleArtwork(alphaUv); }
+  else if (effectMode == 5) { effectArt = asciiArtwork(effectUv); }
+  float baseAlpha = artworkSample(effectUv).a;
+  float effectAlpha = artworkSample(alphaUv).a;
+  float sourceAlpha = mix(baseAlpha, effectAlpha, fx);
+  vec3 art = sourceAlpha > 0.00001 ? mix(baseArt * baseAlpha, effectArt * effectAlpha, fx) / sourceAlpha : vec3(0.0);
+
+  float artMask = sphereArtworkMask(artUv, rectMask, sphereAmount);
+  if (effectMode == 1 && effectB >= 0.5) {
+    artMask *= mix(1.0, 1.0 - smoothstep(0.47, 0.505, length(effectUv - 0.5)), fx);
+  }
+  float keyAmount = clamp(artKey, 0.0, 1.0);
+  float keyThreshold = mix(-0.01, 0.20, keyAmount);
+  float keySoftness = mix(0.001, 0.12, keyAmount);
+  float keyMask = mix(1.0, smoothstep(keyThreshold, keyThreshold + keySoftness, luma(art)), keyAmount);
+  float artAlpha = clamp(opacity * (1.0 + 0.10 * semanticPulse), 0.0, 1.0) * artMask * keyMask * sourceAlpha;
+  vec3 screened = 1.0 - (1.0 - composite) * (1.0 - art * artAlpha);
+  vec3 normal = mix(composite, art, artAlpha);
+  color = vec4(clamp(mix(normal, screened, clamp(artScreen, 0.0, 1.0)), 0.0, 1.0), 1.0);
 }
 )";
 
-// Draws the projectM frame to the screen, graded toward the artwork palette.
-// Palette changes blend over a couple of seconds; with no artwork the grade
-// fades out.
-class Grader {
+GLuint linkProgram(const char *vertex, const char *fragment) {
+    GLuint program = glCreateProgram();
+    GLuint vs = compile(GL_VERTEX_SHADER, vertex);
+    GLuint fs = compile(GL_FRAGMENT_SHADER, fragment);
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint ok = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[1024] = {0};
+        glGetProgramInfoLog(program, sizeof(log), nullptr, log);
+        std::fprintf(stderr, "render: shader link failed: %s\n", log);
+    }
+    return program;
+}
+
+// Preset-inspired warp cues from the preset source text (deadviz
+// src/visuals/image.cpp detectCues). They describe what kind of motion a
+// preset has, not its evaluated warp mesh.
+struct Cues {
+    float sphere = 0, flow = .35f, rotate = .15f, zoom = .25f, pulse = .65f;
+};
+
+Cues detectCues(std::string s) {
+    if (s.empty()) return {};
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    auto has = [&](const char *v) { return s.find(v) != std::string::npos; };
+    bool sphere = has("kugel") || has("sphere") || (has("tan(") && has("length(uv-.5)"));
+    Cues c;
+    c.sphere = sphere ? (has("normalize(uv-.5)") && has("comp_") && has("sampler_main") ? 1.f : .35f) : 0;
+    c.flow = std::min(1.f, ((has("warp_") || has("shader_body")) ? .45f : 0) +
+                               ((has("warp=") || has("fwarpscale") || has("fwarpanimspeed")) ? .35f : 0) +
+                               ((has("dx=") || has("dy=") || has("movx") || has("movy")) ? .20f : 0));
+    c.pulse = std::min(1.f, ((has("bass_att") || has("mid_att") || has("treb_att") || has("is_beat")) ? .75f : 0) +
+                                ((has("pulse") || has("beat")) ? .25f : 0));
+    c.rotate = std::min(1.f, ((has("rot=") || has("rott") || has("ang =") || has("ang=")) ? .65f : 0) +
+                                 (has("sin(time") ? .20f : 0));
+    c.zoom = std::min(1.f, ((has("zoom=") || has("fvideoechozoom") || has("fzoomexponent")) ? .55f : 0) +
+                               (has("rad = rad*") ? .25f : 0));
+    return c;
+}
+
+Cues readCues(const std::string &path) {
+    FILE *f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr) return {};
+    std::string text;
+    char buf[65536];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0 && text.size() < (4u << 20)) text.append(buf, n);
+    std::fclose(f);
+    return detectCues(text);
+}
+
+// Draws the projectM frame to the screen: graded toward the artwork palette,
+// then the artwork itself on top. Palette and image changes blend over time;
+// with no artwork both fade out.
+class Compositor {
 public:
     void init() {
-        program_ = glCreateProgram();
-        GLuint vs = compile(GL_VERTEX_SHADER, kGradeVertex);
-        GLuint fs = compile(GL_FRAGMENT_SHADER, kGradeFragment);
-        glAttachShader(program_, vs);
-        glAttachShader(program_, fs);
-        glLinkProgram(program_);
-        glDeleteShader(vs);
-        glDeleteShader(fs);
+        program_ = linkProgram(kGradeVertex, kGradeFragment);
+        pulseProgram_ = linkProgram(kGradeVertex, kPulseFragment);
         glGenVertexArrays(1, &vao_);
+        glGenFramebuffers(1, &pulseFbo_);
+        for (GLuint *h : {&history_[0], &history_[1]}) {
+            glGenTextures(1, h);
+            glBindTexture(GL_TEXTURE_2D, *h);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, 1, 1, 0, GL_RGBA, GL_FLOAT, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        }
+        unsigned char clear[4] = {0, 0, 0, 0};
+        empty_ = texture(clear, 1, 1);
         for (int i = 0; i < 9; ++i) current_[i] = from_[i] = to_[i] = {.5f, .5f, .5f};
     }
 
     void shutdown() {
         if (program_) glDeleteProgram(program_);
+        if (pulseProgram_) glDeleteProgram(pulseProgram_);
         if (vao_) glDeleteVertexArrays(1, &vao_);
+        if (pulseFbo_) glDeleteFramebuffers(1, &pulseFbo_);
+        glDeleteTextures(2, history_);
+        for (GLuint t : {art_, prev_, empty_}) {
+            if (t) glDeleteTextures(1, &t);
+        }
+    }
+
+    // rgba is top row first, straight alpha, tightly packed or with pitch.
+    void setArtwork(const unsigned char *rgba, int width, int height, int pitch) {
+        setPalette(extractPalette(rgba, width, height, pitch));
+        std::vector<unsigned char> pixels((size_t)width * height * 4);
+        for (int y = 0; y < height; ++y) {
+            const unsigned char *src = rgba + (size_t)(height - 1 - y) * pitch;
+            unsigned char *dst = pixels.data() + (size_t)y * width * 4;
+            for (int x = 0; x < width; ++x) {
+                unsigned a = src[x * 4 + 3];
+                for (int k = 0; k < 3; ++k) dst[x * 4 + k] = (unsigned char)((src[x * 4 + k] * a + 127) / 255);
+                dst[x * 4 + 3] = (unsigned char)a;
+            }
+        }
+        if (prev_ && imageBlend_ < 0.5f) {
+            glDeleteTextures(1, &art_);
+        } else {
+            if (prev_) glDeleteTextures(1, &prev_);
+            prev_ = art_;
+        }
+        art_ = texture(pixels.data(), width, height);
+        aspect_ = (float)width / (float)std::max(1, height);
+        imageBlend_ = prev_ ? 0.0f : 1.0f;
+        hasArt_ = true;
+    }
+
+    void clear() {
+        hasPalette_ = false;
+        hasArt_ = false;
+    }
+
+    void setCues(const Cues &cues) {
+        cuesFrom_ = cues_;
+        cuesTo_ = cues;
+        cuesBlend_ = 0;
+    }
+
+    void draw(GLuint scene, int sceneW, int sceneH, int width, int height, double time, double dt, double cueSeconds,
+              float grade, int mode, const ArtworkLook &look, float *published, bool *publishedActive) {
+        float fdt = (float)dt;
+        blend_ = std::min(1.0f, blend_ + fdt / 2.0f);
+        float t = blend_ * blend_ * (3 - 2 * blend_);
+        for (int i = 0; i < 9; ++i) {
+            for (int k = 0; k < 3; ++k) current_[i][k] = from_[i][k] + (to_[i][k] - from_[i][k]) * t;
+        }
+        float target = hasPalette_ ? 1.0f : 0.0f;
+        float step = fdt / 1.5f;
+        active_ = target > active_ ? std::min(target, active_ + step) : std::max(target, active_ - step);
+
+        cuesBlend_ = cueSeconds > 0.01 ? std::min(1.0f, cuesBlend_ + (float)(dt / cueSeconds)) : 1.0f;
+        cues_ = mix(cuesFrom_, cuesTo_, cuesBlend_);
+        imageBlend_ = std::min(1.0f, imageBlend_ + fdt * 4);
+        if (imageBlend_ >= 1.0f && prev_) {
+            glDeleteTextures(1, &prev_);
+            prev_ = 0;
+        }
+        presence_ += ((hasArt_ ? 1.0f : 0.0f) - presence_) * std::min(1.0f, fdt * 8);
+        if (!hasArt_ && presence_ < 0.001f) {
+            presence_ = 0;
+            for (GLuint *tex : {&art_, &prev_}) {
+                if (*tex) glDeleteTextures(1, tex);
+                *tex = 0;
+            }
+        }
+        advanceEffect(look, fdt);
+
+        glDisable(GL_BLEND);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_CULL_FACE);
+        glBindVertexArray(vao_);
+
+        int next = 1 - history_index_;
+        glBindFramebuffer(GL_FRAMEBUFFER, pulseFbo_);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, history_[next], 0);
+        glViewport(0, 0, 1, 1);
+        glUseProgram(pulseProgram_);
+        bind(0, scene);
+        bind(1, history_[history_index_]);
+        glUniform1i(glGetUniformLocation(pulseProgram_, "uScene"), 0);
+        glUniform1i(glGetUniformLocation(pulseProgram_, "uHistory"), 1);
+        glUniform2i(glGetUniformLocation(pulseProgram_, "sceneSize"), sceneW, sceneH);
+        glUniform1i(glGetUniformLocation(pulseProgram_, "initialized"), pulseReady_ ? 1 : 0);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        history_index_ = next;
+        pulseReady_ = true;
+
+        // The warp follows a coarse mip of the scene, so noisy presets move the
+        // artwork smoothly. The scene filter is mipmapped, so mips are always needed.
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, scene);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, width, height);
+        glUseProgram(program_);
+        bind(0, scene);
+        bind(1, art_ ? art_ : empty_);
+        bind(2, prev_ ? prev_ : (art_ ? art_ : empty_));
+        bind(3, history_[history_index_]);
+        glActiveTexture(GL_TEXTURE0);
+        i("uScene", 0);
+        i("uArt", 1);
+        i("uArtPrev", 2);
+        i("uPulse", 3);
+        glUniform3fv(glGetUniformLocation(program_, "palette"), 9, &current_[0][0]);
+        f("paletteGrade", std::clamp(grade, 0.0f, 1.0f) * active_);
+        i("gradeMode", mode);
+        glUniform2f(glGetUniformLocation(program_, "resolution"), (float)width, (float)height);
+        f("time", (float)std::fmod(time, 3600.0));
+        f("artAspect", aspect_);
+        f("artBlend", imageBlend_);
+        f("artPresence", art_ ? presence_ : 0.0f);
+        f("artOpacity", (float)std::clamp(look.opacity, 0.0, 1.0));
+        f("artScale", (float)std::clamp(look.scale, 0.0, 1.0));
+        f("artWarp", (float)std::clamp(look.warp, 0.0, 1.0));
+        f("artKey", (float)std::clamp(look.key, 0.0, 1.0));
+        f("artScreen", (float)std::clamp(look.screen, 0.0, 1.0));
+        i("effectMode", visible_);
+        f("effectBlend", effectBlend_);
+        f("effectA", effectA_);
+        f("effectB", effectB_);
+        f("spinPhase", spin_);
+        f("bouncePhase", bounce_);
+        f("bounceBlend", bounceBlend_);
+        f("pixelScale", kPixelSize * (float)height / 1080.0f);
+        f("asciiScale", kAsciiSize * (float)height / 1080.0f);
+        f("cueSphere", cues_.sphere);
+        f("cueFlow", cues_.flow);
+        f("cueRotate", cues_.rotate);
+        f("cueZoom", cues_.zoom);
+        f("cuePulse", cues_.pulse);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glBindVertexArray(0);
+        for (int n = 0; n < 9; ++n) {
+            for (int k = 0; k < 3; ++k) published[n * 3 + k] = current_[n][k];
+        }
+        *publishedActive = hasPalette_;
+    }
+
+private:
+    enum Effect { Off = 0, Vinyl = 1, VHS = 2, DVD = 3, Pixel = 4, ASCII = 5 };
+    static constexpr float kVinylSpeed = .5f, kVHSWave = .5f, kVHSNoise = .5f, kDVDSpeed = .5f;
+    static constexpr float kPixelSize = 16, kAsciiSize = 1;
+
+    static Cues mix(Cues a, Cues b, float t) {
+        return {a.sphere + (b.sphere - a.sphere) * t, a.flow + (b.flow - a.flow) * t,
+                a.rotate + (b.rotate - a.rotate) * t, a.zoom + (b.zoom - a.zoom) * t,
+                a.pulse + (b.pulse - a.pulse) * t};
+    }
+
+    static GLuint texture(const unsigned char *rgba, int width, int height) {
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        return tex;
+    }
+
+    // deadviz Renderer::render: effects fade in and out, and switching between
+    // two effects restarts the fade on the new one.
+    void advanceEffect(const ArtworkLook &look, float dt) {
+        int effect = std::clamp(look.effect, 0, 5);
+        if (effect != requested_) {
+            if (effect != Off) {
+                if (requested_ != Off) effectBlend_ = 0;
+                visible_ = effect;
+            }
+            requested_ = effect;
+        }
+        float target = effect == Off ? 0.0f : 1.0f;
+        effectBlend_ += (target - effectBlend_) * std::min(1.0f, dt * 7.5f);
+        if (std::abs(target - effectBlend_) < .001f) effectBlend_ = target;
+        if (effect == Off && effectBlend_ == 0) visible_ = Off;
+        if (effect != Off) {
+            effectA_ = effect == Vinyl ? kVinylSpeed : effect == VHS ? kVHSWave : kDVDSpeed;
+            effectB_ = effect == Vinyl ? 1.0f : kVHSNoise;
+        }
+        if (visible_ == Vinyl) spin_ = std::fmod(spin_ + dt * (.05f + kVinylSpeed * 1.15f), 6.2831853f);
+        if (visible_ == DVD) bounce_ = std::fmod(bounce_ + dt * (.05f + kDVDSpeed * .95f), 1000.f);
+        bounceBlend_ += ((visible_ == DVD ? 1.0f : 0.0f) - bounceBlend_) * std::min(1.0f, dt * 2.5f);
     }
 
     void setPalette(const Palette &palette) {
@@ -533,45 +1068,28 @@ public:
         hasPalette_ = true;
     }
 
-    void clear() { hasPalette_ = false; }
-
-    // Returns the palette strength actually applied, for reporting.
-    void draw(GLuint scene, int width, int height, double dt, float grade, int mode, float *published, bool *publishedActive) {
-        blend_ = std::min(1.0f, blend_ + (float)(dt / 2.0));
-        float t = blend_ * blend_ * (3 - 2 * blend_);
-        for (int i = 0; i < 9; ++i) {
-            for (int k = 0; k < 3; ++k) current_[i][k] = from_[i][k] + (to_[i][k] - from_[i][k]) * t;
-        }
-        float target = hasPalette_ ? 1.0f : 0.0f;
-        float step = (float)(dt / 1.5);
-        active_ = target > active_ ? std::min(target, active_ + step) : std::max(target, active_ - step);
-
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, width, height);
-        glDisable(GL_BLEND);
-        glUseProgram(program_);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, scene);
-        glUniform1i(glGetUniformLocation(program_, "uScene"), 0);
-        glUniform3fv(glGetUniformLocation(program_, "palette"), 9, &current_[0][0]);
-        glUniform1f(glGetUniformLocation(program_, "paletteGrade"), std::clamp(grade, 0.0f, 1.0f) * active_);
-        glUniform1i(glGetUniformLocation(program_, "gradeMode"), mode);
-        glBindVertexArray(vao_);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        glBindVertexArray(0);
-        for (int i = 0; i < 9; ++i) {
-            for (int k = 0; k < 3; ++k) published[i * 3 + k] = current_[i][k];
-        }
-        *publishedActive = hasPalette_;
+    static void bind(int unit, GLuint tex) {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, tex);
     }
+    void f(const char *name, float v) { glUniform1f(glGetUniformLocation(program_, name), v); }
+    void i(const char *name, int v) { glUniform1i(glGetUniformLocation(program_, name), v); }
 
-private:
-    GLuint program_ = 0;
-    GLuint vao_ = 0;
+    GLuint program_ = 0, pulseProgram_ = 0, vao_ = 0, pulseFbo_ = 0;
+    GLuint history_[2] = {0, 0};
+    int history_index_ = 0;
+    bool pulseReady_ = false;
+    GLuint art_ = 0, prev_ = 0, empty_ = 0;
+    float aspect_ = 1, imageBlend_ = 1, presence_ = 0;
+    bool hasArt_ = false;
     Palette current_{}, from_{}, to_{};
     float blend_ = 1;
     float active_ = 0;
     bool hasPalette_ = false;
+    Cues cues_{}, cuesFrom_{}, cuesTo_{};
+    float cuesBlend_ = 1;
+    int requested_ = Off, visible_ = Off;
+    float effectBlend_ = 0, effectA_ = 0, effectB_ = 0, spin_ = 0, bounce_ = 0, bounceBlend_ = 0;
 };
 
 int pickDisplay(int requested) {
@@ -659,6 +1177,20 @@ void v1z_set_hud(int visible) {
     shared.hud = visible != 0;
 }
 
+void v1z_set_qr(const unsigned char *modules, int size, const char *label) {
+    QrUpdate update;
+    if (modules != nullptr && size > 0) update.modules.assign(modules, modules + (size_t)size * size);
+    update.size = modules != nullptr ? size : 0;
+    update.label = label ? label : "";
+    std::lock_guard<std::mutex> guard(shared.lock);
+    shared.qr = std::move(update);
+}
+
+void v1z_set_qr_visible(int visible) {
+    std::lock_guard<std::mutex> guard(shared.lock);
+    shared.qrVisible = visible != 0;
+}
+
 void v1z_set_recording(int on, double started) {
     std::lock_guard<std::mutex> guard(shared.lock);
     shared.recording = on != 0;
@@ -675,6 +1207,12 @@ void v1z_set_grade(double amount) {
 void v1z_set_grade_mode(int mode) {
     std::lock_guard<std::mutex> guard(shared.lock);
     shared.gradeMode = mode == 1 ? 1 : 0;
+}
+
+void v1z_set_artwork(double opacity, double scale, double warp, double key, double screen, int effect) {
+    std::lock_guard<std::mutex> guard(shared.lock);
+    shared.artwork = {std::clamp(opacity, 0.0, 1.0), std::clamp(scale, 0.0, 1.0), std::clamp(warp, 0.0, 1.0),
+                      std::clamp(key, 0.0, 1.0),     std::clamp(screen, 0.0, 1.0), std::clamp(effect, 0, 5)};
 }
 
 int v1z_get_palette(float *out27) {
@@ -785,7 +1323,7 @@ int v1z_run(const v1z_config *config) {
         glGenTextures(1, &fboTexture);
         glBindTexture(GL_TEXTURE_2D, fboTexture);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, renderW, renderH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fboTexture, 0);
@@ -796,8 +1334,8 @@ int v1z_run(const v1z_config *config) {
 
     Overlay overlay;
     overlay.init(*config, height);
-    Grader grader;
-    grader.init();
+    Compositor compositor;
+    compositor.init();
 
     const double start = now();
     double last = start;
@@ -830,12 +1368,16 @@ int v1z_run(const v1z_config *config) {
         std::vector<float> pcm;
         double transition, beat, recordingStarted, grade;
         int gradeMode;
-        bool blackout, hud, recording;
+        ArtworkLook artwork;
+        bool blackout, hud, recording, qrVisible;
+        std::optional<QrUpdate> qr;
         {
             std::lock_guard<std::mutex> guard(shared.lock);
             preset.swap(shared.preset);
             track.swap(shared.track);
             detail.swap(shared.detail);
+            qr.swap(shared.qr);
+            qrVisible = shared.qrVisible;
             pcm.swap(shared.pcm);
             transition = shared.transition;
             beat = shared.beatSensitivity;
@@ -845,6 +1387,7 @@ int v1z_run(const v1z_config *config) {
             recordingStarted = shared.recordingStarted;
             grade = shared.grade;
             gradeMode = shared.gradeMode;
+            artwork = shared.artwork;
         }
 
         double t = now();
@@ -860,7 +1403,10 @@ int v1z_run(const v1z_config *config) {
             projectm_load_preset_file(pm, preset->c_str(), smooth);
             double ms = (now() - begin) * 1000.0;
             bool ok = failure.empty();
-            if (ok) hasPreset = true;
+            if (ok) {
+                hasPreset = true;
+                compositor.setCues(readCues(*preset));
+            }
             if (presetCallback) presetCallback(preset->c_str(), ok ? 1 : 0, failure.c_str(), ms);
         }
         if (track) {
@@ -870,16 +1416,17 @@ int v1z_run(const v1z_config *config) {
                 SDL_Surface *image = IMG_Load_RW(rw, 1);
                 SDL_Surface *rgba = image ? SDL_ConvertSurfaceFormat(image, SDL_PIXELFORMAT_ABGR8888, 0) : nullptr;
                 if (rgba != nullptr) {
-                    grader.setPalette(extractPalette((const unsigned char *)rgba->pixels, rgba->w, rgba->h, rgba->pitch));
+                    compositor.setArtwork((const unsigned char *)rgba->pixels, rgba->w, rgba->h, rgba->pitch);
                     graded = true;
                     SDL_FreeSurface(rgba);
                 }
                 if (image != nullptr) SDL_FreeSurface(image);
             }
-            if (!graded) grader.clear();
+            if (!graded) compositor.clear();
             overlay.setTrack(*track);
         }
         if (detail) overlay.setDetail(*detail);
+        if (qr) overlay.setQr(*qr);
 
         if (!pcm.empty()) {
             size_t total = pcm.size() / 2;
@@ -899,7 +1446,8 @@ int v1z_run(const v1z_config *config) {
         {
             float published[27];
             bool active = false;
-            grader.draw(fboTexture, width, height, dt, (float)grade, gradeMode, published, &active);
+            compositor.draw(fboTexture, renderW, renderH, width, height, t - start, dt, transition, (float)grade, gradeMode, artwork,
+                             published, &active);
             std::lock_guard<std::mutex> guard(shared.lock);
             std::copy(published, published + 27, shared.palette);
             shared.paletteActive = active;
@@ -911,7 +1459,7 @@ int v1z_run(const v1z_config *config) {
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, width, height);
-        overlay.draw(width, height, dt, hud, recording, recordingStarted, 1.0f - brightness);
+        overlay.draw(width, height, dt, hud, recording, recordingStarted, qrVisible, 1.0f - brightness);
 
         int snapW = 0, snapH = 0;
         {
@@ -964,7 +1512,7 @@ int v1z_run(const v1z_config *config) {
     }
 
     overlay.shutdown();
-    grader.shutdown();
+    compositor.shutdown();
     if (snapFbo) {
         glDeleteFramebuffers(1, &snapFbo);
         glDeleteRenderbuffers(1, &snapRbo);

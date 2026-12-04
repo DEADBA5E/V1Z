@@ -1,0 +1,555 @@
+package main
+
+import (
+	"context"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"github.com/doors-dev/doors"
+	"github.com/doors-dev/gox"
+)
+
+type remotePage struct {
+	r *Remote
+}
+
+type nowPlaying struct {
+	Artist string
+	Recording bool
+	Title string
+}
+
+type presetView struct {
+	Candidates int
+	Favorite bool
+	Preset string
+	Total int
+}
+
+elem (p *remotePage) Main() {
+	<!doctype html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8">
+			<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+			<meta name="theme-color" content="#0b0b0e">
+			<meta name="apple-mobile-web-app-capable" content="yes">
+			<title>V1Z Remote</title>
+			<style>
+				:root {
+					color-scheme: dark;
+					--bg: #0b0b0e;
+					--panel: #16161b;
+					--line: #26262e;
+					--text: #f2f2f5;
+					--dim: #8b8b96;
+					--accent: #7c6cff;
+					--danger: #ff4d5e;
+				}
+				* {
+					box-sizing: border-box;
+					-webkit-tap-highlight-color: transparent;
+				}
+				body {
+					margin: 0;
+					background: var(--bg);
+					color: var(--text);
+					font: 16px / 1.35 -apple-system , blinkmacsystemfont , "Segoe UI" , roboto ,
+						sans-serif;
+					padding: max(12px, env(safe-area-inset-top)) 16px
+						max(24px, env(safe-area-inset-bottom));
+				}
+				main {
+					max-width: 560px;
+					margin: 0 auto;
+					display: grid;
+					gap: 12px;
+				}
+				section {
+					background: var(--panel);
+					border: 1px solid var(--line);
+					border-radius: 16px;
+					padding: 14px;
+					display: grid;
+					gap: 12px;
+				}
+				h2 {
+					margin: 0;
+					font-size: 13px;
+					font-weight: 600;
+					letter-spacing: .08em;
+					text-transform: uppercase;
+					color: var(--dim);
+				}
+				.track {
+					display: grid;
+					grid-template-columns: 72px 1fr;
+					gap: 12px;
+					align-items: center;
+				}
+				.track img {
+					width: 72px;
+					height: 72px;
+					border-radius: 10px;
+					object-fit: cover;
+					background: var(--line);
+				}
+				.title {
+					font-weight: 700;
+					font-size: 18px;
+					overflow-wrap: anywhere;
+				}
+				.dim {
+					color: var(--dim);
+					font-size: 14px;
+				}
+				.rec {
+					color: var(--danger);
+					font-weight: 700;
+					font-size: 13px;
+				}
+				.preset {
+					font-weight: 600;
+					overflow-wrap: anywhere;
+				}
+				.row {
+					display: grid;
+					grid-auto-flow: column;
+					grid-auto-columns: 1fr;
+					gap: 8px;
+				}
+				.grid {
+					display: grid;
+					grid-template-columns: repeat(3, 1fr);
+					gap: 8px;
+				}
+				button,
+				select {
+					appearance: none;
+					font: inherit;
+					color: var(--text);
+					background: #202027;
+					border: 1px solid var(--line);
+					border-radius: 12px;
+					min-height: 48px;
+					padding: 8px 10px;
+				}
+				button:active {
+					transform: scale(.97);
+				}
+				button.on {
+					background: var(--accent);
+					border-color: var(--accent);
+				}
+				button.big {
+					min-height: 60px;
+					font-size: 20px;
+				}
+				button.blackout.on {
+					background: var(--danger);
+					border-color: var(--danger);
+				}
+				select {
+					width: 100%;
+				}
+				.slider {
+					display: grid;
+					gap: 4px;
+				}
+				.slider .label {
+					display: flex;
+					justify-content: space-between;
+					font-size: 14px;
+				}
+				input[type="range"] {
+					width: 100%;
+					height: 32px;
+					accent-color: var(--accent);
+				}
+				.segments {
+					display: flex;
+					flex-wrap: wrap;
+					gap: 6px;
+				}
+				.segments button {
+					flex: 1 0 auto;
+					min-height: 40px;
+					font-size: 14px;
+				}
+			</style>
+		</head>
+		<body>
+			<main>
+				~(p.nowPlaying())
+				~(p.preset())
+				~(p.show())
+				~(p.look())
+				~(p.artwork())
+			</main>
+		</body>
+	</html>
+}
+
+elem (p *remotePage) nowPlaying() {
+	~~
+	track := doors.DeriveBeam(p.r.state, func(s RemoteState) nowPlaying {
+		return nowPlaying{Artist: s.Artist, Recording: s.Recording, Title: s.Title}
+	})
+	~~
+	<section>
+		~(track.Bind(elem(t nowPlaying) {
+			<div class="track">
+				<img src=(artworkURL(t.Title, t.Artist)) alt="">
+				<div>
+					<div class="title">
+						~(if t.Title == "" {
+							Nothing playing
+						} else {
+							~(t.Title)
+						})
+					</div>
+					<div class="dim">~(t.Artist)</div>
+					~(if t.Recording {
+						<div class="rec">● REC</div>
+					})
+				</div>
+			</div>
+		}))
+	</section>
+}
+
+elem (p *remotePage) preset() {
+	~~
+	view := doors.DeriveBeam(p.r.state, func(s RemoteState) presetView {
+		return presetView{Candidates: s.Candidates, Favorite: s.Favorite, Preset: s.Preset, Total: s.Total}
+	})
+	~~
+	<section>
+		<h2>Preset</h2>
+		~(view.Bind(elem(v presetView) {
+			<div class="preset">~(presetName(v.Preset))</div>
+			<div class="dim">~(v.Preset)</div>
+			<div class="dim">~(v.Candidates) of ~(v.Total) in rotation</div>
+			<div class="row">
+				<button
+					class="big"
+					(p.click(func() {
+						p.r.api.show.Prev()
+					}))>
+					‹
+				</button>
+				<button
+					class="big"
+					(p.click(func() {
+						p.r.api.show.Random()
+					}))>
+					⤮
+				</button>
+				<button
+					class="big"
+					(p.click(func() {
+						p.r.api.show.Next()
+					}))>
+					›
+				</button>
+				<button
+					class=({
+						if v.Favorite {
+							return "big on"
+						}
+						return "big"
+					})
+					(p.click(func() {
+						p.r.api.show.SetFavorite(v.Preset, !v.Favorite)
+					}))>
+					★
+				</button>
+			</div>
+		}))
+		~(p.scope())
+	</section>
+}
+
+elem (p *remotePage) scope() {
+	~~
+	scope := doors.DeriveBeam(p.r.state, func(s RemoteState) string {
+		return s.Settings.Scope
+	})
+	families := p.r.state.Get().Families
+	~~
+	~(scope.Bind(elem(current string) {
+		<select
+			(doors.AChange{
+				On: func(ctx context.Context, r doors.RequestEvent[doors.ChangeEvent]) bool {
+					p.r.patch(ctx, map[string]any{"scope": r.Event().Value})
+					return false
+				},
+			})>
+			<option value="" selected=(current == "")>All families</option>
+			<option value=(favoritesScope) selected=(current == favoritesScope)>★ Favorites</option>
+			~(for _, f := range families {
+				<option value=(f) selected=(current == f)>~(f)</option>
+			})
+		</select>
+	}))
+}
+
+elem (p *remotePage) show() {
+	<section>
+		<h2>Show</h2>
+		<div class="grid">
+			~(p.toggle("Auto", "auto", "", func(s Settings) bool {
+				return s.Auto
+			}))
+			~(p.toggle("Shuffle", "shuffle", "", func(s Settings) bool {
+				return s.Shuffle
+			}))
+			~(p.toggle("Beat sync", "beatSync", "", func(s Settings) bool {
+				return s.BeatSync
+			}))
+			~(p.toggle("HUD", "hud", "", func(s Settings) bool {
+				return s.HUD
+			}))
+			~(p.toggle("QR code", "qr", "", func(s Settings) bool {
+				return s.QR
+			}))
+			~(p.toggle("Blackout", "blackout", "blackout", func(s Settings) bool {
+				return s.Blackout
+			}))
+		</div>
+		~(&slider{
+			format: seconds,
+			get: func(s Settings) float64 {
+				return s.Interval
+			},
+			key: "interval",
+			label: "Change every",
+			max: 60,
+			min: 2,
+			r: p.r,
+			step: 1,
+		})
+		~(&slider{
+			format: seconds,
+			get: func(s Settings) float64 {
+				return s.Transition
+			},
+			key: "transition",
+			label: "Transition",
+			max: 10,
+			min: 0,
+			r: p.r,
+			step: 0.1,
+		})
+	</section>
+}
+
+elem (p *remotePage) look() {
+	<section>
+		<h2>Colour grade</h2>
+		~(&slider{
+			format: percent,
+			get: func(s Settings) float64 {
+				return s.Grade
+			},
+			key: "grade",
+			label: "Strength",
+			max: 1,
+			min: 0,
+			r: p.r,
+			step: 0.01,
+		})
+		~(p.segments("gradeMode", []string{"luma", "hue"}, func(s Settings) string {
+			return s.GradeMode
+		}))
+	</section>
+}
+
+elem (p *remotePage) artwork() {
+	<section>
+		<h2>Artwork layer</h2>
+		~(&slider{
+			format: percent,
+			get: func(s Settings) float64 {
+				return s.ArtOpacity
+			},
+			key: "artOpacity",
+			label: "Opacity",
+			max: 1,
+			min: 0,
+			r: p.r,
+			step: 0.01,
+		})
+		~(&slider{
+			format: percent,
+			get: func(s Settings) float64 {
+				return s.ArtScale
+			},
+			key: "artScale",
+			label: "Size",
+			max: 1,
+			min: 0,
+			r: p.r,
+			step: 0.01,
+		})
+		~(&slider{
+			format: percent,
+			get: func(s Settings) float64 {
+				return s.ArtWarp
+			},
+			key: "artWarp",
+			label: "Warp",
+			max: 1,
+			min: 0,
+			r: p.r,
+			step: 0.01,
+		})
+		~(&slider{
+			format: percent,
+			get: func(s Settings) float64 {
+				return s.ArtKey
+			},
+			key: "artKey",
+			label: "Black key",
+			max: 1,
+			min: 0,
+			r: p.r,
+			step: 0.01,
+		})
+		~(&slider{
+			format: percent,
+			get: func(s Settings) float64 {
+				return s.ArtScreen
+			},
+			key: "artScreen",
+			label: "Screen blend",
+			max: 1,
+			min: 0,
+			r: p.r,
+			step: 0.01,
+		})
+		~(p.segments("artEffect", artEffects, func(s Settings) string {
+			return s.ArtEffect
+		}))
+	</section>
+}
+
+func (p *remotePage) click(action func()) doors.AClick {
+	return doors.AClick{
+		On: func(ctx context.Context, _ doors.RequestPointer) bool {
+			action()
+			p.r.refresh(ctx)
+			return false
+		},
+	}
+}
+
+elem (p *remotePage) toggle(label, key, class string, get func(Settings) bool) {
+	~~
+	on := doors.DeriveBeam(p.r.state, func(s RemoteState) bool {
+		return get(s.Settings)
+	})
+	~~
+	~(on.Bind(elem(v bool) {
+		<button
+			class=(class + map[bool]string{false: "", true: " on"}[v])
+			(doors.AClick{
+				On: func(ctx context.Context, _ doors.RequestPointer) bool {
+					p.r.patch(ctx, map[string]any{key: !get(p.r.state.Get().Settings)})
+					return false
+				},
+			})>
+			~(label)
+		</button>
+	}))
+}
+
+elem (p *remotePage) segments(key string, options []string, get func(Settings) string) {
+	~~
+	current := doors.DeriveBeam(p.r.state, func(s RemoteState) string {
+		return get(s.Settings)
+	})
+	~~
+	~(current.Bind(elem(v string) {
+		<div class="segments">
+			~(for _, option := range options {
+				<button
+					class=(map[bool]string{false: "", true: "on"}[option == v])
+					(doors.AClick{
+						On: func(ctx context.Context, _ doors.RequestPointer) bool {
+							p.r.patch(ctx, map[string]any{key: option})
+							return false
+						},
+					})>
+					~(option)
+				</button>
+			})
+		</div>
+	}))
+}
+
+type slider struct {
+	door doors.Door
+	format func(float64) string
+	get func(Settings) float64
+	key string
+	label string
+	max float64
+	min float64
+	r *Remote
+	step float64
+	touched atomic.Int64
+}
+
+elem (s *slider) Main() {
+	~~
+	value := doors.DeriveBeam(s.r.state, func(st RemoteState) float64 {
+		return s.get(st.Settings)
+	})
+	value.Sub(ctx, func(ctx context.Context, v float64) bool {
+		if time.Since(time.Unix(0, s.touched.Load())) > 2 * time.Second {
+			s.door.Inner(ctx, s.input(v))
+		}
+		return false
+	})
+	~~
+	<label class="slider">
+		<span class="label">
+			<span>~(s.label)</span>
+			~(value.Bind(elem(v float64) {
+				<span class="dim">~(s.format(v))</span>
+			}))
+		</span>
+		~>(s.door) <div></div>
+	</label>
+}
+
+elem (s *slider) input(v float64) {
+	<input
+		type="range"
+		min=(s.min)
+		max=(s.max)
+		step=(s.step)
+		value=(v)
+		(doors.AInput{
+			Race: doors.RaceLatest,
+			On: func(ctx context.Context, r doors.RequestEvent[doors.InputEvent]) bool {
+				if n := r.Event().Number; n != nil {
+					s.touched.Store(time.Now().UnixNano())
+					s.r.patch(ctx, map[string]any{s.key: *n})
+				}
+				return false
+			},
+		})>
+}
+
+func seconds(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64) + " s"
+}
+
+func percent(v float64) string {
+	return strconv.Itoa(int(v * 100 + 0.5)) + "%"
+}
+
+var _ gox.Comp = (*slider)(nil)

@@ -40,6 +40,10 @@ void v1z_set_track(const unsigned char *jpeg, int jpeg_len, const char *title, c
 void v1z_set_detail(const char *detail);
 void v1z_set_hud(int visible);
 void v1z_set_recording(int on, double started_unix_seconds);
+// QR code for the phone remote, drawn top-left with the HUD. modules is size*size
+// bytes, non-zero = dark. NULL hides it; label is printed under the code.
+void v1z_set_qr(const unsigned char *modules, int size, const char *label);
+void v1z_set_qr_visible(int visible);
 
 double v1z_fps(void);
 
@@ -49,6 +53,11 @@ void v1z_set_grade(double amount);
 void v1z_set_grade_mode(int mode);
 // Copies the current 9-colour palette (RGB floats). Returns 1 when artwork drives it.
 int v1z_get_palette(float *out27);
+
+// Album artwork drawn over the graded scene, each 0..1: opacity (0 hides it),
+// scale, preset-inspired warp, black key, and screen blend (0 = normal).
+// effect: 0 off, 1 vinyl, 2 VHS, 3 DVD bounce, 4 pixel, 5 ASCII.
+void v1z_set_artwork(double opacity, double scale, double warp, double key, double screen, int effect);
 
 // Ask the render thread for a downscaled copy of the next composited frame,
 // then poll v1z_copy_snapshot until it returns the frame size. Pixels are RGBA,

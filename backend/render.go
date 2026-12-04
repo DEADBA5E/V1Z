@@ -81,6 +81,18 @@ func (r *Renderer) SetBeatSensitivity(v float64)  { C.v1z_set_beat_sensitivity(C
 func (r *Renderer) SetBlackout(on bool)           { C.v1z_set_blackout(cbool(on)) }
 func (r *Renderer) SetHUD(on bool)                { C.v1z_set_hud(cbool(on)) }
 func (r *Renderer) FPS() float64                  { return float64(C.v1z_fps()) }
+func (r *Renderer) SetQRVisible(on bool)          { C.v1z_set_qr_visible(cbool(on)) }
+
+func (r *Renderer) SetQR(modules []byte, size int, label string) {
+	l := C.CString(label)
+	defer C.free(unsafe.Pointer(l))
+	var p *C.uchar
+	if size > 0 && len(modules) >= size*size {
+		p = (*C.uchar)(unsafe.Pointer(&modules[0]))
+	}
+	C.v1z_set_qr(p, C.int(size), l)
+}
+
 func (r *Renderer) SetRecording(on bool, started float64) {
 	C.v1z_set_recording(cbool(on), C.double(started))
 }
@@ -111,6 +123,10 @@ func (r *Renderer) SetGradeMode(mode string) {
 		m = 1
 	}
 	C.v1z_set_grade_mode(m)
+}
+
+func (r *Renderer) SetArtwork(l ArtworkLook) {
+	C.v1z_set_artwork(C.double(l.Opacity), C.double(l.Scale), C.double(l.Warp), C.double(l.Key), C.double(l.Screen), C.int(l.Effect))
 }
 
 func (r *Renderer) Palette() ([][3]uint8, bool) {

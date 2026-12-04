@@ -26,7 +26,9 @@ final class RemoteModel: ObservableObject {
     @Published var lastError: String?
 
     // Projector state
-    @Published var state: RemoteState?
+    @Published var state: RemoteState? {
+        didSet { gradeCue() }
+    }
     @Published var program: NSImage?
 
     // Library
@@ -229,6 +231,30 @@ final class RemoteModel: ObservableObject {
             get: { self.state?.settings[keyPath: key] ?? fallback },
             set: { self.set(key, $0, json: name) }
         )
+    }
+
+    func binding<V>(_ key: WritableKeyPath<RemoteSettings, V?>, json name: String, fallback: V) -> Binding<V> {
+        Binding(
+            get: { self.state?.settings[keyPath: key] ?? fallback },
+            set: { self.set(key, $0, json: name) }
+        )
+    }
+
+    var hasArtworkLayer: Bool { state?.settings.artOpacity != nil }
+
+    /// Grade the cue monitor with the projector's current palette and settings.
+    private func gradeCue() {
+        guard let st = state, st.graded == true, let hex = st.palette, hex.count == 9 else {
+            engine.setPalette(nil, amount: 0, mode: 0)
+            return
+        }
+        let rgb = hex.flatMap { h -> [Float] in
+            let v = UInt32(h.dropFirst(), radix: 16) ?? 0
+            return [Float((v >> 16) & 0xff) / 255, Float((v >> 8) & 0xff) / 255, Float(v & 0xff) / 255]
+        }
+        rgb.withUnsafeBufferPointer { buf in
+            engine.setPalette(buf.baseAddress, amount: st.settings.grade, mode: st.settings.gradeMode == "hue" ? 1 : 0)
+        }
     }
 
     func playFamily(_ scope: String) { set(\.scope, scope, json: "scope") }

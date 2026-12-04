@@ -1,6 +1,49 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/DEADBA5E/L1NK/dbserver"
+	"github.com/cockroachdb/errors"
+)
+
+type trackInfoHandler []dbserver.Item
+
+func (h trackInfoHandler) Handle(_ context.Context, req dbserver.Message) (dbserver.Reply, error) {
+	if req.Type != dbserver.TypeTrackInfo || h == nil {
+		return dbserver.Reply{Menu: []dbserver.Item{}}, errors.New("no such track")
+	}
+	return dbserver.Reply{Menu: h}, nil
+}
+
+func dialDBServer(t *testing.T, h dbserver.Handler) *dbserver.Client {
+	t.Helper()
+	query, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- (&dbserver.Server{Device: 17, Handler: h}).Serve(ctx, query, db) }()
+	c, err := dbserver.DialQuery("127.0.0.1", query.Addr().(*net.TCPAddr).Port, 7, time.Second)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = c.Close()
+		cancel()
+		<-done
+	})
+	return c
+}
 
 func TestOnair(t *testing.T) {
 	t.Run("featured", func(t *testing.T) {
@@ -57,6 +100,22 @@ func TestOnair(t *testing.T) {
 		}
 	})
 
+	t.Run("late title", func(t *testing.T) {
+		o := NewOnair("http://127.0.0.1:1", 7, &Renderer{}, nil)
+		deck := onairDeck{Device: 4, Master: true, Slot: "sd", Source: 4, TrackID: 3056}
+		o.trackKey = trackKey(&deck)
+		o.track = &Track{Artwork: []byte{1}, Title: "Track 3056"}
+		o.cache[o.trackKey] = o.track
+		deck.Title, deck.Artist = "Goodbye", "Erol Alkan"
+		o.apply(onairState{NowPlaying: []onairDeck{deck}})
+		if o.track.Title != "Goodbye" || o.track.Artist != "Erol Alkan" || len(o.track.Artwork) != 1 {
+			t.Fatalf("track = %+v; want the late title with the artwork kept", o.track)
+		}
+		if o.cache[o.trackKey] != o.track {
+			t.Fatal("cache still holds the placeholder title")
+		}
+	})
+
 	t.Run("snapshot", func(t *testing.T) {
 		o := NewOnair("http://127.0.0.1:1", 7, &Renderer{}, nil)
 		o.handle("snapshot", []byte(`{"audio":{"recording":true,"startedAt":1000},"master":3,"masterBeatInBar":2,"nowPlaying":[{"device":3,"master":true,"bpm":128}],"tempo":128}`))
@@ -66,6 +125,27 @@ func TestOnair(t *testing.T) {
 		}
 		if _, beat := o.Beat(); beat != 2 {
 			t.Fatalf("beatInBar = %d; want 2", beat)
+		}
+	})
+
+	t.Run("track file", func(t *testing.T) {
+		tests := []struct {
+			handler trackInfoHandler
+			name    string
+			want    string
+		}{
+			{handler: trackInfoHandler{{ID: 1, Type: itemTitle}, {ID: 9, Label: "/Users/dj/Music/Cover Song.mp3", Number: 1234, Type: itemPath}}, name: "path", want: "/Users/dj/Music/Cover Song.mp3"},
+			{handler: trackInfoHandler{{ID: 1, Type: itemTitle}, {ID: 9, Label: "Contents/relative.mp3", Type: itemPath}}, name: "relative path"},
+			{handler: trackInfoHandler{{ID: 1, Type: itemTitle}}, name: "no path"},
+			{name: "unknown track"},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				c := dialDBServer(t, tc.handler)
+				if got := trackFile(c, dbserver.Rmst(7, 2, 4, 1), 42); got != tc.want {
+					t.Fatalf("trackFile = %q; want %q", got, tc.want)
+				}
+			})
 		}
 	})
 }

@@ -10,11 +10,12 @@ import (
 )
 
 type API struct {
-	audio *Audio
-	lib   *Library
-	onair *Onair
-	r     *Renderer
-	show  *Show
+	audio  *Audio
+	lib    *Library
+	onair  *Onair
+	r      *Renderer
+	remote http.Handler
+	show   *Show
 }
 
 type State struct {
@@ -109,7 +110,14 @@ func (a *API) Handler() http.Handler {
 		a.state(w)
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok\n") })
-	return jsonPosts(mux)
+	if a.remote == nil {
+		return jsonPosts(mux)
+	}
+	root := http.NewServeMux()
+	root.Handle("/api/", jsonPosts(mux))
+	root.Handle("/healthz", mux)
+	root.Handle("/", a.remote)
+	return root
 }
 
 // ! Browsers send text/plain and form POSTs cross-site without a preflight; requiring JSON stops those, though not DNS rebinding, since the API has no auth.
