@@ -1,0 +1,18 @@
+{
+  "base": "fc98fb54cebf71ef8e39fd58772387e7f6b650ce",
+  "commit": "77008df911292ed148a762cd616c55d008ff1634",
+  "cost_usd": 0.9737636,
+  "findings": [
+    {
+      "file": "backend/onair.go",
+      "line": 310,
+      "message": "renameLocked sends the late title through showTrackLocked, which calls SetTrack with the same artwork. Overlay::setTrack treats that as a new track, so the HUD card fades out and back in, and the renderer decodes the cover and restarts the palette and artwork crossfade. Viewers will see the card blink a moment after each rekordbox track appears. A title-only renderer update, or skipping the card fade when the artwork bytes are unchanged, would avoid this.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change adds the artwork layer, a phone remote with an on-screen QR code, and full-size embedded covers read over NFS. It also makes late onair titles replace \"Track N\" without being applied to the previous track's cover. The change looks safe; the one finding is a cosmetic HUD flicker when a late title arrives.",
+  "tree": "30434653aa9df2564bdab79f5a4e6b313a120c09",
+  "version": 1
+}
