@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/DEADBA5E/L1NK/dbserver"
+	"github.com/DEADBA5E/V1Z/backend/nfs"
 	"github.com/cockroachdb/errors"
 )
 
@@ -51,12 +52,14 @@ type onairState struct {
 }
 
 type Track struct {
-	Artist  string  `json:"artist"`
-	Artwork []byte  `json:"-"`
-	BPM     float64 `json:"bpm"`
-	Deck    int     `json:"deck"`
-	Key     string  `json:"key"`
-	Title   string  `json:"title"`
+	Artist        string  `json:"artist"`
+	Artwork       []byte  `json:"-"`
+	ArtworkSource string  `json:"-"`
+	BPM           float64 `json:"bpm"`
+	Deck          int     `json:"deck"`
+	File          string  `json:"-"`
+	Key           string  `json:"key"`
+	Title         string  `json:"title"`
 }
 
 // ! Artwork and metadata come from the source player's dbserver, because onair's artwork endpoint only reads USB/SD media over NFS.
@@ -278,6 +281,7 @@ func (o *Onair) apply(st onairState) {
 	}
 	key := trackKey(deck)
 	if key == o.trackKey {
+		o.renameLocked(deck)
 		return
 	}
 	o.trackKey = key
@@ -290,10 +294,26 @@ func (o *Onair) apply(st onairState) {
 	go o.load(key, d, ip)
 }
 
+// ! onair resolves titles after the load event, so a track first shown as "Track N" picks up its name on a later update.
+func (o *Onair) renameLocked(d *onairDeck) {
+	if o.track == nil || o.track.Key != o.trackKey || d.Title == "" || (o.track.Title == d.Title && (d.Artist == "" || o.track.Artist == d.Artist)) {
+		return
+	}
+	t := *o.track
+	t.Title = d.Title
+	if d.Artist != "" {
+		t.Artist = d.Artist
+	}
+	if _, ok := o.cache[o.trackKey]; ok {
+		o.cache[o.trackKey] = &t
+	}
+	o.showTrackLocked(&t)
+}
+
 func (o *Onair) showTrackLocked(t *Track) {
 	o.track = t
 	o.r.SetTrack(t.Artwork, t.Title, t.Artist)
-	slog.Info("now playing", "deck", t.Deck, "title", t.Title, "artist", t.Artist, "artwork", len(t.Artwork))
+	slog.Info("now playing", "deck", t.Deck, "title", t.Title, "artist", t.Artist, "artwork", len(t.Artwork), "artworkSource", t.ArtworkSource, "artworkSize", imageSize(t.Artwork))
 }
 
 func (o *Onair) load(key string, d onairDeck, ip string) {
@@ -303,7 +323,7 @@ func (o *Onair) load(key string, d onairDeck, ip string) {
 			return
 		}
 		if b, err := o.get(o.base + d.ArtworkURL); err == nil {
-			t.Artwork = b
+			t.Artwork, t.ArtworkSource = b, "onair"
 		}
 	}
 	// ! onair reads USB and SD media itself, and CDJs may not answer dbserver queries from our device number.
@@ -314,6 +334,9 @@ func (o *Onair) load(key string, d onairDeck, ip string) {
 		if err := o.fromDBServerWithin(t, ip, d, 5*time.Second); err != nil {
 			slog.Warn("dbserver metadata failed", "source", d.Source, "ip", ip, "track", d.TrackID, "error", err)
 		}
+	}
+	if d.Slot == "rekordbox" && t.File != "" {
+		o.tagArtwork(t, ip)
 	}
 	onairArtwork()
 	if t.Title == "" {
@@ -341,8 +364,20 @@ var slots = map[string]byte{"rekordbox": 4, "sd": 2, "usb": 3}
 
 const (
 	itemArtist = 0x07
+	itemPath   = 0x00
 	itemTitle  = 0x04
 )
+
+func (o *Onair) tagArtwork(t *Track, ip string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	b, err := nfsTagArtwork(ctx, ip, t.File, nfs.PortmapPorts...)
+	if err != nil {
+		slog.Info("tag artwork unavailable", "ip", ip, "file", t.File, "error", err)
+		return
+	}
+	t.Artwork, t.ArtworkSource = b, "tag"
+}
 
 func (o *Onair) fromDBServerWithin(t *Track, ip string, d onairDeck, timeout time.Duration) error {
 	type result struct {
@@ -380,6 +415,9 @@ func (o *Onair) fromDBServer(t *Track, ip string, d onairDeck) error {
 	if err != nil {
 		return err
 	}
+	if d.Slot == "rekordbox" {
+		t.File = trackFile(c, dbserver.Rmst(o.poseAs, 2, slot, 1), d.TrackID)
+	}
 	var art uint32
 	for _, it := range items {
 		if len(it.Args) < 9 {
@@ -402,10 +440,23 @@ func (o *Onair) fromDBServer(t *Track, ip string, d onairDeck) error {
 	}
 	for _, m := range msgs {
 		if m.Type == dbserver.TypeArtworkReply && len(m.Args) > 3 && len(m.Args[3].Blob) > 0 {
-			t.Artwork = m.Args[3].Blob
+			t.Artwork, t.ArtworkSource = m.Args[3].Blob, "dbserver"
 		}
 	}
 	return nil
+}
+
+func trackFile(c *dbserver.Client, rmst, track uint32) string {
+	items, err := c.Menu(dbserver.TypeTrackInfo, rmst, track)
+	if err != nil {
+		return ""
+	}
+	for _, it := range items {
+		if len(it.Args) > 6 && it.Arg(6) == itemPath && strings.HasPrefix(it.Args[3].String, "/") {
+			return it.Args[3].String
+		}
+	}
+	return ""
 }
 
 func (o *Onair) get(url string) ([]byte, error) {

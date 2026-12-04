@@ -438,6 +438,52 @@ struct LookView: View {
         } label: {
             Text("Look")
         }
+        if model.hasArtworkLayer {
+            ArtworkLayerView()
+        }
+    }
+}
+
+struct ArtworkLayerView: View {
+    @EnvironmentObject var model: RemoteModel
+
+    private let percent: (Double) -> String = { "\(Int($0 * 100))%" }
+
+    var body: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                LabeledSlider(title: "Opacity", value: model.binding(\.artOpacity, json: "artOpacity", fallback: 0),
+                              range: 0...1, format: { $0 < 0.005 ? "Off" : "\(Int($0 * 100))%" })
+                    .help("Album artwork over the projection. Off hides it.")
+                LabeledSlider(title: "Size", value: model.binding(\.artScale, json: "artScale", fallback: 0.5),
+                              range: 0...1, format: percent)
+                LabeledSlider(title: "Warp", value: model.binding(\.artWarp, json: "artWarp", fallback: 0.6),
+                              range: 0...1, format: percent)
+                    .help("How much the artwork follows the preset: flow, rotation, zoom, sphere and beat pulse, depending on the preset's code.")
+                LabeledSlider(title: "Black key", value: model.binding(\.artKey, json: "artKey", fallback: 0),
+                              range: 0...1, format: percent)
+                    .help("Drops dark parts of the artwork so the projection shows through.")
+                LabeledSlider(title: "Screen blend", value: model.binding(\.artScreen, json: "artScreen", fallback: 0.35),
+                              range: 0...1, format: percent)
+                    .help("0% lays the artwork over the projection; 100% adds it like light.")
+                HStack {
+                    Text("Effect").frame(width: 110, alignment: .leading)
+                    Picker("Effect", selection: model.binding(\.artEffect, json: "artEffect", fallback: "off")) {
+                        Text("None").tag("off")
+                        Text("Vinyl").tag("vinyl")
+                        Text("VHS").tag("vhs")
+                        Text("DVD").tag("dvd")
+                        Text("Pixel").tag("pixel")
+                        Text("ASCII").tag("ascii")
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                }
+            }
+            .padding(4)
+        } label: {
+            Text("Artwork")
+        }
     }
 }
 

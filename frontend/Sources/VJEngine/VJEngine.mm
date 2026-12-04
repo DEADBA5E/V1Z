@@ -81,6 +81,9 @@ static GLuint VJCompile(GLenum type, const char *source) {
     GLint _uniformScale;
     GLint _uniformBrightness;
     GLint _uniformTexture;
+    GLint _uniformPalette;
+    GLint _uniformGrade;
+    GLint _uniformGradeMode;
     NSCursor *_blankCursor;
 }
 
@@ -185,13 +188,81 @@ static GLuint VJCompile(GLenum type, const char *source) {
         "  vUV = p * 0.5 + 0.5;\n"
         "  gl_Position = vec4(p * uScale, 0.0, 1.0);\n"
         "}\n";
-    const char *fragment =
-        "#version 410 core\n"
-        "uniform sampler2D uTexture;\n"
-        "uniform float uBrightness;\n"
-        "in vec2 vUV;\n"
-        "out vec4 color;\n"
-        "void main() { color = vec4(texture(uTexture, vUV).rgb * uBrightness, 1.0); }\n";
+    // The projector's palette grade (backend/render.cpp), so a cued preset
+    // looks the way it will once taken.
+    const char *fragment = R"(#version 410 core
+uniform sampler2D uTexture;
+uniform float uBrightness;
+uniform vec3 palette[9];
+uniform float paletteGrade;
+uniform int gradeMode;
+in vec2 vUV;
+out vec4 color;
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+float saturation(vec3 c) {
+  float mx = max(c.r, max(c.g, c.b));
+  float mn = min(c.r, min(c.g, c.b));
+  return mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
+}
+float hueOf(vec3 c) {
+  float mx = max(c.r, max(c.g, c.b));
+  float mn = min(c.r, min(c.g, c.b));
+  float d = mx - mn;
+  if (d <= 0.0001) { return -1.0; }
+  float h = 0.0;
+  if (mx == c.r) { h = mod((c.g - c.b) / d, 6.0); }
+  else if (mx == c.g) { h = ((c.b - c.r) / d) + 2.0; }
+  else { h = ((c.r - c.g) / d) + 4.0; }
+  return fract(h / 6.0);
+}
+float hueDistance(float a, float b) {
+  if (a < 0.0 || b < 0.0) { return 1.0; }
+  float d = abs(a - b);
+  return min(d, 1.0 - d);
+}
+vec3 nearestPaletteLuma(float sourceLuma) {
+  vec3 chosen = palette[0];
+  float best = abs(luma(chosen) - sourceLuma);
+  for (int i = 1; i < 9; ++i) {
+    float d = abs(luma(palette[i]) - sourceLuma);
+    if (d < best) { best = d; chosen = palette[i]; }
+  }
+  return chosen;
+}
+vec3 nearestPaletteHue(vec3 source) {
+  float h = hueOf(source);
+  float sourceL = luma(source);
+  float best = 10.0;
+  vec3 chosen = palette[0];
+  for (int i = 0; i < 9; ++i) {
+    if (saturation(palette[i]) < 0.08) { continue; }
+    float d = hueDistance(h, hueOf(palette[i])) + 0.12 * abs(luma(palette[i]) - sourceL);
+    if (d < best) { best = d; chosen = palette[i]; }
+  }
+  return chosen;
+}
+vec3 grade(vec3 scene) {
+  if (paletteGrade <= 0.001) { return scene; }
+  float brightness = luma(scene);
+  float sceneSat = saturation(scene);
+  float sceneChroma = max(scene.r, max(scene.g, scene.b)) - min(scene.r, min(scene.g, scene.b));
+  vec3 snapped = nearestPaletteHue(scene);
+  vec3 snapTint = clamp(snapped * (brightness / max(luma(snapped), 0.001)), 0.0, 1.0);
+  vec3 ramp = nearestPaletteLuma(brightness);
+  vec3 rampTint = clamp(ramp * (brightness / max(luma(ramp), 0.001)), 0.0, 1.0);
+  vec3 target;
+  float tone;
+  if (gradeMode == 0) {
+    target = rampTint;
+    tone = smoothstep(0.02, 0.28, brightness);
+  } else {
+    target = mix(rampTint, snapTint, smoothstep(0.04, 0.22, sceneSat));
+    tone = smoothstep(0.015, 0.24, max(brightness, sceneChroma));
+  }
+  return mix(scene, target, clamp(paletteGrade, 0.0, 1.0) * tone);
+}
+void main() { color = vec4(grade(texture(uTexture, vUV).rgb) * uBrightness, 1.0); }
+)";
     GLuint vs = VJCompile(GL_VERTEX_SHADER, vertex);
     GLuint fs = VJCompile(GL_FRAGMENT_SHADER, fragment);
     _program = glCreateProgram();
@@ -203,11 +274,15 @@ static GLuint VJCompile(GLenum type, const char *source) {
     _uniformScale = glGetUniformLocation(_program, "uScale");
     _uniformBrightness = glGetUniformLocation(_program, "uBrightness");
     _uniformTexture = glGetUniformLocation(_program, "uTexture");
+    _uniformPalette = glGetUniformLocation(_program, "palette");
+    _uniformGrade = glGetUniformLocation(_program, "paletteGrade");
+    _uniformGradeMode = glGetUniformLocation(_program, "gradeMode");
     glGenVertexArrays(1, &_vao);
 }
 
 // Render thread only.
-- (void)presentTexture:(GLuint)texture width:(int)textureWidth height:(int)textureHeight brightness:(float)brightness {
+- (void)presentTexture:(GLuint)texture width:(int)textureWidth height:(int)textureHeight brightness:(float)brightness
+                palette:(const float *)palette grade:(float)grade mode:(int)mode {
     if (!_attached) {
         return;
     }
@@ -240,6 +315,9 @@ static GLuint VJCompile(GLenum type, const char *source) {
         glUniform2f(_uniformScale, sx, sy);
         glUniform1f(_uniformBrightness, brightness);
         glUniform1i(_uniformTexture, 0);
+        glUniform3fv(_uniformPalette, 9, palette);
+        glUniform1f(_uniformGrade, grade);
+        glUniform1i(_uniformGradeMode, mode);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texture);
         glBindVertexArray(_vao);
@@ -286,7 +364,14 @@ static void VJPresetFailed(const char *filename, const char *message, void *user
     int _targetWidth;
     int _targetHeight;
     float _brightness;
+    float _gradeActive;
+    float _fadeGrade;
     bool _hasPreset;
+
+    std::mutex _gradeLock;
+    float _palette[27];
+    float _grade;
+    int _gradeMode;
     std::string _failureMessage;
     bool _failed;
     double _demoTime;
@@ -371,6 +456,15 @@ static void VJPresetFailed(const char *filename, const char *message, void *user
 - (void)setTextureSearchPaths:(NSArray<NSString *> *)paths {
     std::lock_guard<std::mutex> guard(_lock);
     _pendingTexturePaths = [paths copy];
+}
+
+- (void)setPalette:(const float *)rgb27 amount:(double)amount mode:(NSInteger)mode {
+    std::lock_guard<std::mutex> guard(_gradeLock);
+    if (rgb27 != nullptr) {
+        std::copy(rgb27, rgb27 + 27, _palette);
+    }
+    _grade = rgb27 != nullptr ? (float)MIN(1.0, MAX(0.0, amount)) : 0.0f;
+    _gradeMode = mode == 1 ? 1 : 0;
 }
 
 - (void)loadPresetAtPath:(NSString *)path {
@@ -570,9 +664,26 @@ static void VJPresetFailed(const char *filename, const char *message, void *user
         _brightness = MAX(target, _brightness - step);
     }
 
+    float palette[27];
+    float grade;
+    int gradeMode;
+    {
+        std::lock_guard<std::mutex> guard(_gradeLock);
+        std::copy(_palette, _palette + 27, palette);
+        grade = _grade;
+        gradeMode = _gradeMode;
+    }
+    float gradeTarget = grade > 0.001f ? 1.0f : 0.0f;
+    float gradeStep = (float)(dt / 1.5);
+    _gradeActive = gradeTarget > _gradeActive ? MIN(gradeTarget, _gradeActive + gradeStep) : MAX(gradeTarget, _gradeActive - gradeStep);
+    if (grade > 0.001f) {
+        _fadeGrade = grade;
+    }
+
     BOOL vsynced = NO;
     for (VJSurfaceView *surface in surfaces) {
-        [surface presentTexture:_texture width:width height:height brightness:_brightness];
+        [surface presentTexture:_texture width:width height:height brightness:_brightness
+                        palette:palette grade:_fadeGrade * _gradeActive mode:gradeMode];
         if (surface.vsync && [surface isPresenting]) {
             vsynced = YES;
         }

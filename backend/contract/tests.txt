@@ -28,7 +28,14 @@ github.com/DEADBA5E/V1Z/backend
       first
       master
       nothing playing
+    late title
+    late title while loading
     snapshot
+    track file
+      no path
+      path
+      relative path
+      unknown track
     track key
   TestPreset
     family
@@ -49,6 +56,15 @@ github.com/DEADBA5E/V1Z/backend
       name prefix
       other family
       subfamily
+  TestRemote
+    preset name
+    qr
+    url
+      all interfaces
+      bad address
+      fixed host
+      no network
+      unspecified
   TestShow
     candidates
       everything
@@ -61,11 +77,19 @@ github.com/DEADBA5E/V1Z/backend
     failed take
       load
       prev
+    look
+      ascii
+      dvd
+      missing
+      off
     patch limits
+      artwork effect
+      artwork limits
       grade ceiling
       hue grade mode
       interval floor
       transition ceiling
+      unknown artwork effect
       unknown grade mode
     persist
     prev
@@ -75,3 +99,24 @@ github.com/DEADBA5E/V1Z/backend
       too soon
       waits for downbeat
     unknown preset
+  TestTagArtwork
+    choose
+      front cover over larger back
+      largest without a front cover
+      no pictures
+      not audio
+      skips undecodable
+    over nfs
+github.com/DEADBA5E/V1Z/backend/nfs
+  TestClient
+    budget
+    no portmap
+    open
+      directory
+      file
+      missing
+    read
+      across blocks
+      header
+      past end
+      tail

@@ -28,7 +28,8 @@ func main() {
 	reviews := flag.String("reviews", filepath.Join(home, "deadviz-preset-pilot/.context/full-suite/reviews.json"), "preset review ratings")
 	onairURL := flag.String("onair", "http://127.0.0.1:57005", "DEADCA7 onair base URL")
 	pcm := flag.String("pcm", filepath.Join(home, "Music/DEADCA7/onair/pcm.sock"), "recorder PCM fan-out socket (empty disables)")
-	addr := flag.String("addr", ":8790", "HTTP control API address")
+	addr := flag.String("addr", ":8790", "HTTP control API and phone remote address")
+	remoteURL := flag.String("remote-url", "", "phone remote URL for the on-screen QR code (default: this host's LAN address)")
 	stateFile := flag.String("state", filepath.Join(home, ".config/v1z/state.json"), "settings file")
 	display := flag.Int("display", -1, "SDL display index (-1 picks the largest)")
 	scale := flag.Float64("render-scale", 1, "projectM resolution relative to the display, 0.25 to 1")
@@ -57,6 +58,8 @@ func main() {
 	onair := NewOnair(*onairURL, *poseAs, renderer, show)
 	audio := NewAudio(*pcm, renderer, onair)
 	api := &API{audio: audio, lib: lib, onair: onair, r: renderer, show: show}
+	remote := NewRemote(api)
+	api.remote = remote.Handler()
 
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -73,6 +76,8 @@ func main() {
 	}()
 	go onair.Run(ctx)
 	go audio.Run(ctx)
+	go remote.Run(ctx)
+	go advertise(ctx, renderer, *addr, *remoteURL)
 	show.Start()
 
 	signals := make(chan os.Signal, 1)

@@ -16,6 +16,13 @@ struct RemoteSettings: Codable, Equatable {
     var grade: Double
     var gradeMode: String
     var favorites: [String]
+    // Optional so the remote still works with a v1z that has no artwork layer.
+    var artOpacity: Double?
+    var artScale: Double?
+    var artWarp: Double?
+    var artKey: Double?
+    var artScreen: Double?
+    var artEffect: String?
 }
 
 struct RemotePreset: Codable, Hashable, Identifiable {

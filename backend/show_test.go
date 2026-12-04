@@ -52,6 +52,9 @@ func TestShow(t *testing.T) {
 			name  string
 			patch string
 		}{
+			{check: func(s Settings) bool { return s.ArtEffect == "vinyl" }, name: "artwork effect", patch: `{"artEffect":"vinyl"}`},
+			{check: func(s Settings) bool { return s.ArtOpacity == 1 && s.ArtWarp == 0 }, name: "artwork limits", patch: `{"artOpacity":4,"artWarp":-1}`},
+			{check: func(s Settings) bool { return s.ArtEffect == "off" }, name: "unknown artwork effect", patch: `{"artEffect":"lava"}`},
 			{check: func(s Settings) bool { return s.Interval == 2 }, name: "interval floor", patch: `{"interval":0}`},
 			{check: func(s Settings) bool { return s.Grade == 1 }, name: "grade ceiling", patch: `{"grade":3}`},
 			{check: func(s Settings) bool { return s.GradeMode == "luma" }, name: "unknown grade mode", patch: `{"gradeMode":"sepia"}`},
@@ -66,6 +69,26 @@ func TestShow(t *testing.T) {
 				}
 				if got := s.State().Settings; !tc.check(got) {
 					t.Fatalf("settings after %s = %+v", tc.patch, got)
+				}
+			})
+		}
+	})
+
+	t.Run("look", func(t *testing.T) {
+		tests := []struct {
+			effect string
+			name   string
+			want   int
+		}{
+			{effect: "off", name: "off", want: 0},
+			{effect: "dvd", name: "dvd", want: 3},
+			{effect: "ascii", name: "ascii", want: 5},
+			{effect: "", name: "missing", want: 0},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				if got := (Settings{ArtEffect: tc.effect}).look().Effect; got != tc.want {
+					t.Fatalf("look(%q).Effect = %d; want %d", tc.effect, got, tc.want)
 				}
 			})
 		}

@@ -54,6 +54,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// Start the render thread. Safe to call more than once.
 - (void)start;
 
+/// Grade frames toward a nine-colour palette the way the projector does.
+/// rgb27 holds nine RGB colours in 0...1; NULL fades the grade out.
+/// mode 0 grades by brightness, 1 keeps nearby hues.
+- (void)setPalette:(const float *_Nullable)rgb27 amount:(double)amount mode:(NSInteger)mode;
+
 - (void)setTextureSearchPaths:(NSArray<NSString *> *)paths;
 
 /// Queue a preset. If several are queued before the render thread gets to

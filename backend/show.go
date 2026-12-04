@@ -12,6 +12,12 @@ import (
 )
 
 type Settings struct {
+	ArtEffect       string   `json:"artEffect"`
+	ArtKey          float64  `json:"artKey"`
+	ArtOpacity      float64  `json:"artOpacity"`
+	ArtScale        float64  `json:"artScale"`
+	ArtScreen       float64  `json:"artScreen"`
+	ArtWarp         float64  `json:"artWarp"`
 	Auto            bool     `json:"auto"`
 	BeatSensitivity float64  `json:"beatSensitivity"`
 	BeatSync        bool     `json:"beatSync"`
@@ -21,6 +27,7 @@ type Settings struct {
 	GradeMode       string   `json:"gradeMode"`
 	HUD             bool     `json:"hud"`
 	Interval        float64  `json:"interval"`
+	QR              bool     `json:"qr"`
 	Scope           string   `json:"scope"`
 	Shuffle         bool     `json:"shuffle"`
 	SkipProblems    bool     `json:"skipProblems"`
@@ -29,6 +36,10 @@ type Settings struct {
 
 func defaultSettings() Settings {
 	return Settings{
+		ArtEffect:       "off",
+		ArtScale:        0.5,
+		ArtScreen:       0.35,
+		ArtWarp:         0.6,
 		Auto:            true,
 		BeatSensitivity: 1,
 		BeatSync:        true,
@@ -36,6 +47,7 @@ func defaultSettings() Settings {
 		GradeMode:       "luma",
 		HUD:             true,
 		Interval:        12,
+		QR:              true,
 		Shuffle:         true,
 		SkipProblems:    true,
 		Transition:      2,
@@ -43,6 +55,30 @@ func defaultSettings() Settings {
 }
 
 const favoritesScope = "@favorites"
+
+var artEffects = []string{"off", "vinyl", "vhs", "dvd", "pixel", "ascii"}
+
+type ArtworkLook struct {
+	Effect  int
+	Key     float64
+	Opacity float64
+	Scale   float64
+	Screen  float64
+	Warp    float64
+}
+
+func (s Settings) look() ArtworkLook {
+	return ArtworkLook{
+		Effect:  max(slices.Index(artEffects, s.ArtEffect), 0),
+		Key:     s.ArtKey,
+		Opacity: s.ArtOpacity,
+		Scale:   s.ArtScale,
+		Screen:  s.ArtScreen,
+		Warp:    s.ArtWarp,
+	}
+}
+
+func unit(v float64) float64 { return min(max(v, 0), 1) }
 
 type persisted struct {
 	Current  string   `json:"current"`
@@ -88,8 +124,10 @@ func (s *Show) applyRenderer() {
 	s.r.SetBeatSensitivity(s.settings.BeatSensitivity)
 	s.r.SetBlackout(s.settings.Blackout)
 	s.r.SetHUD(s.settings.HUD)
+	s.r.SetQRVisible(s.settings.QR)
 	s.r.SetGrade(s.settings.Grade)
 	s.r.SetGradeMode(s.settings.GradeMode)
+	s.r.SetArtwork(s.settings.look())
 }
 
 func (s *Show) Start() {
@@ -282,7 +320,12 @@ func (s *Show) Patch(raw []byte) error {
 	next.Interval = min(max(next.Interval, 2), 600)
 	next.Transition = min(max(next.Transition, 0), 20)
 	next.BeatSensitivity = min(max(next.BeatSensitivity, 0), 5)
-	next.Grade = min(max(next.Grade, 0), 1)
+	next.Grade = unit(next.Grade)
+	next.ArtKey, next.ArtOpacity, next.ArtScale = unit(next.ArtKey), unit(next.ArtOpacity), unit(next.ArtScale)
+	next.ArtScreen, next.ArtWarp = unit(next.ArtScreen), unit(next.ArtWarp)
+	if !slices.Contains(artEffects, next.ArtEffect) {
+		next.ArtEffect = "off"
+	}
 	if next.GradeMode != "hue" {
 		next.GradeMode = "luma"
 	}
