@@ -1,0 +1,48 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "cb276875818975896b77193505d6003f67e73a87",
+  "cost_usd": 1.8260958,
+  "findings": [
+    {
+      "file": "backend/engine/manager.go",
+      "line": 205,
+      "message": "`attempt` never resets after a recovered session sends its first frame, so the crash budget counts every crash over the preset's whole run, not repeated crashes in a row. After three crashes spread over a long show, the code stops at `attempt \u003e= 2` without calling onResult. The engine stays dead, the image freezes on its last frame, and Show never learns about it or moves on.",
+      "severity": "blocking"
+    },
+    {
+      "file": "backend/engine/manager.go",
+      "line": 212,
+      "message": "If the active session crashes while a newer load is pending, workerFailed returns early because the generation no longer matches. `m.active` and `state.Active` then still point at the dead session. If the pending load also fails, Status reports an active engine that isn't running, and nothing tries to restart it.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/engine/warp.go",
+      "line": 92,
+      "message": "Valid() accepts warp fields up to 257x257, but Read uses ReadSlice on a 64 KiB bufio.Reader. Any header with more than about 3,000 UV points returns ErrBufferFull and kills the session. Either cap the warp size to what fits in the header buffer, or read the header line with a bounded reader that can grow.",
+      "severity": "advice"
+    },
+    {
+      "file": "engines/browser/config.json",
+      "line": 5,
+      "message": "The worker command uses the relative path `engines/browser/worker.mjs`. It only works when v1z starts from the repository root. engineSpecs checks only that `node` is on PATH, so a deployment that starts from another directory fails each time a preset loads instead of being reported as unavailable.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/show.go",
+      "line": 398,
+      "message": "There are no tests for the per-engine failure keys or for the new GET /api/engines and POST /api/engine handlers. These are the user-facing parts of engine switching: a preset that fails on one engine should still be offered on another, and the spec list must not expose Command or Env.",
+      "severity": "advice"
+    },
+    {
+      "file": "cb27687",
+      "line": 0,
+      "message": "This commit is two vertical slices: the engine worker framework, and the switch from cue-driven artwork motion to the feedback-mesh warp in native mode. The second slice changes the default show's look even with engine workers off. Splitting them would make each change easier to review and revert on its own.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds process-isolated rendering engines (projectM and Butterchurn workers), a frame/warp protocol, and crash recovery. Artwork now follows the preset's feedback-mesh warp, and silence is sent when audio stops. Mostly sound, but crash recovery has a lifetime retry budget that can leave the projector frozen without telling the show.",
+  "tree": "c2032e6fd8884ce8dbf6d0fff050eda56e114082",
+  "version": 1
+}
