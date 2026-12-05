@@ -31,12 +31,50 @@
 #include <string>
 #include <vector>
 
+extern "C" void projectm_v1z_set_warp_callback(void (*callback)(int, int, int));
+
 namespace {
 
 std::atomic<bool> running{false};
 std::atomic<bool> stopped{false};
 std::atomic<double> fps{0};
 v1z_preset_cb presetCallback = nullptr;
+v1z_frame_cb frameCallback = nullptr;
+struct FrameUpdate {
+    std::vector<unsigned char> pixels;
+    int width, height;
+    bool first;
+    std::vector<float> uv;
+    int warpWidth = 0, warpHeight = 0, repeat = 0;
+};
+
+constexpr int warpWidth = 32, warpHeight = 24;
+GLuint warpCaptureFbo = 0, warpCaptureTexture = 0;
+std::vector<float> currentWarp;
+int currentRepeat = 0;
+
+void captureWarp(int width, int height, int repeat) {
+    GLint readFbo, drawFbo, readBuffer;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+    glGetIntegerv(GL_READ_BUFFER, &readBuffer);
+    glReadBuffer(GL_COLOR_ATTACHMENT1);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, warpCaptureFbo);
+    glBlitFramebuffer(0, 0, width, height, 0, 0, warpWidth, warpHeight, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, warpCaptureFbo);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    std::vector<float> pixels(warpWidth * warpHeight * 2);
+    glReadPixels(0, 0, warpWidth, warpHeight, GL_RG, GL_FLOAT, pixels.data());
+    currentWarp.resize(pixels.size());
+    for (int y = 0; y < warpHeight; y++) {
+        std::copy_n(pixels.data() + (warpHeight - y - 1) * warpWidth * 2, warpWidth * 2, currentWarp.data() + y * warpWidth * 2);
+    }
+    if (!std::all_of(currentWarp.begin(), currentWarp.end(), [](float v) { return std::isfinite(v); })) currentWarp.clear();
+    currentRepeat = repeat;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
+    glReadBuffer(readBuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo);
+}
 
 struct TrackUpdate {
     std::vector<unsigned char> jpeg;
@@ -58,6 +96,7 @@ struct ArtworkLook {
 
 struct Shared {
     std::mutex lock;
+    std::optional<FrameUpdate> frame;
     std::optional<std::string> preset;
     std::vector<float> pcm;
     std::optional<TrackUpdate> track;
@@ -516,13 +555,10 @@ void main() {
 }
 )";
 
-// Palette grade (DEADCA7 Linux luma / Mac hue) followed by the artwork layer
-// from deadviz shaders/artwork.frag, reduced to one slot: preset-inspired warp
-// (scene flow, sphere, rotation, zoom, pulse), black key, normal/screen blend
-// and the vinyl, VHS, DVD, pixel and ASCII effects. Artwork is composited
-// after grading and is not graded itself.
 const char *kGradeFragment = R"(#version 330 core
 uniform sampler2D uScene;
+uniform sampler2D uPreviousScene;
+uniform float uSceneBlend;
 uniform sampler2D uArt;
 uniform sampler2D uArtPrev;
 uniform sampler2D uPulse;
@@ -537,6 +573,8 @@ uniform float artPresence;
 uniform float artOpacity;
 uniform float artScale;
 uniform float artWarp;
+uniform sampler2D uWarp;
+uniform bool warpRepeat;
 uniform float artKey;
 uniform float artScreen;
 uniform int effectMode;
@@ -559,13 +597,14 @@ float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float saturation(vec3 c) {
   float mx = max(c.r, max(c.g, c.b));
   float mn = min(c.r, min(c.g, c.b));
-  return mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
+  return (mx - mn) / max(mx, 0.0001);
 }
 float hueOf(vec3 c) {
   float mx = max(c.r, max(c.g, c.b));
   float mn = min(c.r, min(c.g, c.b));
   float d = mx - mn;
   if (d <= 0.0001) { return -1.0; }
+  d = max(d, 0.0001);
   float h = 0.0;
   if (mx == c.r) { h = mod((c.g - c.b) / d, 6.0); }
   else if (mx == c.g) { h = ((c.b - c.r) / d) + 2.0; }
@@ -716,28 +755,20 @@ float sphereArtworkMask(vec2 uv, float rectMask, float amount) {
   return rectMask * clamp(mix(1.0, max(sphereMask, rim * 0.72), strength), 0.0, 1.0);
 }
 void main() {
-  vec3 scene = texture(uScene, vUV).rgb;
+  vec3 scene = mix(texture(uPreviousScene, vUV).rgb, texture(uScene, vUV).rgb, uSceneBlend);
   vec3 composite = grade(scene);
   float opacity = clamp(artPresence * artOpacity, 0.0, 1.0);
   if (opacity <= 0.001) { color = vec4(composite, 1.0); return; }
 
   float pulse = texelFetch(uPulse, ivec2(0), 0).g;
   float viewAspect = resolution.x / max(resolution.y, 1.0);
-  vec2 c = vUV - 0.5;
+  vec2 top = vec2(vUV.x, 1.0 - vUV.y);
+  vec2 source = top;
+  source += texture(uWarp, top).rg * clamp(artWarp, 0.0, 1.0);
+  source = warpRepeat ? fract(source) : clamp(source, 0.0, 1.0);
+  vec2 c = vec2(source.x, 1.0 - source.y) - 0.5;
   c.x *= viewAspect;
-  float response = clamp(artWarp, 0.0, 1.0) * opacity;
-  float semanticFlow = response * mix(0.16, 0.38, clamp(cueFlow, 0.0, 1.0));
-  vec3 flow = textureLod(uScene, vUV * 0.4 + 0.03 * vec2(sin(time * 0.15), cos(time * 0.13)), 5.0).rgb;
-  float flowLuma = luma(flow);
-  c += (flow.rg - vec2(flowLuma)) * smoothstep(0.02, 0.35, flowLuma) * semanticFlow;
-  float semanticPulse = response * clamp(cuePulse, 0.0, 1.0) * clamp(pulse, 0.0, 1.0);
-  float semanticZoom = response * clamp(cueZoom, 0.0, 1.0);
-  float semanticRotate = response * clamp(cueRotate, 0.0, 1.0);
-  float angle = semanticRotate * (0.18 * sin(time * 0.35) + 0.10 * pulse);
-  float ca = cos(angle);
-  float sa = sin(angle);
-  c = vec2(c.x * ca - c.y * sa, c.x * sa + c.y * ca);
-  float pulseScale = 1.0 + 0.18 * semanticPulse + 0.08 * semanticZoom * sin(time * 0.5);
+  float pulseScale = 1.0;
 
   float entry = smoothstep(0.0, 0.75, artPresence);
   float artHeight = max(mix(0.38, 1.25, clamp(artScale, 0.0, 1.0)) * pulseScale * mix(0.92, 1.0, entry), 0.05);
@@ -756,7 +787,7 @@ void main() {
   }
   vec2 artUv = vec2(local.x / artWidth, local.y / artHeight) + 0.5;
   float rectMask = step(0.0, artUv.x) * step(artUv.x, 1.0) * step(0.0, artUv.y) * step(artUv.y, 1.0);
-  float sphereAmount = clamp(artWarp, 0.0, 1.0) * clamp(cueSphere, 0.0, 1.0);
+  float sphereAmount = 0.0;
   vec2 effectUv = clamp(sphereArtworkUv(artUv, sphereAmount), 0.0, 1.0);
   vec3 baseArt = sampleArtwork(effectUv);
   vec3 effectArt = baseArt;
@@ -778,10 +809,10 @@ void main() {
   float keyThreshold = mix(-0.01, 0.20, keyAmount);
   float keySoftness = mix(0.001, 0.12, keyAmount);
   float keyMask = mix(1.0, smoothstep(keyThreshold, keyThreshold + keySoftness, luma(art)), keyAmount);
-  float artAlpha = clamp(opacity * (1.0 + 0.10 * semanticPulse), 0.0, 1.0) * artMask * keyMask * sourceAlpha;
-  vec3 screened = 1.0 - (1.0 - composite) * (1.0 - art * artAlpha);
-  vec3 normal = mix(composite, art, artAlpha);
-  color = vec4(clamp(mix(normal, screened, clamp(artScreen, 0.0, 1.0)), 0.0, 1.0), 1.0);
+  float artAlpha = clamp(opacity, 0.0, 1.0) * artMask * keyMask * sourceAlpha;
+  float screenAmount = clamp(artScreen, 0.0, 1.0);
+  vec3 result = composite * (1.0 - artAlpha * (1.0 - screenAmount)) + art * artAlpha * (1.0 - composite * screenAmount);
+  color = vec4(clamp(result, 0.0, 1.0), 1.0);
 }
 )";
 
@@ -910,7 +941,7 @@ public:
         cuesBlend_ = 0;
     }
 
-    void draw(GLuint scene, int sceneW, int sceneH, int width, int height, double time, double dt, double cueSeconds,
+    void draw(GLuint scene, GLuint previousScene, float sceneBlend, GLuint warpTexture, int repeat, int sceneW, int sceneH, int width, int height, double time, double dt, double cueSeconds,
               float grade, int mode, const ArtworkLook &look, float *published, bool *publishedActive) {
         float fdt = (float)dt;
         blend_ = std::min(1.0f, blend_ + fdt / 2.0f);
@@ -960,8 +991,6 @@ public:
         history_index_ = next;
         pulseReady_ = true;
 
-        // The warp follows a coarse mip of the scene, so noisy presets move the
-        // artwork smoothly. The scene filter is mipmapped, so mips are always needed.
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, scene);
         glGenerateMipmap(GL_TEXTURE_2D);
@@ -974,6 +1003,14 @@ public:
         bind(3, history_[history_index_]);
         glActiveTexture(GL_TEXTURE0);
         i("uScene", 0);
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, previousScene);
+        i("uPreviousScene", 6);
+        bind(7, warpTexture);
+        i("uWarp", 7);
+        i("warpRepeat", repeat);
+        glUniform1f(glGetUniformLocation(program_, "uSceneBlend"), sceneBlend);
+        glActiveTexture(GL_TEXTURE0);
         i("uArt", 1);
         i("uArtPrev", 2);
         i("uPulse", 3);
@@ -1121,6 +1158,19 @@ void onPresetFailed(const char *, const char *message, void *user) {
 }  // namespace
 
 extern "C" {
+
+void v1z_set_frame_callback(v1z_frame_cb cb) { frameCallback = cb; }
+
+void v1z_submit_frame(const unsigned char *pixels, int width, int height, int first, const float *uv, int warpW, int warpH, int repeat) {
+    if (!pixels || width < 1 || height < 1 || width > 3840 || height > 2160) return;
+    std::lock_guard<std::mutex> guard(shared.lock);
+    bool fresh = first || (shared.frame && shared.frame->first);
+    shared.frame = FrameUpdate{std::vector<unsigned char>(pixels, pixels + (size_t)width * height * 4), width, height, fresh, {}, 0, 0, 0};
+    if (uv && warpW > 1 && warpH > 1 && warpW <= 257 && warpH <= 257) {
+        shared.frame->uv.assign(uv, uv + warpW * warpH * 2);
+        shared.frame->warpWidth = warpW; shared.frame->warpHeight = warpH; shared.frame->repeat = repeat;
+    }
+}
 
 void v1z_set_preset_callback(v1z_preset_cb cb) { presetCallback = cb; }
 
@@ -1270,6 +1320,11 @@ int v1z_run(const v1z_config *config) {
     } else {
         flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     }
+    if (config->worker) {
+        flags |= SDL_WINDOW_HIDDEN;
+        windowW = config->width;
+        windowH = config->height;
+    }
     SDL_Window *window = SDL_CreateWindow("V1Z", SDL_WINDOWPOS_CENTERED_DISPLAY(display),
                                           SDL_WINDOWPOS_CENTERED_DISPLAY(display), windowW, windowH, flags);
     if (window == nullptr) {
@@ -1285,38 +1340,62 @@ int v1z_run(const v1z_config *config) {
         return 1;
     }
     SDL_GL_MakeCurrent(window, context);
-    SDL_GL_SetSwapInterval(1);
+    SDL_GL_SetSwapInterval(config->worker ? 0 : 1);
 
     int width = 0, height = 0;
     SDL_GL_GetDrawableSize(window, &width, &height);
     std::fprintf(stderr, "render: display %d drawable %dx%d GL %s (%s)\n", display, width, height,
                  (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
 
-    projectm_handle pm = projectm_create_with_opengl_load_proc(
-        [](const char *name, void *) -> void * { return SDL_GL_GetProcAddress(name); }, nullptr);
-    if (pm == nullptr) {
-        std::fprintf(stderr, "render: projectM failed to initialise\n");
-        SDL_GL_DeleteContext(context);
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return 1;
-    }
+    glGenFramebuffers(1, &warpCaptureFbo);
+    glGenTextures(1, &warpCaptureTexture);
+    glBindTexture(GL_TEXTURE_2D, warpCaptureTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, warpWidth, warpHeight, 0, GL_RG, GL_FLOAT, nullptr);
+    glBindFramebuffer(GL_FRAMEBUFFER, warpCaptureFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, warpCaptureTexture, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    projectm_v1z_set_warp_callback(captureWarp);
+    GLuint artworkWarpTexture = 0;
+    glGenTextures(1, &artworkWarpTexture);
+    glBindTexture(GL_TEXTURE_2D, artworkWarpTexture);
+    const float identity[] = {0, 0};
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, 1, 1, 0, GL_RG, GL_FLOAT, identity);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    bool hasWarp = false;
+    int artworkRepeat = 0;
+    double warpReceived = 0, warpResume = 0;
+
+    projectm_handle pm = nullptr;
     std::string failure;
-    projectm_set_preset_switch_failed_event_callback(pm, onPresetFailed, &failure);
-    projectm_set_mesh_size(pm, 64, 48);
-    projectm_set_fps(pm, 60);
-    projectm_set_aspect_correction(pm, true);
-    projectm_set_preset_locked(pm, true);
-    projectm_set_preset_duration(pm, 1.0e6);
-    projectm_set_hard_cut_enabled(pm, false);
-    if (config->texture_dir && *config->texture_dir) {
-        const char *paths[] = {config->texture_dir};
-        projectm_set_texture_search_paths(pm, paths, 1);
+    if (config->worker || !config->external_frames) {
+        pm = projectm_create_with_opengl_load_proc(
+            [](const char *name, void *) -> void * { return SDL_GL_GetProcAddress(name); }, nullptr);
+        if (pm == nullptr) {
+            std::fprintf(stderr, "render: projectM failed to initialise\n");
+            SDL_GL_DeleteContext(context);
+            SDL_DestroyWindow(window);
+            SDL_Quit();
+            return 1;
+        }
+        projectm_set_preset_switch_failed_event_callback(pm, onPresetFailed, &failure);
+        projectm_set_mesh_size(pm, 64, 48);
+        projectm_set_fps(pm, 60);
+        projectm_set_aspect_correction(pm, true);
+        projectm_set_preset_locked(pm, true);
+        projectm_set_preset_duration(pm, 1.0e6);
+        projectm_set_hard_cut_enabled(pm, false);
+        if (config->texture_dir && *config->texture_dir) {
+            const char *paths[] = {config->texture_dir};
+            projectm_set_texture_search_paths(pm, paths, 1);
+        }
     }
 
     double scale = std::clamp(config->render_scale, 0.25, 1.0);
-    int renderW = std::max(16, (int)std::lround(width * scale));
-    int renderH = std::max(16, (int)std::lround(height * scale));
+    int renderW = config->worker ? config->width : std::max(16, (int)std::lround(width * scale));
+    int renderH = config->worker ? config->height : std::max(16, (int)std::lround(height * scale));
     GLuint fbo = 0, fboTexture = 0;
     {
         glGenFramebuffers(1, &fbo);
@@ -1327,11 +1406,18 @@ int v1z_run(const v1z_config *config) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fboTexture, 0);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
-    projectm_set_window_size(pm, (size_t)renderW, (size_t)renderH);
+    if (pm) projectm_set_window_size(pm, (size_t)renderW, (size_t)renderH);
     std::fprintf(stderr, "render: projectM %dx%d\n", renderW, renderH);
 
+    GLuint previousTexture = 0;
+    glGenTextures(1, &previousTexture);
+    std::vector<unsigned char> lastPixels;
+    int previousW = 0;
+    double blendStart = 0;
     Overlay overlay;
     overlay.init(*config, height);
     Compositor compositor;
@@ -1355,13 +1441,16 @@ int v1z_run(const v1z_config *config) {
         }
         if (resized) {
             SDL_GL_GetDrawableSize(window, &width, &height);
-            renderW = std::max(16, (int)std::lround(width * scale));
-            renderH = std::max(16, (int)std::lround(height * scale));
-            glBindTexture(GL_TEXTURE_2D, fboTexture);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, renderW, renderH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-            projectm_set_window_size(pm, (size_t)renderW, (size_t)renderH);
+            if (pm) {
+                renderW = config->worker ? config->width : std::max(16, (int)std::lround(width * scale));
+                renderH = config->worker ? config->height : std::max(16, (int)std::lround(height * scale));
+                glBindTexture(GL_TEXTURE_2D, fboTexture);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, renderW, renderH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                projectm_set_window_size(pm, (size_t)renderW, (size_t)renderH);
+            }
         }
 
+        std::optional<FrameUpdate> frame;
         std::optional<std::string> preset;
         std::optional<TrackUpdate> track;
         std::optional<std::string> detail;
@@ -1373,6 +1462,7 @@ int v1z_run(const v1z_config *config) {
         std::optional<QrUpdate> qr;
         {
             std::lock_guard<std::mutex> guard(shared.lock);
+            frame.swap(shared.frame);
             preset.swap(shared.preset);
             track.swap(shared.track);
             detail.swap(shared.detail);
@@ -1394,21 +1484,25 @@ int v1z_run(const v1z_config *config) {
         double dt = std::min(0.1, std::max(0.0, t - last));
         last = t;
 
-        projectm_set_soft_cut_duration(pm, transition);
-        projectm_set_beat_sensitivity(pm, (float)beat);
-        if (preset) {
-            failure.clear();
-            bool smooth = hasPreset && transition > 0.01;
-            double begin = now();
-            projectm_load_preset_file(pm, preset->c_str(), smooth);
-            double ms = (now() - begin) * 1000.0;
-            bool ok = failure.empty();
-            if (ok) {
-                hasPreset = true;
-                compositor.setCues(readCues(*preset));
+        if (pm) {
+            projectm_set_soft_cut_duration(pm, transition);
+            projectm_set_beat_sensitivity(pm, (float)beat);
+            if (preset) {
+                failure.clear();
+                bool smooth = hasPreset && transition > 0.01;
+                double begin = now();
+                projectm_load_preset_file(pm, preset->c_str(), smooth);
+                double ms = (now() - begin) * 1000.0;
+                bool ok = failure.empty();
+                if (ok) {
+                    hasPreset = true;
+                    warpResume = smooth ? t + transition : t;
+                    compositor.setCues(readCues(*preset));
+                }
+                if (presetCallback) presetCallback(preset->c_str(), ok ? 1 : 0, failure.c_str(), ms);
             }
-            if (presetCallback) presetCallback(preset->c_str(), ok ? 1 : 0, failure.c_str(), ms);
         }
+        if (!pm && preset) compositor.setCues(readCues(*preset));
         if (track) {
             bool graded = false;
             if (!track->jpeg.empty()) {
@@ -1428,7 +1522,7 @@ int v1z_run(const v1z_config *config) {
         if (detail) overlay.setDetail(*detail);
         if (qr) overlay.setQr(*qr);
 
-        if (!pcm.empty()) {
+        if (pm && !pcm.empty()) {
             size_t total = pcm.size() / 2;
             size_t chunk = std::max<size_t>(1, projectm_pcm_get_max_samples());
             for (size_t offset = 0; offset < total; offset += chunk) {
@@ -1437,16 +1531,78 @@ int v1z_run(const v1z_config *config) {
             }
         }
 
-        projectm_set_frame_time(pm, t - start);
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glViewport(0, 0, renderW, renderH);
-        glClearColor(0, 0, 0, 1);
-        glClear(GL_COLOR_BUFFER_BIT);
-        projectm_opengl_render_frame_fbo(pm, fbo);
+        if (pm) {
+            if (config->worker) projectm_set_frame_time(pm, t - start);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glViewport(0, 0, renderW, renderH);
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            currentWarp.clear();
+            projectm_v1z_set_warp_callback(config->worker || (artwork.opacity > 0 && artwork.warp > 0) ? captureWarp : nullptr);
+            projectm_opengl_render_frame_fbo(pm, fbo);
+            if (config->worker && frameCallback && hasPreset) {
+                std::vector<unsigned char> pixels((size_t)renderW * renderH * 4);
+                glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+                glReadPixels(0, 0, renderW, renderH, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+                std::vector<unsigned char> top(pixels.size());
+                size_t stride = (size_t)renderW * 4;
+                for (int y = 0; y < renderH; y++) {
+                    std::copy_n(pixels.data() + (renderH - 1 - y) * stride, stride, top.data() + y * stride);
+                }
+                frameCallback(top.data(), renderW, renderH, t - start, currentWarp.empty() ? nullptr : currentWarp.data(), warpWidth, warpHeight, currentRepeat);
+            }
+            if (config->worker) {
+                double remaining = 1.0 / std::max(1, config->fps) - (now() - t);
+                if (remaining > 0) SDL_Delay((Uint32)(remaining * 1000));
+                continue;
+            }
+        }
+        if (frame) {
+            if (frame->first && !lastPixels.empty()) {
+                glBindTexture(GL_TEXTURE_2D, previousTexture);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, renderW, renderH, 0, GL_RGBA, GL_UNSIGNED_BYTE, lastPixels.data());
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                previousW = renderW;
+                blendStart = t;
+            }
+            renderW = frame->width;
+            renderH = frame->height;
+            size_t stride = (size_t)renderW * 4;
+            lastPixels.resize(frame->pixels.size());
+            for (int y = 0; y < renderH; y++) {
+                std::copy_n(frame->pixels.data() + (renderH - 1 - y) * stride, stride, lastPixels.data() + y * stride);
+            }
+            glBindTexture(GL_TEXTURE_2D, fboTexture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, renderW, renderH, 0, GL_RGBA, GL_UNSIGNED_BYTE, lastPixels.data());
+        }
+        if (pm || frame) {
+            const auto &uv = pm ? currentWarp : frame->uv;
+            int w = pm ? warpWidth : frame->warpWidth;
+            int h = pm ? warpHeight : frame->warpHeight;
+            hasWarp = !uv.empty() && t >= warpResume;
+            warpReceived = t;
+            artworkRepeat = pm ? currentRepeat : frame->repeat;
+            if (hasWarp) {
+                std::vector<float> displacement(uv);
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                    displacement[(y * w + x) * 2] -= (x + 0.5f) / w;
+                    displacement[(y * w + x) * 2 + 1] -= (y + 0.5f) / h;
+                }
+                glBindTexture(GL_TEXTURE_2D, artworkWarpTexture);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, w, h, 0, GL_RG, GL_FLOAT, displacement.data());
+            }
+        }
+        if (t - warpReceived > 0.5) hasWarp = false;
+        if (!hasWarp) {
+            glBindTexture(GL_TEXTURE_2D, artworkWarpTexture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, 1, 1, 0, GL_RG, GL_FLOAT, identity);
+            artworkRepeat = 0;
+        }
         {
             float published[27];
             bool active = false;
-            compositor.draw(fboTexture, renderW, renderH, width, height, t - start, dt, transition, (float)grade, gradeMode, artwork,
+            compositor.draw(fboTexture, previousW ? previousTexture : fboTexture, previousW && transition > 0.01 ? (float)std::clamp((t-blendStart)/transition,0.0,1.0) : 1.f, artworkWarpTexture, artworkRepeat, renderW, renderH, width, height, t - start, dt, transition, (float)grade, gradeMode, artwork,
                              published, &active);
             std::lock_guard<std::mutex> guard(shared.lock);
             std::copy(published, published + 27, shared.palette);
@@ -1521,7 +1677,12 @@ int v1z_run(const v1z_config *config) {
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &fboTexture);
     }
-    projectm_destroy(pm);
+    if (pm) projectm_destroy(pm);
+    projectm_v1z_set_warp_callback(nullptr);
+    glDeleteTextures(1, &artworkWarpTexture);
+    glDeleteTextures(1, &warpCaptureTexture);
+    glDeleteFramebuffers(1, &warpCaptureFbo);
+    glDeleteTextures(1, &previousTexture);
     SDL_GL_DeleteContext(context);
     SDL_DestroyWindow(window);
     TTF_Quit();

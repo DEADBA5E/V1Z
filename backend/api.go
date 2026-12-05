@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/DEADBA5E/V1Z/backend/engine"
 	"io"
 	"mime"
 	"net/http"
@@ -20,15 +21,16 @@ type API struct {
 
 type State struct {
 	ShowState
-	Audio   AudioState `json:"audio"`
-	FPS     float64    `json:"fps"`
-	Graded  bool       `json:"graded"`
-	Palette []string   `json:"palette"`
-	Track   TrackState `json:"track"`
+	Audio   AudioState    `json:"audio"`
+	Engine  engine.Status `json:"engine"`
+	FPS     float64       `json:"fps"`
+	Graded  bool          `json:"graded"`
+	Palette []string      `json:"palette"`
+	Track   TrackState    `json:"track"`
 }
 
 func (a *API) snapshot() State {
-	st := State{Audio: a.audio.State(), FPS: a.r.FPS(), ShowState: a.show.State(), Track: a.onair.State()}
+	st := State{Audio: a.audio.State(), Engine: a.r.EngineStatus(), FPS: a.r.FPS(), ShowState: a.show.State(), Track: a.onair.State()}
 	colors, active := a.r.Palette()
 	for _, c := range colors {
 		st.Palette = append(st.Palette, fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]))
@@ -39,6 +41,36 @@ func (a *API) snapshot() State {
 
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/engines", func(w http.ResponseWriter, r *http.Request) {
+		if a.r.engines == nil {
+			writeJSON(w, []engine.Spec{})
+			return
+		}
+		specs := a.r.engines.Specs()
+		for i := range specs {
+			specs[i].Command = nil
+			specs[i].Env = nil
+		}
+		writeJSON(w, specs)
+	})
+	mux.HandleFunc("POST /api/engine", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		if a.r.engines == nil {
+			http.Error(w, "engine control unavailable", 503)
+			return
+		}
+		if err := a.r.engines.Select(body.ID); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		a.state(w)
+	})
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, a.snapshot())
 	})

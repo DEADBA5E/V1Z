@@ -12,6 +12,8 @@ package main
 #include "render.h"
 
 extern void goPresetResult(char *path, int ok, char *message, double milliseconds);
+extern void goEngineFrame(unsigned char *pixels, int width, int height, double seconds, float *uv, int warp_width, int warp_height, int repeat);
+static void install_frame_callback(void) { v1z_set_frame_callback((v1z_frame_cb)goEngineFrame); }
 static void install_preset_callback(void) {
 	v1z_set_preset_callback((v1z_preset_cb)goPresetResult);
 }
@@ -20,6 +22,7 @@ import "C"
 
 import (
 	"bytes"
+	"github.com/DEADBA5E/V1Z/backend/engine"
 	"image"
 	"image/jpeg"
 	"sync"
@@ -27,23 +30,9 @@ import (
 	"unsafe"
 )
 
-type Renderer struct {
-	onPreset func(path string, ok bool, message string, ms float64)
-}
-
-var renderer = &Renderer{}
-
-type RenderConfig struct {
-	Display     int
-	FontBold    string
-	FontRegular string
-	RenderScale float64
-	TextureDir  string
-	Windowed    bool
-}
-
 func (r *Renderer) Run(cfg RenderConfig) int {
 	C.install_preset_callback()
+	C.install_frame_callback()
 	textures := C.CString(cfg.TextureDir)
 	regular := C.CString(cfg.FontRegular)
 	bold := C.CString(cfg.FontBold)
@@ -51,25 +40,30 @@ func (r *Renderer) Run(cfg RenderConfig) int {
 	defer C.free(unsafe.Pointer(regular))
 	defer C.free(unsafe.Pointer(bold))
 	c := C.v1z_config{
-		display:      C.int(cfg.Display),
-		font_bold:    bold,
-		font_regular: regular,
-		render_scale: C.double(cfg.RenderScale),
-		texture_dir:  textures,
-		windowed:     cbool(cfg.Windowed),
+		display:         C.int(cfg.Display),
+		font_bold:       bold,
+		font_regular:    regular,
+		render_scale:    C.double(cfg.RenderScale),
+		texture_dir:     textures,
+		windowed:        cbool(cfg.Windowed),
+		worker:          cbool(cfg.Worker),
+		external_frames: cbool(r.engines != nil),
+		width:           C.int(cfg.Width),
+		height:          C.int(cfg.Height),
+		fps:             C.int(cfg.FPS),
 	}
 	return int(C.v1z_run(&c))
 }
 
-func (r *Renderer) Stop() { C.v1z_stop() }
+func (r *Renderer) stopNative() { C.v1z_stop() }
 
-func (r *Renderer) LoadPreset(path string) {
+func (r *Renderer) loadNative(path string) {
 	s := C.CString(path)
 	defer C.free(unsafe.Pointer(s))
 	C.v1z_load_preset(s)
 }
 
-func (r *Renderer) PushPCM(interleaved []float32) {
+func (r *Renderer) pushNativePCM(interleaved []float32) {
 	if len(interleaved) < 2 {
 		return
 	}
@@ -77,7 +71,7 @@ func (r *Renderer) PushPCM(interleaved []float32) {
 }
 
 func (r *Renderer) SetTransition(seconds float64) { C.v1z_set_transition(C.double(seconds)) }
-func (r *Renderer) SetBeatSensitivity(v float64)  { C.v1z_set_beat_sensitivity(C.double(v)) }
+func (r *Renderer) setNativeBeat(v float64)       { C.v1z_set_beat_sensitivity(C.double(v)) }
 func (r *Renderer) SetBlackout(on bool)           { C.v1z_set_blackout(cbool(on)) }
 func (r *Renderer) SetHUD(on bool)                { C.v1z_set_hud(cbool(on)) }
 func (r *Renderer) FPS() float64                  { return float64(C.v1z_fps()) }
@@ -172,4 +166,19 @@ func cbool(b bool) C.int {
 		return 1
 	}
 	return 0
+}
+
+func (r *Renderer) submitFrame(pixels []byte, width, height int, first bool, warp *engine.WarpField) {
+	if len(pixels) == 0 {
+		return
+	}
+	var uv *C.float
+	var w, h, repeat C.int
+	if warp != nil && warp.Valid() {
+		uv = (*C.float)(unsafe.Pointer(&warp.UV[0][0]))
+		w = C.int(warp.Width)
+		h = C.int(warp.Height)
+		repeat = cbool(warp.AddressMode == "repeat")
+	}
+	C.v1z_submit_frame((*C.uchar)(unsafe.Pointer(&pixels[0])), C.int(width), C.int(height), cbool(first), uv, w, h, repeat)
 }

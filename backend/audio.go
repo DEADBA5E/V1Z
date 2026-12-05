@@ -18,7 +18,7 @@ type Audio struct {
 	mu      sync.Mutex
 
 	onair  *Onair
-	r      *Renderer
+	r      audioOutput
 	socket string
 	source string
 }
@@ -28,7 +28,9 @@ const (
 	pcmRate    = 48000
 )
 
-func NewAudio(socket string, r *Renderer, onair *Onair) *Audio {
+type audioOutput interface{ PushPCM([]float32) }
+
+func NewAudio(socket string, r audioOutput, onair *Onair) *Audio {
 	return &Audio{onair: onair, r: r, socket: socket, source: "none"}
 }
 
@@ -123,6 +125,12 @@ func (a *Audio) synth(ctx context.Context) {
 				continue
 			}
 			if !playing || bpm <= 0 {
+				frames := max(1, int(dt*pcmRate))
+				buf = buf[:0]
+				for range frames {
+					buf = append(buf, 0, 0)
+				}
+				a.r.PushPCM(buf)
 				a.setSource("none")
 				a.mu.Lock()
 				a.level = 0
