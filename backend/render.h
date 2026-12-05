@@ -18,10 +18,15 @@ typedef struct {
     const char *texture_dir;
     const char *font_regular;
     const char *font_bold;
+    int worker, external_frames, width, height, fps;
     int windowed;          // 0 = fullscreen on the display, 1 = resizable window (development)
 } v1z_config;
 
 typedef void (*v1z_preset_cb)(const char *path, int ok, const char *message, double milliseconds);
+
+typedef void (*v1z_frame_cb)(unsigned char *pixels, int width, int height, double seconds, float *uv, int warp_width, int warp_height, int repeat);
+void v1z_set_frame_callback(v1z_frame_cb cb);
+void v1z_submit_frame(const unsigned char *pixels, int width, int height, int first, const float *uv, int warp_width, int warp_height, int repeat);
 
 void v1z_set_preset_callback(v1z_preset_cb cb);
 

@@ -4,7 +4,8 @@ GO        ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/go/bin/go)
 NUC       ?= nuc
 
 PM_SRC    := third_party/projectm
-PM_BUILD  := build/projectm
+PM_BUILD  := build/projectm-warp
+PM_PATCHED := build/projectm-source
 PM_PREFIX := $(CURDIR)/build/projectm-install
 PM_LIB    := $(PM_PREFIX)/lib/libprojectM-4.a
 BACKEND   := build/v1z
@@ -38,8 +39,10 @@ $(PM_SRC)/CMakeLists.txt:
 
 projectm: $(PM_LIB)
 
-$(PM_LIB): | $(PM_SRC)/CMakeLists.txt
-	cmake -S $(PM_SRC) -B $(PM_BUILD) -G Ninja \
+$(PM_LIB): patches/projectm-warp.patch | $(PM_SRC)/CMakeLists.txt
+	cmake -E copy_directory $(PM_SRC) $(PM_PATCHED)
+	patch -d $(PM_PATCHED) -p1 < patches/projectm-warp.patch
+	cmake -S $(PM_PATCHED) -B $(PM_BUILD) -G Ninja \
 		-DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_INSTALL_PREFIX="$(PM_PREFIX)" \
 		-DCMAKE_INSTALL_LIBDIR=lib \

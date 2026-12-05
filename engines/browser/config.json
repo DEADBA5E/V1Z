@@ -1,0 +1,13 @@
+[
+  {
+    "id": "butterchurn",
+    "name": "Butterchurn",
+    "command": ["node", "engines/browser/worker.mjs"],
+    "capabilities": {
+      "exactPreset": true,
+      "formats": [".milk"],
+      "pcm": true,
+      "warpSources": ["feedback-mesh"]
+    }
+  }
+]
