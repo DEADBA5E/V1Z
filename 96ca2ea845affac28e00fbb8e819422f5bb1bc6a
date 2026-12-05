@@ -1,0 +1,42 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "690ee327d22a6d64877118f39d6158668557e9ed",
+  "cost_usd": 1.9740361000000002,
+  "findings": [
+    {
+      "file": "backend/render.cpp",
+      "line": 1542,
+      "message": "In native mode, whenever artwork is visible with warp \u003e 0, captureWarp now runs a blit and a synchronous glReadPixels of RG32F data every frame. That stalls the GPU pipeline on the default path deployed on the nuc. Consider an asynchronous readback (a PBO with a one-frame delay) or sampling the attachment directly in the compositor.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/engine/protocol.go",
+      "line": 92,
+      "message": "Read uses ReadSlice on the 64 KiB bufio reader from Start, but WarpField.Valid accepts meshes up to 257x257, which is about 1.6 MB of JSON UV pairs. A worker that sends any mesh much larger than 32x24 fails with ErrBufferFull and goes into crash recovery instead of being rejected cleanly. Make the two limits agree, or read the header line with a bounded ReadBytes.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/render.cpp",
+      "line": 589,
+      "message": "The shader no longer reads cueSphere, cueFlow, cueRotate, cueZoom or cuePulse, and sphereAmount and pulseScale are now constants. readCues, setCues, the cue uniforms and the sphere helpers are dead code that still runs on every preset load. Removing them would simplify the compositor.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/engine_config.go",
+      "line": 13,
+      "message": "engineSpecs (merging overrides, rejecting duplicate or command-less entries, marking missing executables unavailable) has no tests. Neither do the new GET /api/engines and POST /api/engine handlers, including the stripping of Command and Env from the listing. These are user-facing behaviors that could regress without anyone noticing.",
+      "severity": "advice"
+    },
+    {
+      "file": "690ee32",
+      "line": 0,
+      "message": "The commit bundles several independent slices: the engine worker protocol and manager, the Node/Puppeteer Butterchurn worker with its npm lockfile, the projectM patch and build change, the change from cue-driven to mesh-driven artwork in native mode, PCM silence on stop, and reference fixtures. Splitting it, for example the native artwork warp and the audio silence fix apart from the experimental engines, would make each change easier to review and to revert.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds process-isolated projectM and Butterchurn workers with a manager, wire protocol and crash recovery, drives artwork from the feedback mesh instead of cues, and sends silence when PCM stops. No blocking bugs found; concerns are a per-frame GPU stall in native mode, a protocol size mismatch, leftover cue code and commit size.",
+  "tree": "96ca2ea845affac28e00fbb8e819422f5bb1bc6a",
+  "version": 1
+}
