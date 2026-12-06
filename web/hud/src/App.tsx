@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { Action, Telemetry } from "./gen/protocol";
 import { ArtEffect, HudMode, Level } from "./gen/protocol";
 import { type Connection, connect, spectrum, waveform } from "./socket";
@@ -132,7 +132,7 @@ function missedPerMinute() {
 function Stats(props: { t?: Telemetry; output: string }) {
   const n = (v: number | undefined, d = 1) => (v === undefined ? "—" : v.toFixed(d));
   const rate = missedPerMinute();
-  const missed = () => rate(props.t);
+  const missed = createMemo(() => rate(props.t));
   return (
     <div class="stats">
       <span class="res">{props.output.split(" · ")[0] || "—"}</span>

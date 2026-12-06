@@ -176,7 +176,7 @@ html:not(.display) .panel {
   padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   font-size: 16px;
 }
-html:not(.display) button, html:not(.display) select { height: 44px; min-width: 44px; }
+html:not(.display) button, html:not(.display) select, html:not(.display) .loghead .toggle { height: 44px; min-width: 44px; }
 html:not(.display) .row.named { flex-wrap: wrap; }
 html:not(.display) .row.named .name {
   order: -1;
