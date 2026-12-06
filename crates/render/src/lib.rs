@@ -1,3 +1,4 @@
+pub mod art;
 #[cfg(target_os = "linux")]
 mod kms;
 mod overlay;
@@ -83,6 +84,10 @@ pub struct FrameInfo {
 
 pub trait Scene {
     fn render(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, info: &FrameInfo);
+
+    fn warp(&mut self) -> Option<(&[[f32; 2]], u32, u32)> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -149,8 +154,8 @@ pub struct Compositor {
     scene_size: (u32, u32),
     offscreen: Option<wgpu::Texture>,
     scene: wgpu::Texture,
-    scene_bind: wgpu::BindGroup,
-    upscale: wgpu::RenderPipeline,
+    art: art::ArtLayer,
+    look: art::Look,
     over: wgpu::RenderPipeline,
     cursor: Cursor,
     layout: wgpu::BindGroupLayout,
@@ -230,7 +235,6 @@ impl Compositor {
             ..Default::default()
         });
         let blit = include_str!("blit.wgsl");
-        let upscale = fullscreen_pipeline(&gpu.device, &layout, blit, "fs_opaque", format, None);
         let over = fullscreen_pipeline(&gpu.device, &layout, blit, "fs", format, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING));
 
         let cursor = Cursor::new(&gpu.device, format);
@@ -246,7 +250,7 @@ impl Compositor {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let scene_bind = pass::texture_bind(&gpu.device, &layout, &scene, &linear);
+        let art = art::ArtLayer::new(&gpu.device, &gpu.queue, format, scene.create_view(&Default::default()));
         let timer = Timer::new(&gpu);
         let modifiers = dmabuf_modifiers(&gpu.adapter);
 
@@ -260,8 +264,8 @@ impl Compositor {
             scene_size,
             offscreen,
             scene,
-            scene_bind,
-            upscale,
+            art,
+            look: art::Look::default(),
             over,
             cursor,
             layout,
@@ -314,6 +318,26 @@ impl Compositor {
         });
     }
 
+    pub fn add_artwork(&mut self, img: art::Image) {
+        self.art.add(img);
+        if self.art.count() == 1 {
+            self.art.next(&self.gpu.device, &self.gpu.queue);
+        }
+    }
+
+    pub fn next_artwork(&mut self) -> Option<&Path> {
+        self.art.next(&self.gpu.device, &self.gpu.queue);
+        self.art.current()
+    }
+
+    pub fn artwork(&self) -> (Option<&Path>, usize) {
+        (self.art.current(), self.art.count())
+    }
+
+    pub fn set_look(&mut self, look: art::Look) {
+        self.look = look;
+    }
+
     pub fn set_cursor(&mut self, position: Option<(f32, f32)>, alpha: f32) {
         self.cursor.position = position.filter(|_| alpha > 0.0);
         self.gpu.queue.write_buffer(&self.cursor.uniform, 0, bytemuck::cast_slice(&[alpha, CURSOR_SIZE]));
@@ -351,6 +375,11 @@ impl Compositor {
         let slot = self.timer.as_mut().and_then(|t| t.begin(&mut enc));
         let scene_view = self.scene.create_view(&Default::default());
         scene.render(&self.gpu, &mut enc, &scene_view, &info);
+        if let Some((offsets, w, h)) = scene.warp() {
+            self.art.set_warp(&self.gpu.queue, offsets, w, h);
+        }
+        let (ow, oh) = (self.size.0 as f32, self.size.1 as f32);
+        self.art.update(&self.gpu.device, &self.gpu.queue, &self.look, (self.period_ms / 1000.0) as f32, info.time as f32, ow, oh);
         self.composite(&mut enc, &view, slot);
         if let (Some(t), Some(slot)) = (&self.timer, slot) {
             t.resolve(&mut enc, slot);
@@ -408,7 +437,7 @@ impl Compositor {
                 end_of_pass_write_index: Some(s * 2 + 1),
             })
         };
-        pass::draw(enc, view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), &self.upscale, &self.scene_bind, ts(hud.is_none()));
+        pass::draw(enc, view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), &self.art.pipeline, &self.art.bind, ts(hud.is_none()));
         if let Some(t) = hud {
             pass::draw(enc, view, wgpu::LoadOp::Load, &self.over, &t.bind, ts(true));
         }

@@ -61,6 +61,8 @@ struct Args {
     switch_seconds: f32,
     #[arg(long, default_value_t = 2.7)]
     blend: f32,
+    #[arg(long, help = "Artwork image or directory of images (repeatable)", default_values_os_t = vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/artwork"))])]
+    art: Vec<PathBuf>,
     #[arg(long, help = "Fixed seed for the preset order (default: random)")]
     preset_seed: Option<u64>,
 }
@@ -149,6 +151,49 @@ fn overlay(_: bool, _: &Arc<Mailbox>) -> Option<(Arc<Mailbox>, Arc<dyn OverlaySi
     None
 }
 
+fn art_name(p: &std::path::Path) -> String {
+    p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn look(s: &State) -> render::art::Look {
+    render::art::Look {
+        opacity: if s.art { s.art_opacity } else { 0.0 },
+        warp: s.art_warp,
+        grade: s.art_grade,
+        effect: s.art_effect.index(),
+        ..Default::default()
+    }
+}
+
+fn load_artwork(comp: &mut Compositor, paths: &[PathBuf], hub: &Hub) {
+    let mut files = vec![];
+    for p in paths {
+        match std::fs::read_dir(p) {
+            Ok(dir) => files.extend(dir.flatten().map(|e| e.path())),
+            Err(_) => files.push(p.clone()),
+        }
+    }
+    files.retain(|f| f.extension().is_some_and(|e| ["png", "jpg", "jpeg"].iter().any(|x| e.eq_ignore_ascii_case(x))));
+    files.sort();
+    for f in files {
+        let t0 = Instant::now();
+        match render::art::load(&f) {
+            Ok(img) => {
+                hub.log("art", Level::Info, format!("{} {}x{} ({:.0} ms)", art_name(&f), img.width, img.height, t0.elapsed().as_secs_f64() * 1000.0));
+                comp.add_artwork(img);
+            }
+            Err(e) => hub.log("art", Level::Warn, format!("{}: {e:#}", f.display())),
+        }
+    }
+    let (current, count) = comp.artwork();
+    let name = current.map(art_name).unwrap_or_default();
+    hub.update(|s| {
+        s.art_image = name;
+        s.art_images = count as u32;
+        s.art = count > 0;
+    });
+}
+
 #[cfg(all(feature = "wpe", target_os = "linux"))]
 fn forward_pointer(e: pointer::Event, scale: f32) {
     use hud::webview::{Pointer, Webview};
@@ -218,6 +263,7 @@ fn run(
             Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed)?))
         }
     };
+    load_artwork(&mut comp, &args.art, hub);
     let pointer = pointer::Pointer::new((w, h));
     #[cfg(target_os = "linux")]
     if !matches!(args.output, Output::Headless) {
@@ -241,6 +287,10 @@ fn run(
                     comp.screenshot(&path)?;
                     hub.log("render", Level::Info, format!("screenshot {}", path.display()));
                 }
+                (Action::ArtNext, _) => {
+                    let name = comp.next_artwork().map(art_name).unwrap_or_default();
+                    hub.update(|s| s.art_image = name);
+                }
                 (Action::PresetNext, Engine::Milkdrop(m)) => m.switch(false, m.blend),
                 (Action::PresetRandom, Engine::Milkdrop(m)) => m.switch(true, m.blend),
                 (Action::PresetAuto(on), Engine::Milkdrop(m)) => {
@@ -257,6 +307,7 @@ fn run(
         if let Engine::Placeholder(p) = &mut scene {
             p.level = telemetry::synthetic(time).levels[0];
         }
+        comp.set_look(look(&hub.state()));
         let (cursor, alpha) = pointer.cursor();
         comp.set_cursor(cursor, alpha);
         let stats = comp.frame(&mut scene)?;

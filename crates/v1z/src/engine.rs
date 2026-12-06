@@ -25,6 +25,16 @@ impl Scene for Engine {
             Engine::Milkdrop(m) => m.render(gpu, enc, target, info),
         }
     }
+
+    fn warp(&mut self) -> Option<(&[[f32; 2]], u32, u32)> {
+        match self {
+            Engine::Placeholder(_) => None,
+            Engine::Milkdrop(m) => {
+                let (w, h) = m.md.warp(&mut m.warp);
+                Some((&m.warp, w, h))
+            }
+        }
+    }
 }
 
 impl Engine {
@@ -55,6 +65,7 @@ pub struct MilkScene {
     live: bool,
     cost: Cost,
     window: Option<(Instant, Option<u64>)>,
+    warp: Vec<[f32; 2]>,
     trace: Vec<String>,
     switches: u64,
     switch_missed: u64,
@@ -127,7 +138,7 @@ impl MilkScene {
             s.auto_switch = true;
             s.switch_seconds = switch_seconds;
         });
-        let mut me = Self { md, pcm, library, hub, auto: true, switch_seconds, blend, last_switch: Instant::now(), live: false, cost: Cost::default(), window: None, trace: vec![], switches: 0, switch_missed: 0 };
+        let mut me = Self { md, pcm, library, hub, auto: true, switch_seconds, blend, last_switch: Instant::now(), live: false, cost: Cost::default(), window: None, warp: vec![], trace: vec![], switches: 0, switch_missed: 0 };
         me.switch(false, 0.0);
         Ok(me)
     }

@@ -7,6 +7,8 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 bytemuck.workspace = true
+half = "2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 pollster.workspace = true
 png = "0.17"
 wgpu.workspace = true

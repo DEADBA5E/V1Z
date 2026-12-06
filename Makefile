@@ -19,7 +19,7 @@ ALL      := backend
 endif
 
 V1Z_RS    := target/release/v1z
-V1Z_ARGS  ?= --connector HDMI-A-2
+V1Z_ARGS  ?= --connector HDMI-A-2 --art $$HOME/v1z-rust/assets/artwork --art $$HOME/hud-spike/src/assets/cover-angles.jpg
 
 ifeq ($(UNAME),Darwin)
 RS_FEATURES :=

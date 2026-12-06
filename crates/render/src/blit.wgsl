@@ -17,7 +17,3 @@ struct V {
 @fragment fn fs(v: V) -> @location(0) vec4f {
     return textureSample(t, s, v.uv);
 }
-
-@fragment fn fs_opaque(v: V) -> @location(0) vec4f {
-    return vec4f(textureSample(t, s, v.uv).rgb, 1.0);
-}

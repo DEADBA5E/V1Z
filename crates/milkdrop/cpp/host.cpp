@@ -178,6 +178,25 @@ void md_sound(float *wave, float *spectrum) {
     memcpy(spectrum, snd.fSpectrum[0], sizeof snd.fSpectrum[0]);
 }
 
+int md_warp(float *out, int capacity, int *width, int *height) {
+    struct Mesh : CPlugin {
+        static MYVERTEX *verts(CPlugin &p) { return p.*(&Mesh::m_verts); }
+        static int gx(CPlugin &p) { return p.*(&Mesh::m_nGridX); }
+        static int gy(CPlugin &p) { return p.*(&Mesh::m_nGridY); }
+    };
+    MYVERTEX *v = Mesh::verts(g_plugin);
+    int w = Mesh::gx(g_plugin) + 1, h = Mesh::gy(g_plugin) + 1;
+    *width = w;
+    *height = h;
+    if (!v || w * h * 2 > capacity)
+        return 0;
+    for (int i = 0; i < w * h; i++) {
+        out[2 * i] = v[i].tu - v[i].tu_orig;
+        out[2 * i + 1] = v[i].tv - v[i].tv_orig;
+    }
+    return w * h;
+}
+
 int md_window_size() {
     return AudioSource::windowSize;
 }

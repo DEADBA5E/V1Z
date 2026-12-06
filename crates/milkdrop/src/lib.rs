@@ -22,6 +22,7 @@ unsafe extern "C" {
     fn md_backbuffer(gpu: *mut c_void) -> u32;
     fn md_levels() -> *const f32;
     fn md_window_size() -> c_int;
+    fn md_warp(out: *mut f32, capacity: c_int, width: *mut c_int, height: *mut c_int) -> c_int;
     fn md_sound(wave: *mut f32, spectrum: *mut f32);
     fn md_state(out: *mut c_char, size: c_int) -> c_int;
 }
@@ -176,6 +177,14 @@ impl Milkdrop {
         let (mut wave, mut spectrum) = ([0.0; 576], [0.0; 512]);
         unsafe { md_sound(wave.as_mut_ptr(), spectrum.as_mut_ptr()) };
         (wave, spectrum)
+    }
+
+    pub fn warp(&self, out: &mut Vec<[f32; 2]>) -> (u32, u32) {
+        let (mut w, mut h) = (0, 0);
+        out.resize(128 * 128, [0.0; 2]);
+        let n = unsafe { md_warp(out.as_mut_ptr() as *mut f32, (out.len() * 2) as c_int, &mut w, &mut h) };
+        out.truncate(n as usize);
+        if n == 0 { (0, 0) } else { (w as u32, h as u32) }
     }
 
     pub fn state(&self) -> String {
