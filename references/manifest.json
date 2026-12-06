@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "capture": {
+    "width": 320,
+    "height": 180,
+    "fps": 30,
+    "warmupFrames": 30,
+    "transitionSeconds": 0,
+    "resetFeedback": true
+  },
+  "presets": [
+    {
+      "path": "presets/identity.milk",
+      "audio": "silence",
+      "comparison": "geometry-and-color",
+      "warp": "identity",
+      "verifiedEngines": [
+        "projectm",
+        "butterchurn"
+      ]
+    },
+    {
+      "path": "presets/rotation.milk",
+      "audio": "silence",
+      "comparison": "rotation-direction-and-feedback",
+      "warp": "evaluated-per-frame",
+      "verifiedEngines": [
+        "projectm",
+        "butterchurn"
+      ]
+    },
+    {
+      "path": "presets/audio.milk",
+      "audio": "shared-stereo-pcm",
+      "comparison": "response-envelope",
+      "warp": "identity",
+      "verifiedEngines": []
+    },
+    {
+      "path": "presets/zoom.milk",
+      "audio": "silence",
+      "comparison": "inverse-zoom-field",
+      "warp": "static",
+      "verifiedEngines": [
+        "projectm",
+        "butterchurn"
+      ]
+    },
+    {
+      "path": "presets/audio-warp.milk",
+      "audio": "110Hz-stereo-tone-48000Hz",
+      "comparison": "engine-specific-normalized-audio-response",
+      "warp": "evaluated-per-frame",
+      "verifiedEngines": [
+        "projectm",
+        "butterchurn"
+      ],
+      "limitation": "Normalized bass has different silence baselines; non-identity warp alone does not prove audio reception."
+    },
+    {
+      "path": "presets/stereo.milk",
+      "audio": "110Hz-48000Hz-silence-left-right-stereo",
+      "comparison": "red-left-blue-right-waveform-isolation",
+      "warp": "identity",
+      "verifiedEngines": [
+        "projectm",
+        "butterchurn",
+        "milkdrop3"
+      ],
+      "limitations": [
+        "MilkDrop3 verified through Wine/DXVK and private PulseAudio loopback, not the V1Z worker protocol.",
+        "MilkDrop 2.25c shows channel response, but capture overlays and feedback artifacts prevent a clean parity result."
+      ]
+    }
+  ],
+  "warpConventions": {
+    "coordinates": "normalized-top-left",
+    "mapping": "destination-to-source",
+    "stage": "feedback-mesh",
+    "transport": "optional-warp-in-frame-header",
+    "sampling": "cell-centers",
+    "width": 32,
+    "height": 24
+  },
+  "extendedPresets": {
+    "milk2": [
+      "milkdrop3"
+    ],
+    "canvas": "requires-explicit-port"
+  },
+  "artwork": "checkerboard.png"
+}

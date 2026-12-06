@@ -1,0 +1,16 @@
+{
+  "name": "v1z-browser-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check worker.mjs && node --check render.mjs && node --check page.mjs && node --check shader.mjs && node --check hlsl.mjs && node --check audio.mjs && node --check png.mjs",
+    "build-hlsl": "sh hlsl/build.sh"
+  },
+  "dependencies": {
+    "butterchurn": "2.6.7",
+    "milkdrop-preset-converter": "0.1.2",
+    "puppeteer": "26.0.0",
+    "milkdrop-preset-utils": "0.1.0",
+    "ws": "8.23.1"
+  }
+}

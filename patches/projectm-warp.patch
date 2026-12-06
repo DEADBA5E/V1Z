@@ -1,0 +1,12 @@
+--- a/src/libprojectM/MilkdropPreset/MilkdropPreset.cpp
++++ b/src/libprojectM/MilkdropPreset/MilkdropPreset.cpp
+@@ -30,0 +31,4 @@
++
++using V1ZWarpCallback = void (*)(int, int, int);
++static V1ZWarpCallback v1zWarpCallback = nullptr;
++extern "C" void projectm_v1z_set_warp_callback(V1ZWarpCallback callback) { v1zWarpCallback = callback; }
+@@ -159,0 +164,4 @@
++    if (v1zWarpCallback) {
++        v1zWarpCallback(renderContext.viewportSizeX, renderContext.viewportSizeY, *m_perFrameContext.wrap != 0);
++    }
++

@@ -1,0 +1,362 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>MilkDrop 2.25c · WebGPU</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  body.cursor { cursor: default; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #hud { position: fixed; left: 16px; top: 16px; padding: 12px 14px; background: rgba(0,0,0,.62); color: #eee; border-radius: 8px;
+         font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; max-width: 46vw; overflow: hidden; }
+  #hud b { color: #fff; font-weight: 600; }
+  #hud .dim { color: #999; }
+  #report { position: fixed; right: 16px; top: 16px; bottom: 16px; width: 560px; overflow: auto; padding: 12px; background: rgba(0,0,0,.8);
+            color: #ddd; border-radius: 8px; font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: pre; display: none; }
+  .hidden { display: none !important; }
+</style>
+<canvas id="c"></canvas>
+<div id="hud">loading…</div>
+<div id="report"></div>
+<script type="module">
+import createMd2Live from '/build/md2-live.js';
+import {D3D9Gpu, NagaTranslator} from '/web/gpu.js';
+
+const params = new URLSearchParams(location.search);
+const [W, H] = (params.get('size') || '1920x1080').split('x').map(Number);
+const hud = document.getElementById('hud');
+const reportEl = document.getElementById('report');
+const canvas = document.getElementById('c');
+const log = [];
+const say = s => { console.log(s); log.push(s); if (log.length > 6) log.shift(); };
+
+const adapter = await navigator.gpu.requestAdapter({powerPreference: 'high-performance'});
+const device = await adapter.requestDevice();
+let gpuErrors = 0;
+device.onuncapturederror = e => { gpuErrors++; if (gpuErrors < 5) say('gpu: ' + e.error.message.slice(0, 120)); };
+const naga = await NagaTranslator.load('/build/naga.wasm');
+const mod = await createMd2Live({print: say, printErr: say, locateFile: f => `/build/${f}`});
+const gpu = mod.gpu = new D3D9Gpu(device, naga, mod, say);
+
+const manifest = await (await fetch('/manifest.json')).json();
+for (const [dir, names] of [['data', manifest.data], ['textures', manifest.textures]]) {
+  mod.FS.mkdirTree(`/root/${dir}`);
+  await Promise.all(names.map(async n => mod.FS.writeFile(`/root/${dir}/${n}`, new Uint8Array(await (await fetch(`/root/${dir}/${encodeURIComponent(n)}`)).arrayBuffer()))));
+}
+const {library, sets} = await (await fetch('/presets.json')).json();
+mod.FS.mkdirTree('/presets');
+
+const call = (name, types, args) => mod.ccall(name, 'number', types, args);
+if (call('live_start', ['string', 'number', 'number', 'number'], ['/root', W, H, +(params.get('seed') || 1)]))
+  throw new Error('MilkDrop failed to initialize');
+
+const ctx = canvas.getContext('webgpu');
+const format = navigator.gpu.getPreferredCanvasFormat();
+ctx.configure({device, format, alphaMode: 'opaque'});
+const blitModule = device.createShaderModule({code: `
+  struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f };
+  @group(0) @binding(0) var<uniform> scale: vec2f;
+  @vertex fn vs(@builtin(vertex_index) i: u32) -> V {
+    let q = array(vec2f(-1,-1), vec2f(1,-1), vec2f(-1,1), vec2f(1,1));
+    var v: V; v.p = vec4f(q[i] * scale, 0, 1); v.uv = vec2f(q[i].x * .5 + .5, .5 - q[i].y * .5); return v;
+  }
+  @group(0) @binding(1) var s: sampler;
+  @group(0) @binding(2) var t: texture_2d<f32>;
+  @fragment fn fs(v: V) -> @location(0) vec4f { return vec4f(textureSample(t, s, v.uv).rgb, 1); }`});
+const blit = device.createRenderPipeline({layout: 'auto', vertex: {module: blitModule, entryPoint: 'vs'},
+  fragment: {module: blitModule, entryPoint: 'fs', targets: [{format}]}, primitive: {topology: 'triangle-strip'}});
+const blitSampler = device.createSampler({magFilter: 'linear', minFilter: 'linear'});
+const scaleBuf = device.createBuffer({size: 8, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+const groups = new Map();
+
+function resize() {
+  const dpr = devicePixelRatio || 1;
+  canvas.width = Math.round(innerWidth * dpr);
+  canvas.height = Math.round(innerHeight * dpr);
+  const a = (W / H) / (canvas.width / canvas.height);
+  device.queue.writeBuffer(scaleBuf, 0, new Float32Array(a > 1 ? [1, 1 / a] : [a, 1]));
+}
+addEventListener('resize', resize);
+resize();
+
+function present() {
+  const t = gpu.textures.get(gpu.finished);
+  if (!t) return;
+  let g = groups.get(t.tex);
+  if (!g) {
+    g = device.createBindGroup({layout: blit.getBindGroupLayout(0), entries: [{binding: 0, resource: {buffer: scaleBuf}}, {binding: 1, resource: blitSampler},
+      {binding: 2, resource: t.tex.createView({baseMipLevel: 0, mipLevelCount: 1})}]});
+    groups.set(t.tex, g);
+  }
+  const enc = device.createCommandEncoder();
+  const pass = enc.beginRenderPass({colorAttachments: [{view: ctx.getCurrentTexture().createView(), loadOp: 'clear', clearValue: {r: 0, g: 0, b: 0, a: 1}, storeOp: 'store'}]});
+  pass.setPipeline(blit);
+  pass.setBindGroup(0, g);
+  pass.draw(4);
+  pass.end();
+  device.queue.submit([enc.finish()]);
+}
+
+const WINDOW = 576;
+const PULSE_RMS = 10 ** (-11.8 / 20);
+const audioBuf = mod._malloc(WINDOW * 2);
+const audio = {kind: 'pulse', label: 'test pulse', gain: 1, auto: false, ctx: null, analysers: null, stop: null, retry: null, rms: 0, samples: new Float32Array(1024)};
+const filePicker = Object.assign(document.createElement('input'), {type: 'file', accept: 'audio/*,video/*'});
+
+async function audioContext(rate = 44100) {
+  if (audio.ctx && audio.ctx.sampleRate !== rate) {
+    audio.ctx.close();
+    audio.ctx = null;
+  }
+  audio.ctx ??= new AudioContext({sampleRate: rate, latencyHint: 'interactive'});
+  if (audio.ctx.state !== 'running')
+    audio.ctx.resume();
+  return audio.ctx;
+}
+
+async function streamSource(stream) {
+  try {
+    return (await audioContext()).createMediaStreamSource(stream);
+  } catch {
+    return (await audioContext(stream.getAudioTracks()[0].getSettings().sampleRate || 48000)).createMediaStreamSource(stream);
+  }
+}
+
+function stopAudio() {
+  audio.stop?.();
+  Object.assign(audio, {analysers: null, stop: null, retry: null, kind: 'pulse', label: 'test pulse', gain: 1, auto: false});
+}
+
+function attach(node, source) {
+  stopAudio();
+  const ac = node.context;
+  const mix = new GainNode(ac, {channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers'});
+  const split = new ChannelSplitterNode(ac, {numberOfOutputs: 2});
+  node.connect(mix);
+  mix.connect(split);
+  const analysers = [0, 1].map(ch => {
+    const a = new AnalyserNode(ac, {fftSize: 1024});
+    split.connect(a, ch);
+    return a;
+  });
+  Object.assign(audio, source, {analysers, rms: 0, stop: () => { node.disconnect(); mix.disconnect(); split.disconnect(); source.stop?.(); }});
+  say(`audio: ${source.label}`);
+}
+
+async function useMic() {
+  const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2}});
+  const track = stream.getAudioTracks()[0];
+  attach(await streamSource(stream), {kind: 'mic', label: `microphone (${track.label})`, gain: 1, auto: true, stop: () => track.stop()});
+}
+
+async function useShared() {
+  const stream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+    suppressLocalAudioPlayback: false}, systemAudio: 'include', selfBrowserSurface: 'exclude', surfaceSwitching: 'include'});
+  stream.getVideoTracks().forEach(t => t.stop());
+  const track = stream.getAudioTracks()[0];
+  if (!track)
+    throw new Error('nothing to hear: tick "Share audio" (tab) or "Share system audio" (screen) in the picker');
+  track.addEventListener('ended', () => audio.track === track && (stopAudio(), say('audio: sharing stopped, back to test pulse')));
+  attach(await streamSource(new MediaStream([track])), {kind: 'shared', label: `shared audio (${track.label})`, gain: 1, auto: false, track,
+    stop: () => track.stop()});
+}
+
+async function useFile(file) {
+  const ac = await audioContext();
+  const url = URL.createObjectURL(file);
+  const media = Object.assign(new Audio(url), {loop: true});
+  const node = ac.createMediaElementSource(media);
+  node.connect(ac.destination);
+  attach(node, {kind: 'file', label: file.name, gain: 1, auto: false, media, stop: () => { media.pause(); URL.revokeObjectURL(url); }});
+  const play = () => Promise.all([ac.resume(), media.play()]).then(() => audio.retry = null);
+  audio.retry = play;
+  await play().catch(() => say('audio: press any key to start playback'));
+}
+
+const audioError = err => say(`audio: ${err.message}`);
+filePicker.addEventListener('change', () => filePicker.files[0] && useFile(filePicker.files[0]).catch(audioError));
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault();
+  const file = [...e.dataTransfer.files].find(f => /^(audio|video)\//.test(f.type)) ?? e.dataTransfer.files[0];
+  if (file)
+    useFile(file).catch(audioError);
+});
+
+function audioPtrs() {
+  if (!audio.analysers)
+    return [0, 0];
+  const heap = mod.HEAPU8, x = audio.samples, scale = audio.gain * 32767;
+  let sum = 0;
+  for (let ch = 0; ch < 2; ch++) {
+    audio.analysers[ch].getFloatTimeDomainData(x);
+    for (let i = 0, j = x.length - WINDOW; i < WINDOW; i++, j++) {
+      sum += x[j] * x[j];
+      heap[audioBuf + ch * WINDOW + i] = Math.max(-128, Math.min(127, Math.trunc(Math.round(x[j] * scale) / 256))) & 255;
+    }
+  }
+  const rms = Math.sqrt(sum / (2 * WINDOW));
+  audio.rms += (rms - audio.rms) * (rms > audio.rms ? 0.05 : 0.01);
+  if (audio.auto && audio.rms > 1e-4)
+    audio.gain += (Math.min(32, Math.max(1, PULSE_RMS / audio.rms)) - audio.gain) * 0.02;
+  return [audioBuf, audioBuf + WINDOW];
+}
+
+function nudgeGain(steps) {
+  audio.auto = false;
+  audio.gain = Math.min(64, Math.max(1 / 16, audio.gain * 10 ** (steps * 2 / 20)));
+}
+
+const BLEND = +(params.get('blend') ?? 2.7);
+let current = '', history = [], histPos = -1, loadStatus = 0;
+async function load(rel, blend = BLEND) {
+  const bytes = new Uint8Array(await (await fetch('/preset?p=' + encodeURIComponent(rel))).arrayBuffer());
+  const file = '/presets/p' + (history.length % 4) + '.milk';
+  mod.FS.writeFile(file, bytes);
+  loadStatus = call('live_load', ['string', 'number'], [file, blend]);
+  current = rel;
+  shaderCount = gpu.stats.shaders;
+}
+async function go(rel) {
+  history = history.slice(0, histPos + 1);
+  history.push(rel);
+  histPos = history.length - 1;
+  await load(rel);
+}
+const pick = () => library[Math.floor(Math.random() * library.length)];
+
+let shaderCount = 0;
+const start = performance.now();
+const frames = [];
+let lastTime = performance.now(), auto = +(params.get('auto') || 0), autoAt = performance.now();
+let paused = false, profiling = false;
+
+function frameOnce(seconds, live = true) {
+  const draws0 = gpu.stats.draws;
+  const t0 = performance.now();
+  const [l, r] = live ? audioPtrs() : [0, 0];
+  const status = mod._live_frame(seconds, l, r);
+  if (status)
+    loadStatus = status;
+  const cpu = performance.now() - t0;
+  present();
+  return {status, cpu, draws: gpu.stats.draws - draws0};
+}
+
+function stats(list, key) {
+  const v = list.map(f => f[key]).sort((a, b) => a - b);
+  if (!v.length) return {avg: 0, p95: 0};
+  return {avg: v.reduce((a, b) => a + b, 0) / v.length, p95: v[Math.min(v.length - 1, Math.floor(v.length * .95))]};
+}
+
+const dbfs = v => (v > 0 ? 20 * Math.log10(v) : -Infinity);
+const meter = (v, lo = -48) => '█'.repeat(Math.round(Math.max(0, Math.min(1, (dbfs(v) - lo) / -lo)) * 16)).padEnd(16, '·');
+
+const meterLevel = {rms: 0, peak: 0};
+function trackLevel() {
+  const l = new Float32Array(mod.HEAPF32.buffer, mod._live_levels(), 2);
+  meterLevel.rms += (l[1] - meterLevel.rms) * (l[1] > meterLevel.rms ? 0.3 : 0.05);
+  meterLevel.peak = Math.max(l[0], meterLevel.peak * 0.97);
+}
+
+function audioHud() {
+  const l = new Float32Array(mod.HEAPF32.buffer, mod._live_levels(), 8), {rms: level, peak} = meterLevel;
+  const gain = audio.kind === 'pulse' ? 'fixed' : `${audio.gain.toFixed(2)}× ${audio.auto ? '(auto)' : '(manual)'}`;
+  const rms = dbfs(level);
+  return `audio     ${audio.label.slice(0, 60)}${audio.retry ? '   (press any key to play)' : ''}\n` +
+    `level     ${meter(level)} ${rms > -99 ? rms.toFixed(1).padStart(5) : '  -∞ '} dBFS rms   peak ${Math.round(peak * 128)}/128${peak >= 127 / 128 ? ' CLIP' : ''}   gain ${gain}\n` +
+    `bands     bass ${l[2].toFixed(2)}  mid ${l[3].toFixed(2)}  treb ${l[4].toFixed(2)}   att ${l[5].toFixed(2)} ${l[6].toFixed(2)} ${l[7].toFixed(2)}\n`;
+}
+
+function drawHud() {
+  if (hud.classList.contains('hidden')) return;
+  const recent = frames.slice(-120);
+  const span = recent.length > 1 ? (recent.at(-1).t - recent[0].t) / 1000 : 0;
+  const fps = span ? (recent.length - 1) / span : 0;
+  const cpu = stats(recent, 'cpu'), dt = stats(recent.slice(1), 'dt'), draws = stats(recent, 'draws');
+  hud.innerHTML = `<b>${current.split('/').pop().replace(/\.milk$/, '')}</b>\n<span class=dim>${current}</span>\n\n` +
+    `fps       ${fps.toFixed(1)}   (frame ${dt.avg.toFixed(2)} ms, p95 ${dt.p95.toFixed(2)})\n` +
+    `cpu+enc   ${cpu.avg.toFixed(2)} ms   p95 ${cpu.p95.toFixed(2)}\n` +
+    `draws     ${draws.avg.toFixed(0)}/frame   shaders ${gpu.stats.shaders}   gpu errors ${gpuErrors}\n` +
+    `render    ${W}x${H} → ${canvas.width}x${canvas.height}   ${adapter.info?.vendor ?? ''} ${adapter.info?.architecture ?? ''}\n` +
+    `presets   blend ${BLEND} s   auto ${auto ? auto + ' s' : 'off'}${loadStatus ? '   PRESET ERRORS' : ''}\n` +
+    audioHud() + '\n' +
+    `<span class=dim>space/→ random  ← back  a auto  f fullscreen  h hud  . pause  p/P profile 12/sample  esc stop\n` +
+    `t test pulse  m mic  s tab/system audio  o open file (or drop one)  [ ] gain  g auto gain</span>` +
+    (log.length ? `\n\n<span class=dim>${log.join('\n')}</span>` : '');
+}
+
+function loop(now) {
+  if (!profiling) {
+    if (!paused) {
+      const f = frameOnce((now - start) / 1000);
+      frames.push({t: now, dt: now - lastTime, cpu: f.cpu, draws: f.draws});
+      trackLevel();
+      if (frames.length > 600) frames.shift();
+    }
+    lastTime = now;
+    if (auto && now - autoAt > auto * 1000) { autoAt = now; go(pick()); }
+    if (frames.length % 10 === 0) drawHud();
+  }
+  requestAnimationFrame(loop);
+}
+
+async function profile(set) {
+  profiling = true;
+  reportEl.style.display = 'block';
+  const n = +(params.get('profileFrames') || 300);
+  const results = [];
+  const rows = ['preset                                          fps(uncap)  frame ms  p95   cpu ms  draws'];
+  for (const rel of sets[set]) {
+    if (!profiling) break;
+    await load(rel, 0);
+    const list = [];
+    let sim = 0;
+    for (let i = 0; i < n && profiling; i++) {
+      const t0 = performance.now();
+      const f = frameOnce(sim += 1 / 60, false);
+      await device.queue.onSubmittedWorkDone();
+      list.push({frame: performance.now() - t0, cpu: f.cpu, draws: f.draws});
+      if (i % 30 === 0) await new Promise(r => setTimeout(r));
+    }
+    const fr = stats(list.slice(10), 'frame'), cpu = stats(list.slice(10), 'cpu'), draws = stats(list, 'draws');
+    const r = {preset: rel, frames: list.length, fps: 1000 / fr.avg, frameMs: fr.avg, frameP95: fr.p95, cpuMs: cpu.avg, cpuP95: cpu.p95, draws: draws.avg, status: loadStatus};
+    results.push(r);
+    rows.push(`${rel.split('/').pop().slice(0, 46).padEnd(46)}  ${r.fps.toFixed(0).padStart(8)}  ${r.frameMs.toFixed(2).padStart(8)}  ${r.frameP95.toFixed(1).padStart(5)}  ${r.cpuMs.toFixed(2).padStart(6)}  ${r.draws.toFixed(0).padStart(5)}${r.status ? '  ERR' : ''}`);
+    reportEl.textContent = `profiling ${set}: ${results.length}/${sets[set].length} at ${W}x${H}, ${n} frames each, uncapped\n\n` + rows.join('\n');
+  }
+  const fps = results.map(r => r.fps).sort((a, b) => a - b);
+  const summary = results.length ? `\n\nmedian ${fps[Math.floor(fps.length / 2)].toFixed(0)} fps   worst ${fps[0].toFixed(0)} fps   below 60: ${fps.filter(f => f < 60).length}/${fps.length}` : '';
+  reportEl.textContent += summary;
+  const saved = await (await fetch('/profile', {method: 'POST', body: JSON.stringify({set, size: [W, H], frames: n, adapter: adapter.info && {...adapter.info}, ua: navigator.userAgent, results})})).json();
+  reportEl.textContent += `\nsaved ${saved.file}\n\nesc to close`;
+  profiling = false;
+  lastTime = performance.now();
+}
+
+addEventListener('pointerdown', () => audio.retry?.().catch(() => {}));
+addEventListener('keydown', async e => {
+  audio.retry?.().catch(() => {});
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); go(pick()); }
+  else if (e.key === 'ArrowLeft' && histPos > 0) load(history[--histPos]);
+  else if (e.key === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  else if (e.key === 'h') hud.classList.toggle('hidden');
+  else if (e.key === 't') { stopAudio(); say('audio: test pulse'); }
+  else if (e.key === 'm') useMic().catch(audioError);
+  else if (e.key === 's') useShared().catch(audioError);
+  else if (e.key === 'o') filePicker.click();
+  else if ((e.key === '[' || e.key === ']') && audio.kind !== 'pulse') nudgeGain(e.key === ']' ? 1 : -1);
+  else if (e.key === 'g' && audio.kind !== 'pulse') audio.auto = !audio.auto;
+  else if (e.key === 'a') { auto = auto ? 0 : 15; autoAt = performance.now(); }
+  else if (e.key === 'p' && !profiling) profile('twelve');
+  else if (e.key === 'P' && !profiling) profile('sample');
+  else if (e.key === '.') paused = !paused;
+  else if (e.key === 'Escape') { profiling = false; reportEl.style.display = 'none'; }
+});
+let cursorTimer;
+addEventListener('mousemove', () => { document.body.classList.add('cursor'); clearTimeout(cursorTimer); cursorTimer = setTimeout(() => document.body.classList.remove('cursor'), 1500); });
+
+await go(params.get('preset') || sets.twelve[0]);
+if (params.get('profile')) profile(params.get('profile'));
+requestAnimationFrame(loop);
+window.md2Live = {go, load, profile, gpu, audio, useFile, frame: frameOnce, stats: () => frames};
+</script>

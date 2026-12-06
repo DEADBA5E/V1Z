@@ -1,0 +1,17 @@
+[package]
+name = "naga-wasm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+naga = { version = "31", features = ["spv-in", "wgsl-out"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

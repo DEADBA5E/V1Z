@@ -55,6 +55,9 @@ func dial(t *testing.T, timeout time.Duration, portmaps ...int) (*Client, error)
 }
 
 func TestClient(t *testing.T) {
+	if testing.Short() {
+		t.Skip("serves files over a local NFS server")
+	}
 	data := make([]byte, 3*BlockSize+123)
 	for i := range data {
 		data[i] = byte(i * 7)

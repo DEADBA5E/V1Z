@@ -20,6 +20,7 @@ import (
 type RemoteState struct {
 	Artist     string
 	Candidates int
+	Engine     RemoteEngine
 	Families   []string
 	Favorite   bool
 	Preset     string
@@ -27,6 +28,13 @@ type RemoteState struct {
 	Settings   Settings
 	Title      string
 	Total      int
+}
+
+type RemoteEngine struct {
+	Active    string
+	LastError string
+	Pending   bool
+	Selected  string
 }
 
 type Remote struct {
@@ -46,9 +54,11 @@ func NewRemote(api *API) *Remote {
 func (a *API) remoteState() RemoteState {
 	show := a.show.State()
 	track := a.onair.State()
+	engine := a.r.EngineStatus()
 	st := RemoteState{
 		Artist:     track.Artist,
 		Candidates: show.Candidates,
+		Engine:     RemoteEngine{Active: engine.Active, LastError: engine.LastError, Pending: engine.Pending, Selected: engine.Selected},
 		Families:   show.Families,
 		Recording:  track.Recording,
 		Settings:   show.Settings,
@@ -94,9 +104,16 @@ func (r *Remote) patch(ctx context.Context, fields map[string]any) {
 	r.refresh(ctx)
 }
 
+func (r *Remote) selectEngine(ctx context.Context, id string) {
+	if err := r.api.selectEngine(id); err != nil {
+		slog.Warn("remote engine", "id", id, "error", err)
+	}
+	r.refresh(ctx)
+}
+
 func (r *Remote) Handler() http.Handler {
 	return doors.NewApp(func(ctx context.Context, _ doors.Request) gox.Comp {
-		return &remotePage{r: r}
+		return &remotePage{dev: doors.NewSource(false), r: r}
 	}, doors.WithConf(doors.Conf{ServerSessionCookieNoSecure: true}))
 }
 

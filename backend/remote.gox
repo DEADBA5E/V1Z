@@ -11,6 +11,7 @@ import (
 )
 
 type remotePage struct {
+	dev doors.Source[bool]
 	r *Remote
 }
 
@@ -177,6 +178,20 @@ elem (p *remotePage) Main() {
 					min-height: 40px;
 					font-size: 14px;
 				}
+				.segments button:disabled {
+					opacity: .4;
+				}
+				.error {
+					color: var(--danger);
+					font-size: 14px;
+					overflow-wrap: anywhere;
+				}
+				button.dev {
+					min-height: 40px;
+					font-size: 14px;
+					color: var(--dim);
+					background: none;
+				}
 			</style>
 		</head>
 		<body>
@@ -186,6 +201,7 @@ elem (p *remotePage) Main() {
 				~(p.show())
 				~(p.look())
 				~(p.artwork())
+				~(p.developer())
 			</main>
 		</body>
 	</html>
@@ -431,6 +447,68 @@ elem (p *remotePage) artwork() {
 		})
 		~(p.segments("artEffect", artEffects, func(s Settings) string {
 			return s.ArtEffect
+		}))
+	</section>
+}
+
+elem (p *remotePage) developer() {
+	~(p.dev.Bind(elem(on bool) {
+		~(if on {
+			~(p.engines())
+		})
+		<button
+			class=("dev" + map[bool]string{false: "", true: " on"}[on])
+			(doors.AClick{
+				On: func(ctx context.Context, _ doors.RequestPointer) bool {
+					p.dev.Update(ctx, !p.dev.Get())
+					return false
+				},
+			})>
+			Developer mode
+		</button>
+	}))
+}
+
+elem (p *remotePage) engines() {
+	~~
+	status := doors.DeriveBeam(p.r.state, func(s RemoteState) RemoteEngine {
+		return s.Engine
+	})
+	specs := p.r.api.engines()
+	~~
+	<section>
+		<h2>Render engine</h2>
+		~(status.Bind(elem(e RemoteEngine) {
+			~(if len(specs) == 0 {
+				<div class="dim">Start v1z with -engine-workers to switch engines.</div>
+			} else {
+				<div class="segments">
+					~(for _, spec := range specs {
+						<button
+							class=(map[bool]string{false: "", true: "on"}[spec.ID == e.Selected])
+							disabled=(spec.Unavailable != "")
+							title=(spec.Unavailable)
+							(doors.AClick{
+								On: func(ctx context.Context, _ doors.RequestPointer) bool {
+									p.r.selectEngine(ctx, spec.ID)
+									return false
+								},
+							})>
+							~(spec.Name)
+						</button>
+					})
+				</div>
+				<div class="dim">
+					~(if e.Pending {
+						Starting ~(e.Selected)…
+					} else {
+						Showing ~(e.Active)
+					})
+				</div>
+				~(if e.LastError != "" {
+					<div class="error">~(e.LastError)</div>
+				})
+			})
 		}))
 	</section>
 }

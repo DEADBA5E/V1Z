@@ -7,6 +7,9 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+
+	"github.com/DEADBA5E/V1Z/backend/engine"
+	"github.com/cockroachdb/errors"
 )
 
 type API struct {
@@ -20,15 +23,16 @@ type API struct {
 
 type State struct {
 	ShowState
-	Audio   AudioState `json:"audio"`
-	FPS     float64    `json:"fps"`
-	Graded  bool       `json:"graded"`
-	Palette []string   `json:"palette"`
-	Track   TrackState `json:"track"`
+	Audio   AudioState    `json:"audio"`
+	Engine  engine.Status `json:"engine"`
+	FPS     float64       `json:"fps"`
+	Graded  bool          `json:"graded"`
+	Palette []string      `json:"palette"`
+	Track   TrackState    `json:"track"`
 }
 
 func (a *API) snapshot() State {
-	st := State{Audio: a.audio.State(), FPS: a.r.FPS(), ShowState: a.show.State(), Track: a.onair.State()}
+	st := State{Audio: a.audio.State(), Engine: a.r.EngineStatus(), FPS: a.r.FPS(), ShowState: a.show.State(), Track: a.onair.State()}
 	colors, active := a.r.Palette()
 	for _, c := range colors {
 		st.Palette = append(st.Palette, fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]))
@@ -39,6 +43,26 @@ func (a *API) snapshot() State {
 
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/engines", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, a.engines())
+	})
+	mux.HandleFunc("POST /api/engine", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		if err := a.selectEngine(body.ID); errors.Is(err, errNoEngines) {
+			http.Error(w, err.Error(), 503)
+			return
+		} else if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		a.state(w)
+	})
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, a.snapshot())
 	})
@@ -140,6 +164,27 @@ func jsonPosts(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+var errNoEngines = errors.New("engine control unavailable")
+
+func (a *API) engines() []engine.Spec {
+	if a.r.engines == nil {
+		return []engine.Spec{}
+	}
+	specs := a.r.engines.Specs()
+	for i := range specs {
+		specs[i].Command = nil
+		specs[i].Env = nil
+	}
+	return specs
+}
+
+func (a *API) selectEngine(id string) error {
+	if a.r.engines == nil {
+		return errNoEngines
+	}
+	return a.r.engines.Select(id)
 }
 
 func (a *API) state(w http.ResponseWriter) {

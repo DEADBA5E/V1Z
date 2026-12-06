@@ -1,0 +1,399 @@
+diff --git a/src/libprojectM/MilkdropPreset/MilkdropPreset.cpp b/src/libprojectM/MilkdropPreset/MilkdropPreset.cpp
+index 99f4f72..6260322 100755
+--- a/src/libprojectM/MilkdropPreset/MilkdropPreset.cpp
++++ b/src/libprojectM/MilkdropPreset/MilkdropPreset.cpp
+@@ -26,6 +26,7 @@
+ #include "PresetFileParser.hpp"
+ 
+ #include <Logging.hpp>
++#include <V1ZDeterminism.hpp>
+ 
+ #include <cstring>
+ 
+@@ -256,6 +257,19 @@ void MilkdropPreset::PerFrameUpdate()
+ 
+     m_perPixelContext.LoadPerFrameQVariables(m_state, m_perFrameContext);
+ 
++    double* v1zState = V1ZFrameState();
++    for (int i = 0; i < QVarCount; i++)
++    {
++        v1zState[i] = *m_perFrameContext.q_vars[i];
++    }
++    const PRJM_EVAL_F* v1zValues[] = {m_perFrameContext.bass, m_perFrameContext.mid, m_perFrameContext.treb,
++                                      m_perFrameContext.bass_att, m_perFrameContext.mid_att, m_perFrameContext.treb_att,
++                                      m_perFrameContext.time, m_perFrameContext.progress, m_perFrameContext.frame};
++    for (int i = 0; i < 9; i++)
++    {
++        v1zState[QVarCount + i] = *v1zValues[i];
++    }
++
+     // Clamp gamma and echo zoom values
+     *m_perFrameContext.gamma = std::max(0.0, std::min(8.0, *m_perFrameContext.gamma));
+     *m_perFrameContext.echo_zoom = std::max(0.001, std::min(1000.0, *m_perFrameContext.echo_zoom));
+diff --git a/src/libprojectM/MilkdropPreset/MilkdropShader.cpp b/src/libprojectM/MilkdropPreset/MilkdropShader.cpp
+index 1a8fca6..77ded81 100644
+--- a/src/libprojectM/MilkdropPreset/MilkdropShader.cpp
++++ b/src/libprojectM/MilkdropPreset/MilkdropShader.cpp
+@@ -8,6 +8,7 @@
+ #include <GLSLGenerator.h>
+ #include <HLSLParser.h>
+ #include <Logging.hpp>
++#include <V1ZDeterminism.hpp>
+ 
+ #include <glm/gtc/matrix_transform.hpp>
+ #include <glm/mat4x4.hpp>
+@@ -21,7 +22,7 @@ namespace MilkdropPreset {
+ 
+ using libprojectM::MilkdropPreset::MilkdropStaticShaders;
+ 
+-static auto floatRand = []() { return static_cast<float>(rand() % 7381) / 7380.0f; };
++static auto floatRand = []() { return static_cast<float>(V1ZRandom() % 7381) / 7380.0f; };
+ 
+ static const std::regex samplerDeclaration("sampler(2D|3D|)(\\s+|\\().*");
+ static const std::regex texSizeDeclaration("float4\\s+texsize_.*");
+diff --git a/src/libprojectM/MilkdropPreset/PresetState.cpp b/src/libprojectM/MilkdropPreset/PresetState.cpp
+index 72c0f61..c70b12b 100644
+--- a/src/libprojectM/MilkdropPreset/PresetState.cpp
++++ b/src/libprojectM/MilkdropPreset/PresetState.cpp
+@@ -5,6 +5,8 @@
+ 
+ #include <Renderer/ShaderCache.hpp>
+ 
++#include <V1ZDeterminism.hpp>
++
+ #include <glm/gtc/matrix_transform.hpp>
+ 
+ #include <random>
+@@ -18,14 +20,10 @@ const glm::mat4 PresetState::orthogonalProjectionFlipped = glm::ortho(-1.0f, 1.0
+ PresetState::PresetState()
+     : globalMemory(projectm_eval_memory_buffer_create())
+ {
+-    std::random_device randomDevice;
+-    std::mt19937 randomGenerator(randomDevice());
+-    std::uniform_int_distribution<> distrib(0, std::numeric_limits<int>::max());
+-
+-    hueRandomOffsets[0] = static_cast<float>(distrib(randomGenerator) % 64841L) * 0.01f;
+-    hueRandomOffsets[1] = static_cast<float>(distrib(randomGenerator) % 53751L) * 0.01f;
+-    hueRandomOffsets[2] = static_cast<float>(distrib(randomGenerator) % 42661L) * 0.01f;
+-    hueRandomOffsets[3] = static_cast<float>(distrib(randomGenerator) % 31571L) * 0.01f;
++    hueRandomOffsets[0] = static_cast<float>(V1ZRandom() % 64841L) * 0.01f;
++    hueRandomOffsets[1] = static_cast<float>(V1ZRandom() % 53751L) * 0.01f;
++    hueRandomOffsets[2] = static_cast<float>(V1ZRandom() % 42661L) * 0.01f;
++    hueRandomOffsets[3] = static_cast<float>(V1ZRandom() % 31571L) * 0.01f;
+ }
+ 
+ PresetState::~PresetState()
+diff --git a/src/libprojectM/ProjectMCWrapper.cpp b/src/libprojectM/ProjectMCWrapper.cpp
+index 6783f55..0875b2f 100644
+--- a/src/libprojectM/ProjectMCWrapper.cpp
++++ b/src/libprojectM/ProjectMCWrapper.cpp
+@@ -12,6 +12,8 @@
+ #include <projectM-4/parameters.h>
+ #include <projectM-4/render_opengl.h>
+ 
++#include <V1ZDeterminism.hpp>
++
+ #include <exception>
+ 
+ #include <cstring>
+@@ -584,4 +586,14 @@ void projectm_set_log_level(projectm_log_level log_level, bool current_thread_on
+     {
+         libprojectM::Logging::SetGlobalLogLevel(static_cast<libprojectM::Logging::LogLevel>(log_level));
+     }
+-}
+\ No newline at end of file
++}
++extern "C" PROJECTM_EXPORT void projectm_v1z_seed(uint32_t seed)
++{
++    libprojectM::V1ZSeed(seed);
++}
++
++extern "C" PROJECTM_EXPORT const double* projectm_v1z_frame_state(int* count)
++{
++    *count = libprojectM::V1ZFrameStateCount;
++    return libprojectM::V1ZFrameState();
++}
+diff --git a/src/libprojectM/Renderer/MilkdropNoise.cpp b/src/libprojectM/Renderer/MilkdropNoise.cpp
+index 20d5f0b..0319cc3 100644
+--- a/src/libprojectM/Renderer/MilkdropNoise.cpp
++++ b/src/libprojectM/Renderer/MilkdropNoise.cpp
+@@ -5,6 +5,8 @@
+ 
+ #include <chrono>
+ #include <memory>
++#include <V1ZDeterminism.hpp>
++
+ #include <random>
+ 
+ namespace libprojectM {
+@@ -53,9 +55,6 @@ auto MilkdropNoise::GetPreferredInternalFormat() -> int
+ 
+ auto MilkdropNoise::generate2D(int size, int zoomFactor) -> std::vector<uint32_t>
+ {
+-    uint32_t randomSeed = static_cast<uint32_t>(std::chrono::system_clock::now().time_since_epoch().count());
+-    std::default_random_engine randomGenerator(randomSeed);
+-    std::uniform_int_distribution<int> randomDistribution(0, INT32_MAX);
+ 
+     std::vector<uint32_t> textureData;
+     textureData.resize(size * size);
+@@ -67,16 +66,16 @@ auto MilkdropNoise::generate2D(int size, int zoomFactor) -> std::vector<uint32_t
+     {
+         for (auto x = 0; x < size; x++)
+         {
+-            dst[x] = (static_cast<uint32_t>((randomDistribution(randomGenerator) % RANGE) + RANGE / 2) << 24) |
+-                     (static_cast<uint32_t>((randomDistribution(randomGenerator) % RANGE) + RANGE / 2) << 16) |
+-                     (static_cast<uint32_t>((randomDistribution(randomGenerator) % RANGE) + RANGE / 2) << 8) |
+-                     (static_cast<uint32_t>((randomDistribution(randomGenerator) % RANGE) + RANGE / 2));
++            dst[x] = (static_cast<uint32_t>((static_cast<int>(V1ZRandom()) % RANGE) + RANGE / 2) << 24) |
++                     (static_cast<uint32_t>((static_cast<int>(V1ZRandom()) % RANGE) + RANGE / 2) << 16) |
++                     (static_cast<uint32_t>((static_cast<int>(V1ZRandom()) % RANGE) + RANGE / 2) << 8) |
++                     (static_cast<uint32_t>((static_cast<int>(V1ZRandom()) % RANGE) + RANGE / 2));
+         }
+         // swap some pixels randomly, to improve 'randomness'
+         for (auto x = 0; x < size; x++)
+         {
+-            auto x1 = randomDistribution(randomGenerator) % size;
+-            auto x2 = randomDistribution(randomGenerator) % size;
++            auto x1 = static_cast<int>(V1ZRandom()) % size;
++            auto x2 = static_cast<int>(V1ZRandom()) % size;
+             auto temp = dst[x2];
+             dst[x2] = dst[x1];
+             dst[x1] = temp;
+@@ -140,9 +139,6 @@ auto MilkdropNoise::generate2D(int size, int zoomFactor) -> std::vector<uint32_t
+ 
+ auto MilkdropNoise::generate3D(int size, int zoomFactor) -> std::vector<uint32_t>
+ {
+-    uint32_t randomSeed = static_cast<uint32_t>(std::chrono::system_clock::now().time_since_epoch().count());
+-    std::default_random_engine randomGenerator(randomSeed);
+-    std::uniform_int_distribution<int> randomDistribution(0, INT32_MAX);
+ 
+ 
+     std::vector<uint32_t> textureData;
+@@ -157,16 +153,16 @@ auto MilkdropNoise::generate3D(int size, int zoomFactor) -> std::vector<uint32_t
+         {
+             for (auto x = 0; x < size; x++)
+             {
+-                dst[x] = ((static_cast<uint32_t>(randomDistribution(randomGenerator) % RANGE) + RANGE / 2) << 24) |
+-                         ((static_cast<uint32_t>(randomDistribution(randomGenerator) % RANGE) + RANGE / 2) << 16) |
+-                         ((static_cast<uint32_t>(randomDistribution(randomGenerator) % RANGE) + RANGE / 2) << 8) |
+-                         ((static_cast<uint32_t>(randomDistribution(randomGenerator) % RANGE) + RANGE / 2));
++                dst[x] = ((static_cast<uint32_t>(static_cast<int>(V1ZRandom()) % RANGE) + RANGE / 2) << 24) |
++                         ((static_cast<uint32_t>(static_cast<int>(V1ZRandom()) % RANGE) + RANGE / 2) << 16) |
++                         ((static_cast<uint32_t>(static_cast<int>(V1ZRandom()) % RANGE) + RANGE / 2) << 8) |
++                         ((static_cast<uint32_t>(static_cast<int>(V1ZRandom()) % RANGE) + RANGE / 2));
+             }
+             // swap some pixels randomly, to improve 'randomness'
+             for (auto x = 0; x < size; x++)
+             {
+-                auto x1 = randomDistribution(randomGenerator) % size;
+-                auto x2 = randomDistribution(randomGenerator) % size;
++                auto x1 = static_cast<int>(V1ZRandom()) % size;
++                auto x2 = static_cast<int>(V1ZRandom()) % size;
+                 auto temp = dst[x2];
+                 dst[x2] = dst[x1];
+                 dst[x1] = temp;
+diff --git a/src/libprojectM/Renderer/PresetTransition.cpp b/src/libprojectM/Renderer/PresetTransition.cpp
+index e706086..9b32e80 100644
+--- a/src/libprojectM/Renderer/PresetTransition.cpp
++++ b/src/libprojectM/Renderer/PresetTransition.cpp
+@@ -27,7 +27,7 @@ PresetTransition::PresetTransition(const std::shared_ptr<Shader>& transitionShad
+ 
+     m_mesh.Update();
+ 
+-    std::mt19937 rand32(m_randomDevice());
++    std::mt19937 rand32(V1ZRandom());
+     m_staticRandomValues = {rand32(), rand32(), rand32(), rand32()};
+ }
+ 
+@@ -53,7 +53,7 @@ void PresetTransition::Draw(const Preset& oldPreset,
+         return;
+     }
+ 
+-    std::mt19937 rand32(m_randomDevice());
++    std::mt19937 rand32(V1ZRandom());
+ 
+     // Calculate progress values
+     const auto secondsSinceStart = currentFrameTime - m_transitionStartTime;
+diff --git a/src/libprojectM/Renderer/PresetTransition.hpp b/src/libprojectM/Renderer/PresetTransition.hpp
+index 1822811..218f607 100644
+--- a/src/libprojectM/Renderer/PresetTransition.hpp
++++ b/src/libprojectM/Renderer/PresetTransition.hpp
+@@ -7,6 +7,8 @@
+ 
+ #include <glm/glm.hpp>
+ 
++#include <V1ZDeterminism.hpp>
++
+ #include <random>
+ 
+ namespace libprojectM {
+@@ -80,7 +82,6 @@ private:
+ 
+     glm::ivec4 m_staticRandomValues{}; //!< Four random integers, remaining static during the whole transition.
+ 
+-    std::random_device m_randomDevice; //!< Seed for the random number generator
+ };
+ 
+ } // namespace Renderer
+diff --git a/src/libprojectM/Renderer/TextureManager.cpp b/src/libprojectM/Renderer/TextureManager.cpp
+index ed6a138..ec23342 100644
+--- a/src/libprojectM/Renderer/TextureManager.cpp
++++ b/src/libprojectM/Renderer/TextureManager.cpp
+@@ -13,6 +13,9 @@
+ #include <algorithm>
+ #include <cstdlib>
+ #include <memory>
++#include <V1ZDeterminism.hpp>
++
++#include <algorithm>
+ #include <random>
+ #include <vector>
+ 
+@@ -284,9 +287,6 @@ auto TextureManager::GetRandomTexture(const std::string& randomName) -> TextureS
+ {
+     std::string selectedFilename;
+ 
+-    std::random_device rndDevice;
+-    std::default_random_engine rndEngine(rndDevice());
+-
+     ScanTextures();
+ 
+     std::string lowerCaseName = Utils::ToLower(randomName);
+@@ -306,8 +306,7 @@ auto TextureManager::GetRandomTexture(const std::string& randomName) -> TextureS
+     if (prefix.empty())
+     {
+         // Just pick a random index.
+-        std::uniform_int_distribution<size_t> distribution(0, m_scannedTextureFiles.size() - 1);
+-        selectedFilename = m_scannedTextureFiles.at(distribution(rndEngine)).lowerCaseBaseName;
++        selectedFilename = m_scannedTextureFiles.at(V1ZRandom() % m_scannedTextureFiles.size()).lowerCaseBaseName;
+     }
+     else
+     {
+@@ -322,8 +321,7 @@ auto TextureManager::GetRandomTexture(const std::string& randomName) -> TextureS
+ 
+         if (!filteredFiles.empty())
+         {
+-            std::uniform_int_distribution<size_t> distribution(0, filteredFiles.size() - 1);
+-            selectedFilename = filteredFiles.at(distribution(rndEngine)).lowerCaseBaseName;
++            selectedFilename = filteredFiles.at(V1ZRandom() % filteredFiles.size()).lowerCaseBaseName;
+         }
+     }
+ 
+@@ -408,6 +406,9 @@ void TextureManager::ScanTextures()
+ 
+         using namespace std::placeholders;
+         fileScanner.Scan(std::bind(&TextureManager::AddTextureFile, this, _1, _2));
++        std::sort(m_scannedTextureFiles.begin(), m_scannedTextureFiles.end(), [](const ScannedFile& a, const ScannedFile& b) {
++            return a.lowerCaseBaseName != b.lowerCaseBaseName ? a.lowerCaseBaseName < b.lowerCaseBaseName : a.filePath < b.filePath;
++        });
+         m_filesScanned = true;
+     }
+ }
+diff --git a/src/libprojectM/Renderer/TransitionShaderManager.cpp b/src/libprojectM/Renderer/TransitionShaderManager.cpp
+index 638e3c8..6204769 100644
+--- a/src/libprojectM/Renderer/TransitionShaderManager.cpp
++++ b/src/libprojectM/Renderer/TransitionShaderManager.cpp
+@@ -12,7 +12,7 @@ TransitionShaderManager::TransitionShaderManager()
+                            CompileTransitionShader(kTransitionShaderBuiltInSweepGlsl330),
+                            CompileTransitionShader(kTransitionShaderBuiltInWarpGlsl330),
+                            CompileTransitionShader(kTransitionShaderBuiltInZoomBlurGlsl330)})
+-    , m_mersenneTwister(m_randomDevice())
++    , m_mersenneTwister(V1ZRandom())
+ {
+ }
+ 
+diff --git a/src/libprojectM/Renderer/TransitionShaderManager.hpp b/src/libprojectM/Renderer/TransitionShaderManager.hpp
+index cc5c3b0..1094a9c 100644
+--- a/src/libprojectM/Renderer/TransitionShaderManager.hpp
++++ b/src/libprojectM/Renderer/TransitionShaderManager.hpp
+@@ -2,6 +2,8 @@
+ 
+ #include "Renderer/Shader.hpp"
+ 
++#include <V1ZDeterminism.hpp>
++
+ #include <random>
+ 
+ namespace libprojectM {
+@@ -30,7 +32,6 @@ private:
+ 
+     std::vector<std::shared_ptr<Shader>> m_transitionShaders; //!< Currently loaded and compiled transition shaders.
+ 
+-    std::random_device m_randomDevice; //!< Seed for the random number generator
+     std::mt19937 m_mersenneTwister; //!< Random engine to select shader
+ };
+ 
+diff --git a/src/libprojectM/TimeKeeper.cpp b/src/libprojectM/TimeKeeper.cpp
+index 6c1817b..8886219 100644
+--- a/src/libprojectM/TimeKeeper.cpp
++++ b/src/libprojectM/TimeKeeper.cpp
+@@ -11,7 +11,6 @@ TimeKeeper::TimeKeeper(double presetDuration, double smoothDuration, double hard
+     , m_softCutDuration(smoothDuration)
+     , m_hardCutDuration(hardcutDuration)
+ {
+-    UpdateTimers();
+ }
+ 
+ void TimeKeeper::SetFrameTime(double secondsSinceStart)
+diff --git a/src/libprojectM/TimeKeeper.hpp b/src/libprojectM/TimeKeeper.hpp
+index 949bcf5..9396073 100644
+--- a/src/libprojectM/TimeKeeper.hpp
++++ b/src/libprojectM/TimeKeeper.hpp
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include "V1ZDeterminism.hpp"
++
+ #include <chrono>
+ #include <random>
+ 
+@@ -109,8 +111,7 @@ private:
+     /* The first ticks value of the application */
+     std::chrono::high_resolution_clock::time_point m_startTime{std::chrono::high_resolution_clock::now()};
+ 
+-    std::random_device m_randomDevice{};
+-    std::mt19937 m_randomGenerator{m_randomDevice()};
++    std::mt19937 m_randomGenerator{V1ZRandom()};
+ 
+     double m_userSpecifiedTime{-1.0}; //!< User-specifed run time. If set to a value >= 0.0, this time is used instead of the system clock.
+ 
+diff --git a/src/libprojectM/V1ZDeterminism.hpp b/src/libprojectM/V1ZDeterminism.hpp
+new file mode 100644
+index 0000000..2c12f60
+--- /dev/null
++++ b/src/libprojectM/V1ZDeterminism.hpp
+@@ -0,0 +1,34 @@
++#pragma once
++
++#include <cstdint>
++
++namespace libprojectM {
++
++inline auto V1ZRandomState() -> uint64_t&
++{
++    static uint64_t state{0x853c49e6748fea9bULL};
++    return state;
++}
++
++inline void V1ZSeed(uint64_t seed)
++{
++    V1ZRandomState() = seed * 0x9e3779b97f4a7c15ULL + 0x853c49e6748fea9bULL;
++}
++
++inline auto V1ZRandom() -> uint32_t
++{
++    uint64_t z = (V1ZRandomState() += 0x9e3779b97f4a7c15ULL);
++    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
++    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
++    return static_cast<uint32_t>((z ^ (z >> 31)) >> 33);
++}
++
++static constexpr int V1ZFrameStateCount = 41;
++
++inline auto V1ZFrameState() -> double*
++{
++    static double state[V1ZFrameStateCount]{};
++    return state;
++}
++
++} // namespace libprojectM

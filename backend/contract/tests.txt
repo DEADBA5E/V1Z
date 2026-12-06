@@ -16,6 +16,11 @@ github.com/DEADBA5E/V1Z/backend
     snapshot without frame
     unknown favorite
     unknown preset
+  TestAudioSilence
+    source timeout
+      expired PCM sends silence
+      idle sends silence
+      recent PCM remains authoritative
   TestLoadLibrary
     profile and reviews
   TestOnair
@@ -107,8 +112,44 @@ github.com/DEADBA5E/V1Z/backend
       not audio
       skips undecodable
     over nfs
+github.com/DEADBA5E/V1Z/backend/engine
+  TestFrameRoundTrip
+    behavior
+      FrameRoundTrip
+  TestLargestWarpFieldFitsSessionReader
+    behavior
+  TestManagerCrashRecovery [slow]
+    runtime failures
+      bounds repeated crashes
+      recovers transient crash
+  TestManagerKeepsActiveEngineOnFailedReplacement
+    behavior
+      ManagerKeepsActiveEngineOnFailedReplacement
+  TestRejectInvalidPayloads
+    behavior
+      RejectInvalidPayloads
+  TestSessionClose
+    behavior
+      SessionClose
+  TestWarpFieldConventions
+    behavior
+      WarpFieldConventions
+  TestWarpFrameSynchronization
+    metadata
+      different request
+      different sequence
+      different time
+      matching frame
+      missing points
+      unknown sampling
+  TestWarpIntentDoesNotEvaluateEquations
+    behavior
+      WarpIntentDoesNotEvaluateEquations
+  TestWorkerProcess
+    behavior
+      WorkerProcess
 github.com/DEADBA5E/V1Z/backend/nfs
-  TestClient
+  TestClient [slow]
     budget
     no portmap
     open

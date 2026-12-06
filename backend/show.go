@@ -163,7 +163,7 @@ func (s *Show) candidatesLocked() []Preset {
 		} else if !p.InScope(s.settings.Scope) {
 			continue
 		}
-		if s.failed[p.Path] != "" || (s.settings.SkipProblems && p.Problem()) {
+		if s.failed[s.failureKey(p.Path)] != "" || (s.settings.SkipProblems && p.Problem()) {
 			continue
 		}
 		out = append(out, p)
@@ -288,7 +288,7 @@ func (s *Show) presetResult(path string, ok bool, message string, ms float64) {
 		return
 	}
 	slog.Warn("preset failed", "path", rel, "error", message)
-	s.failed[rel] = message
+	s.failed[s.failureKey(rel)] = message
 	s.lastError = rel + ": " + message
 	if rel != s.current {
 		return
@@ -393,4 +393,11 @@ func (s *Show) State() ShowState {
 		st.Current = &p
 	}
 	return st
+}
+
+func (s *Show) failureKey(path string) string {
+	if s.r.engines == nil {
+		return path
+	}
+	return s.r.engines.Status().Selected + "\x00" + path
 }

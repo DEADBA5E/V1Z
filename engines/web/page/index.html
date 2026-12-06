@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>md2-web</title>
+<script type="module">
+import createMd2 from '/build/md2-web.js';
+import {D3D9Gpu, NagaTranslator} from '/web/gpu.js';
+
+async function writeTree(FS, base, names, url) {
+  FS.mkdirTree(base);
+  for (const name of names) {
+    const bytes = new Uint8Array(await (await fetch(`${url}/${encodeURIComponent(name)}`)).arrayBuffer());
+    FS.writeFile(`${base}/${name}`, bytes);
+  }
+}
+
+window.runPreset = async ({frames, size, seed, audio, halfPixel}) => {
+  const adapter = await navigator.gpu.requestAdapter();
+  const device = await adapter.requestDevice();
+  const errors = [];
+  device.onuncapturederror = e => { if (!e.error.message.includes('due to a previous error')) errors.push(e.error.message); };
+  const naga = await NagaTranslator.load('/build/naga.wasm');
+  const out = [];
+  const mod = await createMd2({print: s => out.push(s), printErr: s => out.push(s), locateFile: f => `/build/${f}`});
+  mod.gpu = new D3D9Gpu(device, naga, mod, s => out.push(s));
+  mod.gpu.halfPixel = halfPixel;
+  const manifest = await (await fetch('/manifest.json')).json();
+  await writeTree(mod.FS, '/root/data', manifest.data, '/root/data');
+  await writeTree(mod.FS, '/root/textures', manifest.textures, '/root/textures');
+  mod.FS.writeFile('/preset.milk', new Uint8Array(await (await fetch('/preset.milk')).arrayBuffer()));
+  const start = performance.now();
+  const status = mod.callMain(['-preset', '/preset.milk', '-root', '/root', '-frames', String(frames), '-size', size, '-seed', String(seed),
+    '-audio', audio, '-print-state', '-out', 'frame']);
+  await device.queue.onSubmittedWorkDone();
+  const ms = performance.now() - start;
+  const frame = await mod.gpu.readback();
+  let binary = '';
+  for (let i = 0; i < frame.rgb.length; i += 0x8000)
+    binary += String.fromCharCode.apply(null, frame.rgb.subarray(i, i + 0x8000));
+  return {status, out, errors: errors.slice(0, 20), errorCount: errors.length, stats: mod.gpu.stats, ms, width: frame.width, height: frame.height,
+    rgb: btoa(binary), adapter: adapter.info ? `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}` : ''};
+};
+window.ready = true;
+</script>

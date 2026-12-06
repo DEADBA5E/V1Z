@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/DEADBA5E/V1Z/backend/engine"
 	"github.com/cockroachdb/errors"
 )
 
@@ -37,7 +38,31 @@ func main() {
 	fontRegular := flag.String("font", d.font, "HUD font")
 	fontBold := flag.String("font-bold", d.fontBold, "HUD title font")
 	windowed := flag.Bool("windowed", false, "render in a resizable window instead of fullscreen")
+	engineWorkers := flag.Bool("engine-workers", false, "enable experimental process-isolated rendering engines")
+	artworkFixture := flag.String("artwork-fixture", "", "artwork image for renderer validation")
+	worker := flag.String("worker", "", "internal rendering worker")
+	engineID := flag.String("engine", "projectm", "rendering engine ID")
+	enginesFile := flag.String("engines", "", "engine worker configuration JSON")
+	engineWidth := flag.Int("engine-width", 1920, "engine frame width")
+	engineHeight := flag.Int("engine-height", 1080, "engine frame height")
+	engineFPS := flag.Int("engine-fps", 60, "engine frame rate")
 	flag.Parse()
+	if *worker == "projectm" {
+		os.Exit(runProjectMWorker())
+	}
+	if *worker != "" {
+		slog.Error("unknown worker", "worker", *worker)
+		os.Exit(1)
+	}
+	if *engineWidth < 16 || *engineWidth > 3840 || *engineHeight < 16 || *engineHeight > 2160 || *engineFPS < 1 || *engineFPS > 120 {
+		slog.Error("invalid engine dimensions or FPS")
+		os.Exit(1)
+	}
+	specs, err := engineSpecs(*enginesFile)
+	if err != nil {
+		slog.Error("engines", "error", err)
+		os.Exit(1)
+	}
 
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
 	if *textures == "" {
@@ -54,6 +79,21 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	if *engineWorkers || *engineID != "projectm" || *enginesFile != "" {
+		renderer.configureEngines(specs, engine.Command{BeatSensitivity: 1, FPS: *engineFPS, Height: *engineHeight, SampleRate: 48000, Textures: *textures, Width: *engineWidth})
+		if err := renderer.engines.Select(*engineID); err != nil {
+			slog.Error("engine", "error", err)
+			os.Exit(1)
+		}
+	}
+	if *artworkFixture != "" {
+		data, err := os.ReadFile(*artworkFixture)
+		if err != nil {
+			slog.Error("artwork fixture", "error", err)
+			os.Exit(1)
+		}
+		renderer.SetTrack(data, "", "")
+	}
 	show := NewShow(lib, renderer, *stateFile)
 	onair := NewOnair(*onairURL, *poseAs, renderer, show)
 	audio := NewAudio(*pcm, renderer, onair)
@@ -96,6 +136,7 @@ func main() {
 		TextureDir:  *textures,
 		Windowed:    *windowed,
 	})
+	renderer.Stop()
 	cancel()
 	shutdown, done := context.WithTimeout(context.Background(), 2*time.Second)
 	defer done()
