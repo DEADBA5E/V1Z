@@ -1,0 +1,30 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "b19e1d845be70bc9c9eb67d66fbf71beb65687a6",
+  "cost_usd": 2.5383027,
+  "findings": [
+    {
+      "file": "engines/web/serve.mjs",
+      "line": 62,
+      "message": "The origin check only allows `http://127.0.0.1:\u003cport\u003e`. If someone opens the viewer at `http://localhost:8794`, every profile upload gets a 403 with an empty body. `live.html` then fails on `.json()`, so the profiling results are lost without a clear error. Accept the localhost origin as well, or compare the Origin against the Host header.",
+      "severity": "advice"
+    },
+    {
+      "file": "engines/web/run.mjs",
+      "line": 13,
+      "message": "The commit says the web engine no longer depends on paths in one developer's home directory. But `run.mjs` still hardcodes `/Users/noah/src/V1Z-deps/web-spike/build`, and so do `tools/compare.sh`, `tools/frames.py` and the `DEPS` and `EVAL` defaults in `engines/web/Makefile`. Headless runs and builds still fail on any other machine. Make these paths relative like `serve.mjs`, or narrow the claim in the commit message.",
+      "severity": "advice"
+    },
+    {
+      "file": "b19e1d8",
+      "line": 0,
+      "message": "The phrase \"the server no longer depends on paths in one developer's home directory\" overstates the change. The `serve.mjs` build path is now relative but still assumes a sibling `V1Z-deps` checkout, and the rest of `engines/web` still uses absolute home paths. Say exactly what moved so users know what setup is still needed.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The live viewer's server now reads the twelve and sample preset lists from engines/testdata, caps profile uploads at 1 MiB and accepts them only from the viewer's own origin. It is safe to merge: I found no blocking bugs in the server or the backend engine code, just a localhost origin mismatch and leftover hardcoded paths.",
+  "tree": "c2d80f5b13639bd34970645e1e2499dc1b1e4f05",
+  "version": 1
+}
