@@ -116,6 +116,8 @@ github.com/DEADBA5E/V1Z/backend/engine
   TestFrameRoundTrip
     behavior
       FrameRoundTrip
+  TestLargestWarpFieldFitsSessionReader
+    behavior
   TestManagerCrashRecovery [slow]
     runtime failures
       bounds repeated crashes

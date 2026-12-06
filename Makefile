@@ -40,6 +40,7 @@ $(PM_SRC)/CMakeLists.txt:
 projectm: $(PM_LIB)
 
 $(PM_LIB): patches/projectm-warp.patch | $(PM_SRC)/CMakeLists.txt
+	rm -rf $(PM_PATCHED)
 	cmake -E copy_directory $(PM_SRC) $(PM_PATCHED)
 	patch -d $(PM_PATCHED) -p1 < patches/projectm-warp.patch
 	cmake -S $(PM_PATCHED) -B $(PM_BUILD) -G Ninja \

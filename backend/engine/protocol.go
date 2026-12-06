@@ -88,9 +88,31 @@ func (w *Writer) Write(e Event, pixels []byte) error {
 	return nil
 }
 
+const maxEventBytes = 8 << 20
+
+func readLine(r *bufio.Reader, limit int) ([]byte, error) {
+	var line []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if len(line)+len(chunk) > limit {
+			return nil, errors.New("engine event too large")
+		}
+		if err == nil && line == nil {
+			return chunk, nil
+		}
+		line = append(line, chunk...)
+		if err == nil {
+			return line, nil
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return nil, err
+		}
+	}
+}
+
 func Read(r *bufio.Reader) (Frame, error) {
 	var f Frame
-	line, err := r.ReadSlice('\n')
+	line, err := readLine(r, maxEventBytes)
 	if err != nil {
 		return f, errors.Wrap(err, "read engine event")
 	}

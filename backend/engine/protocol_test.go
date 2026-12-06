@@ -77,3 +77,24 @@ func TestWarpFrameSynchronization(t *testing.T) {
 		}
 	})
 }
+
+func TestLargestWarpFieldFitsSessionReader(t *testing.T) {
+	t.Run("behavior", func(t *testing.T) {
+		uv := make([][2]float32, 257*257)
+		for i := range uv {
+			uv[i] = [2]float32{0.123456, 0.654321}
+		}
+		warp := WarpField{AddressMode: "clamp", Coordinates: "normalized-top-left", Height: 257, Mapping: "destination-to-source", Request: 4, Sampling: "cell-centers", Seconds: 1, Sequence: 30, Source: "engine", Stage: "feedback-mesh", UV: uv, Width: 257}
+		var stream bytes.Buffer
+		if err := NewWriter(&stream).Write(Event{Height: 1, Request: 4, Seconds: 1, Sequence: 30, Type: "frame", Warp: &warp, Width: 1}, []byte{0, 0, 0, 255}); err != nil {
+			t.Fatal(err)
+		}
+		frame, err := Read(bufio.NewReaderSize(&stream, 64<<10))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if frame.Warp == nil || len(frame.Warp.UV) != 257*257 {
+			t.Fatalf("warp field lost: %+v", frame.Warp)
+		}
+	})
+}
