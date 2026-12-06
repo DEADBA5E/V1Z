@@ -29,6 +29,33 @@ pub struct State {
     pub auto_switch: bool,
     pub switch_seconds: f32,
     pub audio: String,
+    pub art: bool,
+    pub art_image: String,
+    pub art_images: u32,
+    pub art_effect: ArtEffect,
+    pub art_opacity: f32,
+    pub art_warp: f32,
+    pub art_grade: f32,
+    pub hud_opacity: f32,
+}
+
+#[typeshare]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArtEffect {
+    #[default]
+    None,
+    Vinyl,
+    Vhs,
+    Bounce,
+    Pixel,
+    Ascii,
+}
+
+impl ArtEffect {
+    pub fn index(self) -> i32 {
+        self as i32
+    }
 }
 
 #[typeshare]
@@ -110,6 +137,20 @@ pub enum Action {
     PresetAuto(bool),
     #[serde(rename = "screenshot")]
     Screenshot,
+    #[serde(rename = "art.next")]
+    ArtNext,
+    #[serde(rename = "art.enabled")]
+    ArtEnabled(bool),
+    #[serde(rename = "art.effect")]
+    ArtEffect(ArtEffect),
+    #[serde(rename = "art.opacity")]
+    ArtOpacity(f32),
+    #[serde(rename = "art.warp")]
+    ArtWarp(f32),
+    #[serde(rename = "art.grade")]
+    ArtGrade(f32),
+    #[serde(rename = "hud.opacity")]
+    HudOpacity(f32),
 }
 
 #[typeshare]

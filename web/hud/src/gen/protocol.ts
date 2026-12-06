@@ -28,6 +28,15 @@ export enum HudMode {
 	Hidden = "hidden",
 }
 
+export enum ArtEffect {
+	None = "none",
+	Vinyl = "vinyl",
+	Vhs = "vhs",
+	Bounce = "bounce",
+	Pixel = "pixel",
+	Ascii = "ascii",
+}
+
 export interface State {
 	mode: HudMode;
 	url: string;
@@ -40,6 +49,14 @@ export interface State {
 	auto_switch: boolean;
 	switch_seconds: number;
 	audio: string;
+	art: boolean;
+	art_image: string;
+	art_images: number;
+	art_effect: ArtEffect;
+	art_opacity: number;
+	art_warp: number;
+	art_grade: number;
+	hud_opacity: number;
 }
 
 export interface Subscribe {
@@ -69,7 +86,14 @@ export type Action =
 	| { action: "preset.next", value?: undefined }
 	| { action: "preset.random", value?: undefined }
 	| { action: "preset.auto", value: boolean }
-	| { action: "screenshot", value?: undefined };
+	| { action: "screenshot", value?: undefined }
+	| { action: "art.next", value?: undefined }
+	| { action: "art.enabled", value: boolean }
+	| { action: "art.effect", value: ArtEffect }
+	| { action: "art.opacity", value: number }
+	| { action: "art.warp", value: number }
+	| { action: "art.grade", value: number }
+	| { action: "hud.opacity", value: number };
 
 export type ServerMessage = 
 	| { type: "hello", data: {

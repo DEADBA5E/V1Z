@@ -2,7 +2,7 @@ import { decode, encode } from "@msgpack/msgpack";
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Action, LogLine, ServerMessage, State, Telemetry } from "./gen/protocol";
-import { HudMode } from "./gen/protocol";
+import { ArtEffect, HudMode } from "./gen/protocol";
 
 export const PROTOCOL_VERSION = 1;
 const MAX_LOGS = 500;
@@ -33,6 +33,14 @@ const emptyState: State = {
   auto_switch: false,
   switch_seconds: 0,
   audio: "",
+  art: false,
+  art_image: "",
+  art_images: 0,
+  art_effect: ArtEffect.None,
+  art_opacity: 1,
+  art_warp: 0,
+  art_grade: 0,
+  hud_opacity: 1,
 };
 
 export function connect(opts: { rate: number; points: number }) {

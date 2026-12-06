@@ -85,6 +85,10 @@ fn main() -> anyhow::Result<()> {
         scene: "placeholder".into(),
         engine: "placeholder".into(),
         audio: "none".into(),
+        art_opacity: 1.0,
+        art_warp: 0.8,
+        art_grade: 0.72,
+        hud_opacity: 1.0,
         ..Default::default()
     });
     hud::spawn(hub.clone(), SocketAddr::from(([0, 0, 0, 0], args.port)))?;

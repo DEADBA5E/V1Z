@@ -1,16 +1,17 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
-import type { Telemetry } from "./gen/protocol";
-import { HudMode, Level } from "./gen/protocol";
+import type { Action, Telemetry } from "./gen/protocol";
+import { ArtEffect, HudMode, Level } from "./gen/protocol";
 import { type Connection, connect, spectrum, waveform } from "./socket";
 
 const display = new URLSearchParams(location.search).get("view") === "display";
+const BUDGET_MS = 1000 / 60;
 
 export function App() {
-  const conn = connect(display ? { rate: 60, points: 512 } : { rate: 30, points: 256 });
+  const conn = connect(display ? { rate: 60, points: 256 } : { rate: 30, points: 128 });
   document.documentElement.classList.toggle("display", display);
   const mode = () => (display ? conn.state.mode : HudMode.Full);
   return (
-    <div class="hud" data-mode={mode()}>
+    <div class="hud" data-mode={mode()} style={{ opacity: display ? conn.state.hud_opacity || 1 : 1 }}>
       <Show when={mode() === HudMode.Full}>
         <Panel conn={conn} />
       </Show>
@@ -50,80 +51,138 @@ function Panel(props: { conn: Connection }) {
     <aside class="panel">
       <header>
         <h1>V1Z</h1>
-        <span class="dot" classList={{ on: connected() }} title={connected() ? "connected" : "disconnected"} />
+        <span class="dot" classList={{ on: connected() }} />
+        <span class="engine">{state.engine}</span>
         <Show when={display}>
           <span class="host">{state.host}</span>
         </Show>
       </header>
-      <section class="now">
-        <div class="label">{state.engine || "—"}</div>
-        <div class="preset">{state.preset || state.scene || "—"}</div>
-        <div class="sub">
-          {state.output}
-          <Show when={state.audio}> · {state.audio}</Show>
-        </div>
-      </section>
-      <Stats t={t()} />
-      <Scope conn={props.conn} />
-      <section class="controls">
+      <Stats t={t()} output={state.output} />
+      <div class="row audio">
+        <Bar label="B" v={(t()?.bass ?? 0) / 2} />
+        <Bar label="M" v={(t()?.mid ?? 0) / 2} />
+        <Bar label="T" v={(t()?.treb ?? 0) / 2} />
+        <Scope conn={props.conn} />
+        <span class="tag">{state.audio}</span>
+      </div>
+      <div class="row">
         <button onClick={() => send({ action: "preset.next" })}>Next</button>
         <button onClick={() => send({ action: "preset.random" })}>Random</button>
         <button classList={{ active: state.auto_switch }} onClick={() => send({ action: "preset.auto", value: !state.auto_switch })}>
           Auto{state.auto_switch && state.switch_seconds ? ` ${Math.round(state.switch_seconds)}s` : ""}
         </button>
-      </section>
-      <section class="controls modes">
-        <For each={[HudMode.Full, HudMode.Compact, HudMode.Hidden]}>
-          {(m) => (
-            <button classList={{ active: state.mode === m }} onClick={() => send({ action: "hud.mode", value: m })}>
-              {m}
-            </button>
-          )}
-        </For>
-      </section>
+        <span class="name" title={state.preset}>
+          {state.preset || "—"}
+        </span>
+      </div>
+      <div class="row">
+        <button onClick={() => send({ action: "art.next" })}>Art</button>
+        <button classList={{ active: state.art }} onClick={() => send({ action: "art.enabled", value: !state.art })}>
+          {state.art ? "On" : "Off"}
+        </button>
+        <select value={state.art_effect} onChange={(e) => send({ action: "art.effect", value: e.currentTarget.value as ArtEffect })}>
+          <For each={Object.values(ArtEffect)}>{(fx) => <option value={fx}>{fx}</option>}</For>
+        </select>
+        <span class="name" title={state.art_image}>
+          {state.art_image || "no artwork"}
+        </span>
+      </div>
+      <div class="faders">
+        <Fader label="Art" value={state.art_opacity} send={(v) => send({ action: "art.opacity", value: v })} />
+        <Fader label="Warp" value={state.art_warp} send={(v) => send({ action: "art.warp", value: v })} />
+        <Fader label="Grade" value={state.art_grade} send={(v) => send({ action: "art.grade", value: v })} />
+        <Fader label="HUD" value={state.hud_opacity} min={0.1} send={(v) => send({ action: "hud.opacity", value: v })} />
+      </div>
       <Logs conn={props.conn} />
-      <Show when={display}>
-        <footer>
+      <footer>
+        <Modes mode={state.mode} send={send} />
+        <Show when={display}>
           <Join url={state.url} />
-        </footer>
-      </Show>
+        </Show>
+      </footer>
     </aside>
   );
 }
 
-function Stats(props: { t?: Telemetry }) {
-  const n = (v: number | undefined, d = 1) => (v === undefined ? "—" : v.toFixed(d));
+function Modes(props: { mode: HudMode; send: (a: Action) => void }) {
   return (
-    <section class="stats">
-      <div>
-        <b>{n(props.t?.fps)}</b>
-        <span>fps</span>
-      </div>
-      <div>
-        <b>{n(props.t?.cpu_ms, 2)}</b>
-        <span>cpu ms</span>
-      </div>
-      <div>
-        <b>{n(props.t?.gpu_ms, 2)}</b>
-        <span>gpu ms</span>
-      </div>
-      <div>
-        <b>{props.t?.missed ?? "—"}</b>
-        <span>missed</span>
-      </div>
-      <Meter label="bass" v={props.t?.bass} />
-      <Meter label="mid" v={props.t?.mid} />
-      <Meter label="treb" v={props.t?.treb} />
-    </section>
+    <div class="row modes">
+      <For each={[HudMode.Full, HudMode.Compact, HudMode.Hidden]}>
+        {(m) => (
+          <button classList={{ active: props.mode === m }} onClick={() => props.send({ action: "hud.mode", value: m })}>
+            {m}
+          </button>
+        )}
+      </For>
+    </div>
   );
 }
 
-function Meter(props: { label: string; v?: number }) {
+function Stats(props: { t?: Telemetry; output: string }) {
+  const n = (v: number | undefined, d = 1) => (v === undefined ? "—" : v.toFixed(d));
   return (
-    <div class="meter">
-      <i style={{ width: `${Math.min(100, ((props.v ?? 0) / 2) * 100)}%` }} />
-      <span>{props.label}</span>
+    <div class="row stats">
+      <span class="res">{props.output.split(" · ")[0] || "—"}</span>
+      <Meter label="fps" text={n(props.t?.fps, 0)} v={(props.t?.fps ?? 0) / 60} />
+      <Meter label="cpu" text={n(props.t?.cpu_ms)} v={(props.t?.cpu_ms ?? 0) / BUDGET_MS} warn />
+      <Meter label="gpu" text={n(props.t?.gpu_ms)} v={(props.t?.gpu_ms ?? 0) / BUDGET_MS} warn />
+      <span class="missed" classList={{ bad: (props.t?.missed ?? 0) > 0 }}>
+        {props.t?.missed ?? 0} missed
+      </span>
     </div>
+  );
+}
+
+function Meter(props: { label: string; text: string; v: number; warn?: boolean }) {
+  const v = () => Math.max(0, Math.min(1, props.v));
+  return (
+    <span class="meter" classList={{ hot: !!props.warn && v() > 0.8 }}>
+      <span class="label">{props.label}</span>
+      <i>
+        <b style={{ width: `${v() * 100}%` }} />
+      </i>
+      <span class="val">{props.text}</span>
+    </span>
+  );
+}
+
+function Bar(props: { label: string; v: number }) {
+  return (
+    <span class="bar">
+      <i style={{ height: `${Math.max(0, Math.min(1, props.v)) * 100}%` }} />
+      <span>{props.label}</span>
+    </span>
+  );
+}
+
+function Fader(props: { label: string; value: number; min?: number; send: (v: number) => void }) {
+  const [local, setLocal] = createSignal<number | undefined>();
+  let pending: number | undefined;
+  let raf = 0;
+  const push = (v: number) => {
+    setLocal(v);
+    pending = v;
+    if (!raf)
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (pending !== undefined) props.send(pending);
+      });
+  };
+  const value = () => local() ?? props.value;
+  return (
+    <label class="fader">
+      <span class="label">{props.label}</span>
+      <input
+        type="range"
+        min={props.min ?? 0}
+        max={1}
+        step={0.01}
+        value={value()}
+        onInput={(e) => push(+e.currentTarget.value)}
+        onChange={() => setLocal(undefined)}
+      />
+      <span class="val">{Math.round(value() * 100)}</span>
+    </label>
   );
 }
 
@@ -147,14 +206,14 @@ function Scope(props: { conn: Connection }) {
       ctx.clearRect(0, 0, w, h);
       const spec = spectrum(t);
       const bw = w / Math.max(1, spec.length);
-      ctx.fillStyle = "rgba(120, 180, 255, 0.35)";
+      ctx.fillStyle = "rgba(120, 180, 255, 0.45)";
       spec.forEach((v, i) => {
         const bh = (v / 255) * h;
-        ctx.fillRect(i * bw, h - bh, Math.max(1, bw - dpr), bh);
+        ctx.fillRect(i * bw, h - bh, Math.max(1, bw - 0.5), bh);
       });
       const wave = waveform(t);
       ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
-      ctx.lineWidth = 1.5 * dpr;
+      ctx.lineWidth = dpr;
       ctx.beginPath();
       wave.forEach((v, i) => {
         const x = (i / Math.max(1, wave.length - 1)) * w;
@@ -208,9 +267,8 @@ function Strip(props: { conn: Connection }) {
   return (
     <div class="strip">
       <b>V1Z</b>
-      <span class="preset">{props.conn.state.preset || props.conn.state.scene}</span>
-      <span>{t()?.fps.toFixed(0) ?? "—"} fps</span>
-      <Meter label="bass" v={t()?.bass} />
+      <span class="name">{props.conn.state.preset || props.conn.state.scene}</span>
+      <Meter label="fps" text={t()?.fps.toFixed(0) ?? "—"} v={(t()?.fps ?? 0) / 60} />
       <Show when={last()}>{(l) => <span class={`text ${l().level === Level.Info ? "" : l().level}`}>{l().text}</span>}</Show>
     </div>
   );

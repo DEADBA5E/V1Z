@@ -104,6 +104,12 @@ fn content_type(path: &str) -> &'static str {
 fn apply(hub: &Hub, action: Action) {
     match action {
         Action::HudMode(mode) => hub.update(|s| s.mode = mode),
+        Action::ArtEnabled(on) => hub.update(|s| s.art = on),
+        Action::ArtEffect(e) => hub.update(|s| s.art_effect = e),
+        Action::ArtOpacity(v) => hub.update(|s| s.art_opacity = v.clamp(0.0, 1.0)),
+        Action::ArtWarp(v) => hub.update(|s| s.art_warp = v.clamp(0.0, 1.0)),
+        Action::ArtGrade(v) => hub.update(|s| s.art_grade = v.clamp(0.0, 1.0)),
+        Action::HudOpacity(v) => hub.update(|s| s.hud_opacity = v.clamp(0.1, 1.0)),
         Action::TelemetrySubscribe(_) | Action::TelemetryUnsubscribe => {}
         other => hub.act(other),
     }
