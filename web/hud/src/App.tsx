@@ -65,7 +65,7 @@ function Panel(props: { conn: Connection }) {
         <Scope conn={props.conn} />
         <span class="tag">{state.audio}</span>
       </div>
-      <div class="row">
+      <div class="row named">
         <button onClick={() => send({ action: "preset.next" })}>Next</button>
         <button onClick={() => send({ action: "preset.random" })}>Random</button>
         <button classList={{ active: state.auto_switch }} onClick={() => send({ action: "preset.auto", value: !state.auto_switch })}>
@@ -75,7 +75,7 @@ function Panel(props: { conn: Connection }) {
           {state.preset || "—"}
         </span>
       </div>
-      <div class="row">
+      <div class="row named">
         <button onClick={() => send({ action: "art.next" })}>Art</button>
         <button classList={{ active: state.art }} onClick={() => send({ action: "art.enabled", value: !state.art })}>
           {state.art ? "On" : "Off"}
@@ -91,7 +91,7 @@ function Panel(props: { conn: Connection }) {
         <Fader label="Art" value={state.art_opacity} send={(v) => send({ action: "art.opacity", value: v })} />
         <Fader label="Warp" value={state.art_warp} send={(v) => send({ action: "art.warp", value: v })} />
         <Fader label="Grade" value={state.art_grade} send={(v) => send({ action: "art.grade", value: v })} />
-        <Fader label="HUD" value={state.hud_opacity} min={0.1} send={(v) => send({ action: "hud.opacity", value: v })} />
+        <Fader label="HUD opacity" value={state.hud_opacity} min={0.1} send={(v) => send({ action: "hud.opacity", value: v })} />
       </div>
       <Logs conn={props.conn} />
       <footer>
@@ -118,16 +118,29 @@ function Modes(props: { mode: HudMode; send: (a: Action) => void }) {
   );
 }
 
+function missedPerMinute() {
+  const history: [number, number][] = [];
+  return (t?: Telemetry) => {
+    if (!t) return 0;
+    const now = performance.now();
+    history.push([now, t.missed]);
+    while (history.length > 1 && now - history[0][0] > 60_000) history.shift();
+    return Math.max(0, t.missed - history[0][1]);
+  };
+}
+
 function Stats(props: { t?: Telemetry; output: string }) {
   const n = (v: number | undefined, d = 1) => (v === undefined ? "—" : v.toFixed(d));
+  const rate = missedPerMinute();
+  const missed = () => rate(props.t);
   return (
-    <div class="row stats">
+    <div class="stats">
       <span class="res">{props.output.split(" · ")[0] || "—"}</span>
       <Meter label="fps" text={n(props.t?.fps, 0)} v={(props.t?.fps ?? 0) / 60} />
       <Meter label="cpu" text={n(props.t?.cpu_ms)} v={(props.t?.cpu_ms ?? 0) / BUDGET_MS} warn />
       <Meter label="gpu" text={n(props.t?.gpu_ms)} v={(props.t?.gpu_ms ?? 0) / BUDGET_MS} warn />
-      <span class="missed" classList={{ bad: (props.t?.missed ?? 0) > 0 }}>
-        {props.t?.missed ?? 0} missed
+      <span class="missed" classList={{ bad: missed() > 0 }} title="missed vblanks in the last minute">
+        <span class="label">miss/min</span> <b>{missed()}</b>
       </span>
     </div>
   );
@@ -269,6 +282,7 @@ function Logs(props: { conn: Connection }) {
         {(l) => (
           <div class={`line ${l.level}`}>
             <time>{fmt(l.time)}</time>
+            <time class="short">{fmt(l.time).slice(3)}</time>
             <span class="src">{l.source}</span>
             <span class="text">{l.text}</span>
           </div>
