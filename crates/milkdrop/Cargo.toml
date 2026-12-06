@@ -1,0 +1,21 @@
+[package]
+name = "milkdrop"
+version.workspace = true
+edition.workspace = true
+license = "BSD-3-Clause AND MIT"
+links = "milkdrop"
+
+[dependencies]
+anyhow.workspace = true
+bytemuck.workspace = true
+naga = { version = "31", features = ["spv-in", "wgsl-out"] }
+pollster.workspace = true
+render = { path = "../render" }
+wgpu.workspace = true
+
+[dev-dependencies]
+png = "0.17"
+
+[build-dependencies]
+cc.workspace = true
+pkg-config = "0.3"

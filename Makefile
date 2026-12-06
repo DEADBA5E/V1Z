@@ -23,9 +23,12 @@ V1Z_ARGS  ?= --connector HDMI-A-2
 
 ifeq ($(UNAME),Darwin)
 RS_FEATURES :=
+VKD3D_PREFIX ?= $(HOME)/src/V1Z-deps/prefix
 else
 RS_FEATURES := --features wpe
+VKD3D_PREFIX ?= $(HOME)/v1z-rust-deps/prefix
 endif
+export VKD3D_PREFIX
 
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
 .PHONY: hud-web v1z-rs nuc-rs nuc-restore
