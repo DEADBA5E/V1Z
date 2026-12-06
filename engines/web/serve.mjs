@@ -9,9 +9,8 @@ const opts = {
   port: 8794,
   library: path.join(os.homedir(), 'Library/Application Support/DEADCA7/CreamOfTheCrop/Presets'),
   root: path.join(here, '../milkdrop/build/mac/milkdrop225c'),
-  build: '/Users/noah/src/V1Z-deps/web-spike/build',
-  verify: '/Users/noah/src/V1Z-deps/verify',
-  profiles: '/Users/noah/src/V1Z-deps/verify/web-profile',
+  build: process.env.WEB_BUILD || path.join(here, '../../../V1Z-deps/web-spike/build'),
+  profiles: process.env.WEB_PROFILES || path.join(os.tmpdir(), 'md2-web-profiles'),
 };
 for (let i = 2; i < process.argv.length; i += 2)
   opts[process.argv[i].replace(/^-+/, '')] = process.argv[i + 1];
@@ -28,8 +27,8 @@ function walk(dir, base = dir, out = []) {
 }
 const library = walk(opts.library).sort();
 const sets = {
-  twelve: fs.readFileSync(path.join(opts.verify, 'presets/index.txt'), 'utf8').trim().split('\n').map(l => l.slice(3)),
-  sample: fs.readFileSync(path.join(opts.verify, 'sample/index.txt'), 'utf8').trim().split('\n').map(l => l.slice(4)),
+  twelve: fs.readFileSync(path.join(here, '../testdata/twelve.txt'), 'utf8').trim().split('\n').map(l => l.slice(3)),
+  sample: fs.readFileSync(path.join(here, '../testdata/sample.txt'), 'utf8').trim().split('\n').map(l => l.slice(4)),
 };
 
 const types = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.html': 'text/html', '.json': 'application/json'};
@@ -60,8 +59,14 @@ http.createServer((req, res) => {
   if (p === '/manifest.json')
     return json(res, {data: fs.readdirSync(path.join(opts.root, 'data')), textures: fs.readdirSync(path.join(opts.root, 'textures'))});
   if (p === '/profile' && req.method === 'POST') {
+    if (req.headers.origin !== `http://127.0.0.1:${opts.port}`)
+      return res.writeHead(403).end();
     let body = '';
-    req.on('data', c => body += c);
+    req.on('data', c => {
+      body += c;
+      if (body.length > 1 << 20)
+        req.destroy();
+    });
     req.on('end', () => {
       fs.mkdirSync(opts.profiles, {recursive: true});
       const file = path.join(opts.profiles, new Date().toISOString().replace(/[:.]/g, '-') + '.json');
