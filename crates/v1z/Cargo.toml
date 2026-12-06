@@ -11,6 +11,8 @@ wpe = ["hud/wpe"]
 anyhow.workspace = true
 clap = { version = "4", features = ["derive"] }
 hud = { path = "../hud" }
+milkdrop = { path = "../milkdrop" }
 render = { path = "../render" }
 serde_bytes = "0.11"
 signal-hook = "0.3"
+wgpu.workspace = true

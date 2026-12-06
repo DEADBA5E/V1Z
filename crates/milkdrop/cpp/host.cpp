@@ -169,6 +169,15 @@ const float *md_levels() {
     return levels;
 }
 
+void md_sound(float *wave, float *spectrum) {
+    struct Sound : CPlugin {
+        static const td_soundinfo &of(CPlugin &p) { return p.*(&Sound::m_sound); }
+    };
+    const td_soundinfo &snd = Sound::of(g_plugin);
+    memcpy(wave, snd.fWaveform[0], sizeof snd.fWaveform[0]);
+    memcpy(spectrum, snd.fSpectrum[0], sizeof snd.fSpectrum[0]);
+}
+
 int md_window_size() {
     return AudioSource::windowSize;
 }

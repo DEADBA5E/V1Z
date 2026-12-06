@@ -51,7 +51,7 @@ fn build_webview() {
         }
         if lib == "wpe-webkit-2.0" {
             for p in l.link_paths {
-                println!("cargo:rustc-link-arg=-Wl,-rpath,{}", p.display());
+                println!("cargo:rpath={}", p.display());
             }
         }
     }

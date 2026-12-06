@@ -1900,9 +1900,11 @@ dependencies = [
  "anyhow",
  "clap",
  "hud",
+ "milkdrop",
  "render",
  "serde_bytes",
  "signal-hook",
+ "wgpu",
 ]
 
 [[package]]

@@ -1,0 +1,129 @@
+use crate::audio::Pcm;
+use crate::presets::Library;
+use hud::{Hub, Level};
+use milkdrop::{Config, Milkdrop};
+use render::{FrameInfo, Gpu, Placeholder, Scene};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+pub struct Sound {
+    pub waveform: Vec<u8>,
+    pub spectrum: Vec<u8>,
+    pub levels: [f32; 3],
+}
+
+pub enum Engine {
+    Placeholder(Placeholder),
+    Milkdrop(Box<MilkScene>),
+}
+
+impl Scene for Engine {
+    fn render(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, info: &FrameInfo) {
+        match self {
+            Engine::Placeholder(p) => p.render(gpu, enc, target, info),
+            Engine::Milkdrop(m) => m.render(gpu, enc, target, info),
+        }
+    }
+}
+
+impl Engine {
+    pub fn sound(&self, time: f64) -> Sound {
+        match self {
+            Engine::Placeholder(_) => crate::telemetry::synthetic(time),
+            Engine::Milkdrop(m) => {
+                let (wave, spec) = m.md.sound();
+                Sound {
+                    waveform: wave[..480].iter().map(|v| (v.clamp(-128.0, 127.0) as i8) as u8).collect(),
+                    spectrum: spec.iter().map(|v| (v.max(0.0).sqrt() * 300.0).min(255.0) as u8).collect(),
+                    levels: m.md.levels(),
+                }
+            }
+        }
+    }
+}
+
+pub struct MilkScene {
+    md: Milkdrop,
+    pcm: Arc<Pcm>,
+    library: Library,
+    hub: Arc<Hub>,
+    pub auto: bool,
+    pub switch_seconds: f32,
+    pub blend: f32,
+    last_switch: Instant,
+    live: bool,
+}
+
+pub fn milkdrop_root(dir: &Path, textures: &Path) -> anyhow::Result<PathBuf> {
+    let root = dir.join("milkdrop");
+    std::fs::create_dir_all(&root)?;
+    for (name, target) in [("data", Path::new(milkdrop::DATA_DIR).join("data")), ("textures", textures.to_path_buf())] {
+        let link = root.join(name);
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(target, &link)?;
+    }
+    Ok(root)
+}
+
+impl MilkScene {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(gpu: &Gpu, root: PathBuf, presets: &Path, size: (u32, u32), pcm: Arc<Pcm>, hub: Arc<Hub>, switch_seconds: f32, blend: f32) -> anyhow::Result<Self> {
+        let t0 = Instant::now();
+        let library = Library::scan(presets, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos() as u64);
+        let cfg = Config { root, preset_dir: Some(presets.to_path_buf()), width: size.0, height: size.1, seed: 1, fixed_fps: None };
+        let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
+        let log_hub = hub.clone();
+        md.set_log(move |s| log_hub.log("milkdrop", Level::Warn, s));
+        hub.log("milkdrop", Level::Info, format!("MilkDrop 2.25c up in {:.0} ms, {} presets in {}", t0.elapsed().as_secs_f64() * 1000.0, library.presets.len(), presets.display()));
+        hub.update(|s| {
+            s.engine = "MilkDrop 2.25c".into();
+            s.scene = "milkdrop".into();
+            s.presets = library.presets.len() as u32;
+            s.auto_switch = true;
+            s.switch_seconds = switch_seconds;
+        });
+        let mut me = Self { md, pcm, library, hub, auto: true, switch_seconds, blend, last_switch: Instant::now(), live: false };
+        me.switch(false, 0.0);
+        Ok(me)
+    }
+
+    pub fn switch(&mut self, random: bool, blend: f32) {
+        for _ in 0..8 {
+            let Some(p) = (if random { self.library.random() } else { self.library.next() }).map(Path::to_path_buf) else { return };
+            let name = self.library.name(&p);
+            let t0 = Instant::now();
+            match self.md.load(&p, blend) {
+                Ok(()) => {
+                    self.last_switch = Instant::now();
+                    self.hub.update(|s| s.preset = name.clone());
+                    self.hub.log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", t0.elapsed().as_secs_f64() * 1000.0));
+                    return;
+                }
+                Err(e) => self.hub.log("milkdrop", Level::Warn, format!("skipping {name}: {e:#}")),
+            }
+        }
+    }
+
+    pub fn tick(&mut self) {
+        if self.auto && self.last_switch.elapsed().as_secs_f32() >= self.switch_seconds {
+            self.switch(true, self.blend);
+        }
+    }
+
+    fn render(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, info: &FrameInfo) {
+        let window = self.pcm.window(milkdrop::window_size());
+        if window.is_some() != self.live {
+            self.live = window.is_some();
+            let source = if self.live { "recorder PCM" } else { "test pulse" };
+            self.hub.update(|s| s.audio = source.into());
+        }
+        if let Err(e) = self.md.frame(info.time, window.as_ref().map(|(l, r)| (l.as_slice(), r.as_slice()))) {
+            self.hub.log("milkdrop", Level::Error, format!("{e:#}"));
+        }
+        for (fatal, m) in self.md.messages() {
+            self.hub.log("milkdrop", if fatal { Level::Error } else { Level::Warn }, m);
+        }
+        self.md.blit(&gpu.device, enc, target, info.format);
+    }
+}

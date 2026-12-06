@@ -1,13 +1,23 @@
+mod audio;
+mod engine;
+mod presets;
 mod telemetry;
 
 use clap::{Parser, ValueEnum};
 use hud::{Action, Hub, Level, State};
+use engine::{Engine, MilkScene};
 use render::{Compositor, Mailbox, Options, OverlaySink, Placeholder, Target};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Visual {
+    Milkdrop,
+    Placeholder,
+}
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum Output {
@@ -36,6 +46,27 @@ struct Args {
     frames: Option<u64>,
     #[arg(long, default_value = "shots")]
     shots: PathBuf,
+    #[arg(long, value_enum, default_value_t = Visual::Milkdrop)]
+    engine: Visual,
+    #[arg(long, default_value_os_t = default_presets())]
+    presets: PathBuf,
+    #[arg(long, help = "MilkDrop textures (default: Textures next to the presets)")]
+    textures: Option<PathBuf>,
+    #[arg(long, default_value_os_t = home().join("Music/DEADCA7/onair/pcm.sock"))]
+    pcm: PathBuf,
+    #[arg(long, default_value_t = 30.0)]
+    switch_seconds: f32,
+    #[arg(long, default_value_t = 2.7)]
+    blend: f32,
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+}
+
+fn default_presets() -> PathBuf {
+    let base = if cfg!(target_os = "macos") { "Library/Application Support/DEADCA7" } else { ".local/share/deadca7/visualizer" };
+    home().join(base).join("CreamOfTheCrop/Presets")
 }
 
 fn size(s: &str) -> Result<(u32, u32), String> {
@@ -130,7 +161,7 @@ fn stop_webview(webview: bool) {
 
 fn run(
     args: &Args,
-    hub: &Hub,
+    hub: &Arc<Hub>,
     actions: mpsc::Receiver<Action>,
     overlay: Option<(Arc<Mailbox>, Arc<dyn OverlaySink>)>,
     ready: mpsc::Sender<Vec<u64>>,
@@ -151,26 +182,47 @@ fn run(
     hub.update(|s| s.output = format!("{w}x{h}@{hz:.0} · scene {sw}x{sh}"));
     hub.log("render", Level::Info, format!("output {w}x{h}@{hz:.2}, scene {sw}x{sh}"));
 
-    let mut scene = Placeholder::new();
+    let mut scene = match args.engine {
+        Visual::Placeholder => Engine::Placeholder(Placeholder::new()),
+        Visual::Milkdrop => {
+            let log_hub = hub.clone();
+            let pcm = audio::Pcm::spawn(args.pcm.clone(), move |m| log_hub.log("audio", Level::Info, m));
+            let textures = args.textures.clone().unwrap_or_else(|| args.presets.with_file_name("Textures"));
+            let root = engine::milkdrop_root(&std::env::current_dir()?, &textures)?;
+            hub.update(|s| s.audio = "test pulse".into());
+            Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend)?))
+        }
+    };
     let mut meter = telemetry::Meter::default();
     let headless = matches!(args.output, Output::Headless);
     let mut deadline = Instant::now();
     while !quit.load(Ordering::Relaxed) && args.frames.is_none_or(|n| meter.frames() < n) {
         while let Ok(a) = actions.try_recv() {
-            match a {
-                Action::Screenshot => {
+            match (a, &mut scene) {
+                (Action::Screenshot, _) => {
                     std::fs::create_dir_all(&args.shots)?;
                     let path = args.shots.join(format!("shot-{}.png", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs()));
                     comp.screenshot(&path)?;
                     hub.log("render", Level::Info, format!("screenshot {}", path.display()));
                 }
-                other => hub.log("v1z", Level::Warn, format!("{other:?} needs a visualizer engine")),
+                (Action::PresetNext, Engine::Milkdrop(m)) => m.switch(false, m.blend),
+                (Action::PresetRandom, Engine::Milkdrop(m)) => m.switch(true, m.blend),
+                (Action::PresetAuto(on), Engine::Milkdrop(m)) => {
+                    m.auto = on;
+                    hub.update(|s| s.auto_switch = on);
+                }
+                (other, _) => hub.log("v1z", Level::Warn, format!("{other:?} needs MilkDrop")),
             }
         }
-        let audio = telemetry::Audio::synthetic(meter.frames() as f64 / hz);
-        scene.level = audio.bass;
+        if let Engine::Milkdrop(m) = &mut scene {
+            m.tick();
+        }
+        let time = meter.frames() as f64 / hz;
+        if let Engine::Placeholder(p) = &mut scene {
+            p.level = telemetry::synthetic(time).levels[0];
+        }
         let stats = comp.frame(&mut scene)?;
-        hub.publish(meter.sample(&stats, &audio));
+        hub.publish(meter.sample(&stats, scene.sound(time)));
         if headless {
             deadline += Duration::from_secs_f64(1.0 / hz);
             match deadline.checked_duration_since(Instant::now()) {

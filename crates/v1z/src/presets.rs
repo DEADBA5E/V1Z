@@ -1,0 +1,71 @@
+use std::path::{Path, PathBuf};
+
+pub struct Library {
+    pub root: PathBuf,
+    pub presets: Vec<PathBuf>,
+    order: Vec<usize>,
+    cursor: usize,
+    rng: u64,
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            walk(&p, out);
+        } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("milk")) {
+            out.push(p);
+        }
+    }
+}
+
+impl Library {
+    pub fn scan(root: &Path, seed: u64) -> Self {
+        let mut presets = vec![];
+        walk(root, &mut presets);
+        presets.sort();
+        let mut lib = Self { root: root.to_path_buf(), order: (0..presets.len()).collect(), presets, cursor: 0, rng: seed | 1 };
+        lib.shuffle();
+        lib
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        self.rng
+    }
+
+    fn shuffle(&mut self) {
+        for i in (1..self.order.len()).rev() {
+            let j = (self.next_u64() % (i as u64 + 1)) as usize;
+            self.order.swap(i, j);
+        }
+        self.cursor = 0;
+    }
+
+    pub fn next(&mut self) -> Option<&Path> {
+        if self.presets.is_empty() {
+            return None;
+        }
+        if self.cursor >= self.order.len() {
+            self.shuffle();
+        }
+        let i = self.order[self.cursor];
+        self.cursor += 1;
+        Some(&self.presets[i])
+    }
+
+    pub fn random(&mut self) -> Option<&Path> {
+        if self.presets.is_empty() {
+            return None;
+        }
+        let i = (self.next_u64() % self.presets.len() as u64) as usize;
+        Some(&self.presets[i])
+    }
+
+    pub fn name(&self, p: &Path) -> String {
+        p.strip_prefix(&self.root).unwrap_or(p).with_extension("").display().to_string()
+    }
+}
