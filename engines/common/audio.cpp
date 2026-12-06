@@ -91,3 +91,12 @@ void AudioSource::window(int64_t end, unsigned char *left, unsigned char *right)
         right[i] = static_cast<unsigned char>(static_cast<signed char>(r / 256));
     }
 }
+
+void AudioSource::samples(int64_t begin, int count, float *stereo) const {
+    for (int i = 0; i < count; i++) {
+        int16_t l, r;
+        sample(begin + i, l, r);
+        stereo[2 * i] = l / 32768.0f;
+        stereo[2 * i + 1] = r / 32768.0f;
+    }
+}

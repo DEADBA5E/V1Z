@@ -10,11 +10,11 @@ EVAL_SOURCES := $(EVAL)/projectm-eval/Compiler.c $(EVAL)/projectm-eval/Scanner.c
 	$(EVAL)/projectm-eval/CompilerFunctions.c $(EVAL)/projectm-eval/ExpressionTree.c $(EVAL)/projectm-eval/MemoryBuffer.c \
 	$(EVAL)/projectm-eval/TreeFunctions.c $(EVAL)/projectm-eval/TreeVariables.c $(EVAL)/projectm-eval/api/projectm-eval.c \
 	$(EVAL)/ns-eel2-shim/ns-eel.c
-PORT_SOURCES := compat/runtime.cpp d3dx/d3dx9.cpp d3dx/shader.cpp host/main.cpp host/audio.cpp
+PORT_SOURCES := compat/runtime.cpp d3dx/d3dx9.cpp d3dx/shader.cpp host/main.cpp ../common/audio.cpp
 
 FLOAT_FLAGS := -O2 -ffp-contract=off -fno-fast-math
 CFLAGS_COMMON := $(FLOAT_FLAGS) -DPRJM_F_SIZE=8 -DEEL_F_SIZE=8 -I$(EVAL) -I$(EVAL)/projectm-eval -I$(EVAL)/projectm-eval/api -w
-CXXFLAGS_COMMON := -std=c++17 $(FLOAT_FLAGS) -include compat/md3compat.h -Icompat -Id3dx -I$(MD3)/vis_milk2 -I$(DEPS)/stb -I$(BUILD)/gen
+CXXFLAGS_COMMON := -std=c++17 $(FLOAT_FLAGS) -include compat/md3compat.h -Icompat -Id3dx -I../common -I$(MD3)/vis_milk2 -I$(DEPS)/stb -I$(BUILD)/gen
 MILKDROP_FLAGS := -fms-extensions -Wno-address-of-temporary -w
 
 MAC_CC := clang
@@ -37,8 +37,8 @@ PORT_OBJS = $(addprefix $(1)/port/,$(notdir $(PORT_SOURCES:.cpp=.o)))
 MD2_SOURCES := plugin milkdropfs state utility support texmgr fft pluginshell menu
 MD2_PORT_SOURCES := md2/dxcontext.cpp md2/shell.cpp compat/runtime.cpp host/main.cpp
 MD2_SHARED_OBJS := d3dx9.o shader.o audio.o
-MD2_CXXFLAGS := -std=c++17 $(FLOAT_FLAGS) -include md2/md2compat.h -DMD2_ENGINE -Icompat -Imd2 -Id3dx -I$(MD2)/vis_milk2 -I$(DEPS)/stb -I$(BUILD)/gen-md2
-MD2_HEADERS := $(wildcard compat/*.h compat/win32/*.h md2/*.h host/*.h) $(MD2)/vis_milk2/plugin.h $(MD2)/vis_milk2/pluginshell.h
+MD2_CXXFLAGS := -std=c++17 $(FLOAT_FLAGS) -include md2/md2compat.h -DMD2_ENGINE -Icompat -Imd2 -Id3dx -I../common -I$(MD2)/vis_milk2 -I$(DEPS)/stb -I$(BUILD)/gen-md2
+MD2_HEADERS := $(wildcard compat/*.h compat/win32/*.h md2/*.h host/*.h ../common/*.h) $(MD2)/vis_milk2/plugin.h $(MD2)/vis_milk2/pluginshell.h
 MAC_MD2_OBJ := $(BUILD)/mac/md2obj
 WIN_MD2_OBJ := $(BUILD)/win/md2obj
 MD2_OBJS = $(addprefix $(1)/milkdrop/,$(addsuffix .o,$(MD2_SOURCES))) $(addprefix $(1)/port/,$(notdir $(MD2_PORT_SOURCES:.cpp=.o)))
@@ -109,7 +109,10 @@ $(MAC_OBJ)/port/%.o: compat/win32/%.cpp $(wildcard compat/*.h compat/win32/*.h)
 $(MAC_OBJ)/port/%.o: d3dx/%.cpp $(wildcard compat/*.h compat/win32/*.h d3dx/*.h)
 	@mkdir -p $(@D)
 	$(MAC_CXX) $(CXXFLAGS_COMMON) $(MAC_INCLUDES) -c $< -o $@
-$(MAC_OBJ)/port/%.o: host/%.cpp $(wildcard compat/*.h compat/win32/*.h host/*.h)
+$(MAC_OBJ)/port/%.o: host/%.cpp $(wildcard compat/*.h compat/win32/*.h host/*.h ../common/*.h)
+	@mkdir -p $(@D)
+	$(MAC_CXX) $(CXXFLAGS_COMMON) $(MAC_INCLUDES) $(MILKDROP_FLAGS) -DWIN32 -c $< -o $@
+$(MAC_OBJ)/port/%.o: ../common/%.cpp ../common/%.h
 	@mkdir -p $(@D)
 	$(MAC_CXX) $(CXXFLAGS_COMMON) $(MAC_INCLUDES) $(MILKDROP_FLAGS) -DWIN32 -c $< -o $@
 
@@ -119,7 +122,10 @@ $(WIN_OBJ)/port/%.o: compat/%.cpp $(wildcard compat/*.h)
 $(WIN_OBJ)/port/%.o: d3dx/%.cpp $(wildcard compat/*.h d3dx/*.h)
 	@mkdir -p $(@D)
 	$(WIN_CXX) $(CXXFLAGS_COMMON) $(WIN_INCLUDES) -c $< -o $@
-$(WIN_OBJ)/port/%.o: host/%.cpp $(wildcard compat/*.h host/*.h)
+$(WIN_OBJ)/port/%.o: host/%.cpp $(wildcard compat/*.h host/*.h ../common/*.h)
+	@mkdir -p $(@D)
+	$(WIN_CXX) $(CXXFLAGS_COMMON) $(WIN_INCLUDES) $(MILKDROP_FLAGS) -c $< -o $@
+$(WIN_OBJ)/port/%.o: ../common/%.cpp ../common/%.h
 	@mkdir -p $(@D)
 	$(WIN_CXX) $(CXXFLAGS_COMMON) $(WIN_INCLUDES) $(MILKDROP_FLAGS) -c $< -o $@
 

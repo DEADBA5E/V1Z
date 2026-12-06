@@ -11,6 +11,7 @@ public:
 
     bool open(const std::string &spec, std::string &error);
     void window(int64_t end, unsigned char *left, unsigned char *right) const;
+    void samples(int64_t begin, int count, float *stereo) const;
 
 private:
     enum class Kind { Silence, Sine, Pulse, File };
