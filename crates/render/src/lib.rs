@@ -93,6 +93,33 @@ pub struct FrameStats {
     pub missed: u64,
 }
 
+const CURSOR_SIZE: f32 = 48.0;
+
+struct Cursor {
+    pipeline: wgpu::RenderPipeline,
+    uniform: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    position: Option<(f32, f32)>,
+}
+
+impl Cursor {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("cursor"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            }],
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor { label: Some("cursor"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }] });
+        let pipeline = fullscreen_pipeline(device, &layout, include_str!("cursor.wgsl"), "fs", format, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING));
+        Self { pipeline, uniform, bind, position: None }
+    }
+}
+
 struct OverlayTex {
     tex: wgpu::Texture,
     bind: wgpu::BindGroup,
@@ -124,6 +151,7 @@ pub struct Compositor {
     scene_bind: wgpu::BindGroup,
     upscale: wgpu::RenderPipeline,
     over: wgpu::RenderPipeline,
+    cursor: Cursor,
     layout: wgpu::BindGroupLayout,
     linear: wgpu::Sampler,
     overlay: Option<Overlay>,
@@ -204,6 +232,7 @@ impl Compositor {
         let upscale = fullscreen_pipeline(&gpu.device, &layout, blit, "fs_opaque", format, None);
         let over = fullscreen_pipeline(&gpu.device, &layout, blit, "fs", format, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING));
 
+        let cursor = Cursor::new(&gpu.device, format);
         let scene_size = if opts.scene_size.0 == 0 { (w, h) } else { opts.scene_size };
         let scene = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("scene"),
@@ -233,6 +262,7 @@ impl Compositor {
             scene_bind,
             upscale,
             over,
+            cursor,
             layout,
             linear,
             overlay: None,
@@ -281,6 +311,11 @@ impl Compositor {
             current: None,
             released: Arc::default(),
         });
+    }
+
+    pub fn set_cursor(&mut self, position: Option<(f32, f32)>, alpha: f32) {
+        self.cursor.position = position.filter(|_| alpha > 0.0);
+        self.gpu.queue.write_buffer(&self.cursor.uniform, 0, bytemuck::cast_slice(&[alpha, CURSOR_SIZE]));
     }
 
     pub fn set_overlay_visible(&mut self, visible: bool) {
@@ -375,6 +410,27 @@ impl Compositor {
         pass::draw(enc, view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), &self.upscale, &self.scene_bind, ts(hud.is_none()));
         if let Some(t) = hud {
             pass::draw(enc, view, wgpu::LoadOp::Load, &self.over, &t.bind, ts(true));
+        }
+        if let Some((x, y)) = self.cursor.position {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("cursor"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+            let (x, y) = (x.clamp(0.0, w - 1.0), y.clamp(0.0, h - 1.0));
+            pass.set_viewport(x, y, CURSOR_SIZE.min(w - x), CURSOR_SIZE.min(h - y), 0.0, 1.0);
+            pass.set_pipeline(&self.cursor.pipeline);
+            pass.set_bind_group(0, &self.cursor.bind, &[]);
+            pass.draw(0..3, 0..1);
         }
     }
 

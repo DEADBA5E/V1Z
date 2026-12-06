@@ -1,5 +1,6 @@
 mod audio;
 mod engine;
+mod pointer;
 mod presets;
 mod telemetry;
 
@@ -140,6 +141,20 @@ fn overlay(_: bool, _: &Arc<Mailbox>) -> Option<(Arc<Mailbox>, Arc<dyn OverlaySi
     None
 }
 
+#[cfg(all(feature = "wpe", target_os = "linux"))]
+fn forward_pointer(e: pointer::Event, scale: f32) {
+    use hud::webview::{Pointer, Webview};
+    let (x, y, p) = match e {
+        pointer::Event::Move(x, y) => (x, y, Pointer::Move),
+        pointer::Event::Down(x, y) => (x, y, Pointer::Down),
+        pointer::Event::Up(x, y) => (x, y, Pointer::Up),
+    };
+    Webview.pointer((x / scale) as f64, (y / scale) as f64, p);
+}
+
+#[cfg(all(not(feature = "wpe"), target_os = "linux"))]
+fn forward_pointer(_: pointer::Event, _: f32) {}
+
 fn signals(stop: impl Fn() + Send + 'static) -> anyhow::Result<()> {
     use signal_hook::consts::{SIGINT, SIGTERM};
     let mut s = signal_hook::iterator::Signals::new([SIGINT, SIGTERM])?;
@@ -173,6 +188,8 @@ fn run(
     };
     let mut comp = Compositor::new(Options { target, size: args.size, scene_size: args.scene })?;
     let _ = ready.send(comp.dmabuf_modifiers().to_vec());
+    #[cfg(target_os = "linux")]
+    let has_overlay = overlay.is_some();
     if let Some((mailbox, sink)) = overlay {
         comp.attach_overlay(mailbox, sink);
     }
@@ -193,6 +210,17 @@ fn run(
             Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend)?))
         }
     };
+    let pointer = pointer::Pointer::new((w, h));
+    #[cfg(target_os = "linux")]
+    if !matches!(args.output, Output::Headless) {
+        let log_hub = hub.clone();
+        let scale = args.hud_scale as f32;
+        pointer::spawn(pointer.clone(), (w, h), move |m| log_hub.log("input", Level::Info, m), move |e| {
+            if has_overlay {
+                forward_pointer(e, scale)
+            }
+        });
+    }
     let mut meter = telemetry::Meter::default();
     let headless = matches!(args.output, Output::Headless);
     let mut deadline = Instant::now();
@@ -221,6 +249,8 @@ fn run(
         if let Engine::Placeholder(p) = &mut scene {
             p.level = telemetry::synthetic(time).levels[0];
         }
+        let (cursor, alpha) = pointer.cursor();
+        comp.set_cursor(cursor, alpha);
         let stats = comp.frame(&mut scene)?;
         hub.publish(meter.sample(&stats, scene.sound(time)));
         if headless {

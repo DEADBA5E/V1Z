@@ -118,8 +118,18 @@ impl MilkScene {
             let source = if self.live { "recorder PCM" } else { "test pulse" };
             self.hub.update(|s| s.audio = source.into());
         }
+        let (t0, before) = (Instant::now(), self.md.stats());
         if let Err(e) = self.md.frame(info.time, window.as_ref().map(|(l, r)| (l.as_slice(), r.as_slice()))) {
             self.hub.log("milkdrop", Level::Error, format!("{e:#}"));
+        }
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        if ms > 20.0 {
+            let after = self.md.stats();
+            self.hub.log(
+                "milkdrop",
+                Level::Warn,
+                format!("slow frame {ms:.0} ms: {} new shaders, {} new pipelines", after.shaders - before.shaders, after.pipelines - before.pipelines),
+            );
         }
         for (fatal, m) in self.md.messages() {
             self.hub.log("milkdrop", if fatal { Level::Error } else { Level::Warn }, m);

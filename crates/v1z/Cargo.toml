@@ -16,3 +16,7 @@ render = { path = "../render" }
 serde_bytes = "0.11"
 signal-hook = "0.3"
 wgpu.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+input = "0.9"
+libc = "0.2"
