@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check worker.mjs"
+    "check": "node --check worker.mjs && node --check render.mjs && node --check page.mjs && node --check shader.mjs && node --check hlsl.mjs && node --check audio.mjs && node --check png.mjs",
+    "build-hlsl": "sh hlsl/build.sh"
   },
   "dependencies": {
     "butterchurn": "2.6.7",

@@ -1,14 +1,10 @@
 import { createInterface } from 'node:readline';
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { once } from 'node:events';
-import puppeteer from 'puppeteer';
 import { WebSocketServer } from 'ws';
 import { randomUUID } from 'node:crypto';
+import { butterchurnVersion, convertPreset, launch, openPage, windowByte } from './page.mjs';
 
-const require = createRequire(import.meta.url);
-const converter = require('milkdrop-preset-converter');
-const utils = require('milkdrop-preset-utils');
 let browser;
 let frameServer;
 let frameSocket;
@@ -21,19 +17,6 @@ const commands = input[Symbol.asyncIterator]();
 async function emit(event, pixels) {
   const header = Buffer.from(JSON.stringify({ ...event, protocol: 1, request: init?.request ?? 0, bytes: pixels?.length ?? 0 }) + '\n');
   if (!process.stdout.write(pixels ? Buffer.concat([header, pixels]) : header)) await once(process.stdout, 'drain');
-}
-
-async function convert(text) {
-  const parts = utils.splitPreset(text);
-  const preset = {
-    baseVals: parts.baseVals,
-    ...converter.convertPresetEquations(parts.presetVersion, parts.presetInit, parts.perFrame, parts.perVertex),
-    warp: await converter.convertShader(parts.warp),
-    comp: await converter.convertShader(parts.comp),
-    shapes: parts.shapes.map(s => ({ ...s, ...converter.convertShapeEquations(parts.presetVersion, s.init_eqs_str ?? '', s.frame_eqs_str ?? '') })),
-    waves: parts.waves.map(w => ({ ...w, ...converter.convertWaveEquations(parts.presetVersion, w.init_eqs_str ?? '', w.frame_eqs_str ?? '', w.point_eqs_str ?? '') }))
-  };
-  return preset;
 }
 
 async function main() {
@@ -53,38 +36,27 @@ async function main() {
     stopped = true;
   })();
   reader.catch(() => { stopped = true; });
-  const preset = await convert(await readFile(init.preset, 'utf8'));
-  const extraArgs = JSON.parse(process.env.V1Z_BROWSER_ARGS || '[]');
-  if (!Array.isArray(extraArgs) || !extraArgs.every(arg => typeof arg === 'string')) throw new Error('invalid browser arguments');
-  browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || undefined, headless: true, args: ['--autoplay-policy=no-user-gesture-required', ...extraArgs] });
+  const { preset, errors } = await convertPreset(await readFile(init.preset, 'latin1'));
+  for (const error of errors) process.stderr.write(error + '\n');
+  browser = await launch();
   const token = '/' + randomUUID();
   frameServer = new WebSocketServer({ host: '127.0.0.1', port: 0, maxPayload: init.width * init.height * 4, verifyClient: info => info.req.url === token && !frameSocket });
   await once(frameServer, 'listening');
   const connection = once(frameServer, 'connection');
-  const page = await browser.newPage();
-  page.on('console', msg => process.stderr.write(msg.text() + '\n'));
-  await page.setViewport({ width: init.width, height: init.height, deviceScaleFactor: 1 });
-  await page.setContent('<canvas id="output"></canvas>');
-  await page.addScriptTag({ path: require.resolve('butterchurn/lib/butterchurn.min.js') });
+  const { page, errors: shaderErrors, deviceName } = await openPage(browser, { width: init.width, height: init.height, preset, lenient: true, onConsole: text => process.stderr.write(text + '\n') });
+  for (const error of shaderErrors) process.stderr.write(error + '\n');
   await page.evaluate(url => new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
     socket.onopen = () => { window.frameSocket = socket; resolve(); };
     socket.onerror = () => reject(new Error('frame transport connection failed'));
   }), 'ws://127.0.0.1:' + frameServer.address().port + token);
   [frameSocket] = await connection;
-  await page.evaluate(({ config, preset }) => {
-    const canvas = document.getElementById('output');
-    canvas.width = config.width;
-    canvas.height = config.height;
-    const context = new AudioContext({ sampleRate: 48000 });
-    const api = window.butterchurn.default ?? window.butterchurn;
-    const visualizer = api.createVisualizer(context, canvas, { width: config.width, height: config.height, pixelRatio: 1 });
-    visualizer.loadPreset(preset, 0);
+  await page.evaluate(config => {
+    const { visualizer, gl } = window.v1z;
     window.renderFrame = ({ levels, elapsed }) => {
       const began = performance.now();
       visualizer.render({ elapsedTime: elapsed, audioLevels: { timeByteArray: Uint8Array.from(levels[0]), timeByteArrayL: Uint8Array.from(levels[1]), timeByteArrayR: Uint8Array.from(levels[2]) } });
       const rendered = performance.now();
-      const gl = canvas.getContext('webgl2');
       const pixels = new Uint8Array(config.width * config.height * 4);
       gl.readPixels(0, 0, config.width, config.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       const read = performance.now();
@@ -116,13 +88,8 @@ async function main() {
       } : null;
       return { warp, timings: { renderMS: rendered - began, readMS: read - rendered, copyMS: performance.now() - read } };
     };
-  }, { config: init, preset });
-  const rendererInfo = await page.evaluate(() => {
-    const gl = document.getElementById('output').getContext('webgl2');
-    const extension = gl.getExtension('WEBGL_debug_renderer_info');
-    return extension ? gl.getParameter(extension.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-  });
-  const version = 'butterchurn/2.6.7; ' + rendererInfo;
+  }, init);
+  const version = `butterchurn/${butterchurnVersion}; ${deviceName}`;
   await emit({ type: 'loaded', version });
   let sequence = 0;
   let seconds = 0;
@@ -136,7 +103,7 @@ async function main() {
     for (let i = 0; i < audio.length / 8; i++) {
       const left = audio.readFloatLE(i * 8);
       const right = audio.readFloatLE(i * 8 + 4);
-      const toByte = n => Math.round((Math.max(-1, Math.min(1, Number.isFinite(n) ? n : 0)) + 1) * 127.5);
+      const toByte = n => windowByte(Number.isFinite(n) ? n : 0);
       const at = 1024 - audio.length / 8 + i;
       levels[0][at] = toByte((left + right) / 2);
       levels[1][at] = toByte(left);
