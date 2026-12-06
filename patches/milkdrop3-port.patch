@@ -1,0 +1,718 @@
+diff --git a/code/vis_milk2/menu.cpp b/code/vis_milk2/menu.cpp
+index fe3ac14..d2f8462 100644
+--- a/code/vis_milk2/menu.cpp
++++ b/code/vis_milk2/menu.cpp
+@@ -107,7 +107,8 @@ bool CMilkMenu::ItemIsEnabled(int j)
+ void CMilkMenu::EnableItem(wchar_t* szName, bool bEnable)
+ {
+     //search submenus
+-    for (int i=0; i<m_nChildMenus; i++) {
++    int i;
++    for (i=0; i<m_nChildMenus; i++) {
+         if (!wcscmp(m_ppChildMenu[i]->GetName(), szName))
+         {
+             m_ppChildMenu[i]->Enable(bEnable);
+@@ -281,7 +282,8 @@ void CMilkMenu::DrawMenu(RECT rect, int xR, int yB, int bCalcRect, RECT* pCalcRe
+ 
+         int nLinesDrawn = 0;
+ 
+-		for (int i=0; i < m_nChildMenus; i++)
++		int i;
++		for (i=0; i < m_nChildMenus; i++)
+ 		{
+ 			if (i >= nStart && i < nStart+nLines)
+ 			{
+diff --git a/code/vis_milk2/milkdropfs.cpp b/code/vis_milk2/milkdropfs.cpp
+index c775657..a0a9b0d 100644
+--- a/code/vis_milk2/milkdropfs.cpp
++++ b/code/vis_milk2/milkdropfs.cpp
+@@ -85,17 +85,19 @@ static void MungeFPCW( WORD *pwOldCW )
+     }
+     if (pwOldCW) *pwOldCW = wSave;
+   //  return ret;
+-#else
++#elif defined(_MSC_VER)
+ 	_controlfp(_PC_24, _MCW_PC); // single precision
+ 	_controlfp(_RC_NEAR, _MCW_RC); // round to nearest mode
+ 	_controlfp(_EM_ZERODIVIDE, _EM_ZERODIVIDE);  // disable divide-by-zero
+ #endif
+ }
+ 
++#if 0
+ void RestoreFPCW(WORD wSave)
+ {
+     __asm fldcw wSave
+ }
++#endif
+ 
+ int GetNumToSpawn(float fTime, float fDeltaT, float fRate, float fRegularity, int iNumSpawnedSoFar)
+ {
+@@ -1584,7 +1586,7 @@ void CPlugin::BlurPasses()
+         fbias [2] = -temp_min * fscale[2];
+ 
+         // note: warped blit just rendered from VS0 to VS1.
+-        for (i=0; i<passes; i++)
++        for (int i=0; i<passes; i++)
+         {
+             // hook up correct render target
+             if (m_lpBlur[i]->GetSurfaceLevel(0, &pNewTarget) != D3D_OK)
+@@ -2335,7 +2337,7 @@ void CPlugin::DrawCustomShapes()
+                     else
+                     {
+                         // no texture
+-                        for (j=0; j < sides+2; j++)
++                        for (int j=0; j < sides+2; j++)
+                         {
+                             v2[j].x       = v[j].x;
+                             v2[j].y       = v[j].y;
+@@ -2360,7 +2362,7 @@ void CPlugin::DrawCustomShapes()
+                             ((((int)(*pState->m_shape[i].var_pf_border_r * 255)) & 0xFF) << 16) |
+                             ((((int)(*pState->m_shape[i].var_pf_border_g * 255)) & 0xFF) <<  8) |
+                             ((((int)(*pState->m_shape[i].var_pf_border_b * 255)) & 0xFF)      );
+-                        for (j=0; j<sides+2; j++)
++                        for (int j=0; j<sides+2; j++)
+                         {
+                             v2[j].x = v[j].x;
+                             v2[j].y = v[j].y;
+@@ -2376,9 +2378,9 @@ void CPlugin::DrawCustomShapes()
+ 			                switch(it)
+ 			                {
+ 			                case 0: break;
+-			                case 1: for (j=0; j<sides+2; j++) v2[j].x += x_inc; break;		// draw fat dots
+-			                case 2: for (j=0; j<sides+2; j++) v2[j].y += y_inc; break;		// draw fat dots
+-			                case 3: for (j=0; j<sides+2; j++) v2[j].x -= x_inc; break;		// draw fat dots
++			                case 1: for (int j=0; j<sides+2; j++) v2[j].x += x_inc; break;		// draw fat dots
++			                case 2: for (int j=0; j<sides+2; j++) v2[j].y += y_inc; break;		// draw fat dots
++			                case 3: for (int j=0; j<sides+2; j++) v2[j].x -= x_inc; break;		// draw fat dots
+ 			                }
+                             lpDevice->DrawPrimitiveUP(D3DPT_LINESTRIP, sides, (void*)&v2[1], sizeof(WFVERTEX));
+                         }
+@@ -2411,7 +2413,7 @@ void CPlugin::LoadCustomShapePerFrameEvallibVars(CState* pState, int i, int inst
+ 	*pState->m_shape[i].var_pf_treb_att	= (double)mysound.avg_rel[2];
+     for (int vi=0; vi<NUM_Q_VAR; vi++)
+         *pState->m_shape[i].var_pf_q[vi] = *pState->var_pf_q[vi];
+-    for (vi=0; vi<NUM_T_VAR; vi++)
++    for (int vi=0; vi<NUM_T_VAR; vi++)
+ 	    *pState->m_shape[i].var_pf_t[vi] = pState->m_shape[i].t_values_after_init_code[vi];
+ 	*pState->m_shape[i].var_pf_x        = pState->m_shape[i].x;
+ 	*pState->m_shape[i].var_pf_y        = pState->m_shape[i].y;
+@@ -2453,7 +2455,7 @@ void CPlugin::LoadCustomWavePerFrameEvallibVars(CState* pState, int i)
+ 	*pState->m_wave[i].var_pf_treb_att	= (double)mysound.avg_rel[2];
+     for (int vi=0; vi<NUM_Q_VAR; vi++)
+ 	    *pState->m_wave[i].var_pf_q[vi] = *pState->var_pf_q[vi];
+-    for (vi=0; vi<NUM_T_VAR; vi++)
++    for (int vi=0; vi<NUM_T_VAR; vi++)
+ 	    *pState->m_wave[i].var_pf_t[vi] = pState->m_wave[i].t_values_after_init_code[vi];
+ 	*pState->m_wave[i].var_pf_r         = pState->m_wave[i].r;
+ 	*pState->m_wave[i].var_pf_g         = pState->m_wave[i].g;
+@@ -2542,7 +2544,7 @@ void CPlugin::DrawCustomWaves()
+ 
+                 for (int vi=0; vi<NUM_Q_VAR; vi++)
+                     *pState->m_wave[i].var_pp_q[vi] = *pState->m_wave[i].var_pf_q[vi];
+-                for (vi=0; vi<NUM_T_VAR; vi++)
++                for (int vi=0; vi<NUM_T_VAR; vi++)
+                     *pState->m_wave[i].var_pp_t[vi] = *pState->m_wave[i].var_pf_t[vi];
+ 
+                 nSamples = (int)*pState->m_wave[i].var_pf_samples;
+@@ -3234,7 +3236,8 @@ void CPlugin::DrawWave(float *fL, float *fR)
+         goto SKIP_DRAW_WAVE;
+ 
+     // TESSELLATE - smooth the wave, one time.
+-    WFVERTEX* pVerts = v1;
++    WFVERTEX* pVerts;
++    pVerts = v1;
+     WFVERTEX vTess[(576+3)*2];
+     if (1)
+     {
+@@ -3807,7 +3810,7 @@ void CPlugin::RestoreShaderParams()
+         lpDevice->SetSamplerState(i, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
+     }
+ 
+-    for (i=0; i<4; i++)
++    for (int i=0; i<4; i++)
+         lpDevice->SetTexture( i, NULL );
+ 
+     lpDevice->SetVertexShader(NULL);
+@@ -3854,7 +3857,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
+ 
+     // bind "texsize_XYZ" params
+     int N = p->texsize_params.size();
+-    for (i=0; i<N; i++)
++    for (int i=0; i<N; i++)
+     {
+         TexSizeParamInfo* q = &(p->texsize_params[i]);
+         pCT->SetVector( lpDevice, q->texsize_param, &D3DXVECTOR4((float)q->w,(float)q->h,1.0f/q->w,1.0f/q->h));
+@@ -3914,7 +3917,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
+ 
+     // write q vars
+     int num_q_float4s = sizeof(p->q_const_handles)/sizeof(p->q_const_handles[0]);
+-    for (i=0; i<num_q_float4s; i++)
++    for (int i=0; i<num_q_float4s; i++)
+     {
+         if (p->q_const_handles[i])
+             pCT->SetVector( lpDevice, p->q_const_handles[i], &D3DXVECTOR4(
+@@ -3925,7 +3928,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
+     }
+ 
+     // write matrices
+-    for (i=0; i<20; i++)
++    for (int i=0; i<20; i++)
+     {
+         if (p->rot_mat[i])
+         {
+@@ -3944,7 +3947,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
+         }
+     }
+     // the last 4 are totally random, each frame
+-    for (i=20; i<24; i++)
++    for (int i=20; i<24; i++)
+     {
+         if (p->rot_mat[i])
+         {
+@@ -4053,7 +4056,7 @@ void CPlugin::ShowToUser_NoShaders()//int bRedraw, int nPassOverride)
+ 					shade[i][k] /= max;
+ 					shade[i][k] = 0.5f + 0.5f*shade[i][k];
+ 				}
+-				for (k=0; k<3; k++)
++				for (int k=0; k<3; k++)
+ 				{
+ 					shade[i][k] = shade[i][k]*(fShaderAmount) + 1.0f*(1.0f - fShaderAmount);
+ 				}
+diff --git a/code/vis_milk2/plugin.cpp b/code/vis_milk2/plugin.cpp
+index 8d8d808..b05a4b2 100644
+--- a/code/vis_milk2/plugin.cpp
++++ b/code/vis_milk2/plugin.cpp
+@@ -1087,7 +1087,7 @@ void CPlugin::MyPreInitialize()
+ 	m_lpVS[0]				= NULL;
+ 	m_lpVS[1]				= NULL;
+     #if (NUM_BLUR_TEX>0)
+-        for (i=0; i<NUM_BLUR_TEX; i++)
++        for (int i=0; i<NUM_BLUR_TEX; i++)
+             m_lpBlur[i] = NULL;
+     #endif
+     m_lpDDSTitle			= NULL;
+@@ -1490,7 +1490,7 @@ void CPlugin::CleanUpMyNonDx9Stuff()
+ 	m_menuPost    .Finish();
+     for (int i=0; i<MAX_CUSTOM_WAVES; i++)
+ 	    m_menuWavecode[i].Finish();
+-    for (i=0; i<MAX_CUSTOM_SHAPES; i++)
++    for (int i=0; i<MAX_CUSTOM_SHAPES; i++)
+ 	    m_menuShapecode[i].Finish();
+ 
+     //dumpmsg("Finish: cleanup complete.");
+@@ -2276,7 +2276,7 @@ int CPlugin::AllocateMyDX9Stuff()
+ 	int nVert = 0;
+ 	float texel_offset_x = 0.5f / (float)m_nTexSizeX;
+ 	float texel_offset_y = 0.5f / (float)m_nTexSizeY;
+-	for (y=0; y<=m_nGridY; y++)
++	for (int y=0; y<=m_nGridY; y++)
+ 	{
+ 		for (int x=0; x<=m_nGridX; x++)
+ 		{
+@@ -2485,7 +2485,7 @@ bool CPlugin::AddNoiseTex(const wchar_t* szTexName, int size, int zoom_factor)
+                      (((DWORD)(rand() % RANGE)+RANGE/2)      );
+         }
+         // swap some pixels randomly, to improve 'randomness'
+-        for (x=0; x<size; x++)
++        for (int x=0; x<size; x++)
+         {
+             int x1 = (rand() ^ q.LowPart ) % size;
+             int x2 = (rand() ^ q.HighPart) % size;
+@@ -2619,7 +2619,7 @@ bool CPlugin::AddNoiseVol(const wchar_t* szTexName, int size, int zoom_factor)
+                          (((DWORD)(rand() % RANGE)+RANGE/2)      );
+             }
+             // swap some pixels randomly, to improve 'randomness'
+-            for (x=0; x<size; x++)
++            for (int x=0; x<size; x++)
+             {
+                 int x1 = (rand() ^ q.LowPart ) % size;
+                 int x2 = (rand() ^ q.HighPart) % size;
+@@ -2656,7 +2656,7 @@ bool CPlugin::AddNoiseVol(const wchar_t* szTexName, int size, int zoom_factor)
+                     }
+ 
+         // next go down, doing cubic interp along Y, on the main slices.
+-        for (z=0; z<size; z+=zoom_factor)
++        for (int z=0; z<size; z+=zoom_factor)
+             for (int x=0; x<size; x++)
+                 for (int y=0; y<size; y++)
+                     if (y % zoom_factor)
+@@ -2814,7 +2814,7 @@ bool CPlugin::EvictSomeTexture()
+     // are HALF as big as the oldest textures, and thus, less likely to get booted.
+     int biggest_bytes = 0;
+     int biggest_index = -1;
+-    for (i=0; i<N; i++)
++    for (int i=0; i<N; i++)
+         if (m_textures[i].bEvictable && m_textures[i].nSizeInBytes>0 && m_textures[i].nAge < m_nPresetsLoadedTotal-1) // note: -1 here keeps images around for the blend-from preset, too...
+         {
+             float size_mult = 1.0f + (m_textures[i].nAge - newest)/(float)(oldest-newest);
+@@ -2834,7 +2834,7 @@ bool CPlugin::EvictSomeTexture()
+ 
+     // notify all CShaderParams classes that we're releasing a bindable texture!!
+     N = global_CShaderParams_master_list.size();
+-    for (i=0; i<N; i++)
++    for (int i=0; i<N; i++)
+         global_CShaderParams_master_list[i]->OnTextureEvict( m_textures[biggest_index].texptr );
+ 
+     // 2. erase the texture itself
+@@ -2908,7 +2908,8 @@ bool PickRandomTexture(const wchar_t* prefix, wchar_t* szRetTextureFilename)  //
+         StringVec temp_list;
+         int N = texfiles.size();
+         int len = lstrlenW(prefix);
+-        for (int i=0; i<N; i++)
++        int i;
++        for (i=0; i<N; i++)
+             if (!_wcsnicmp(prefix, texfiles[i].c_str(), len))
+                 temp_list.push_back(texfiles[i]);
+         N = temp_list.size();
+@@ -3227,7 +3228,7 @@ void CShaderParams::CacheParams(LPD3DXCONSTANTTABLE pCT, bool bHardErrors)
+     }
+ 
+     // pass 2: bind all the float4's.  "texsize_XYZ" params will be filled out via knowledge of loaded texture sizes.
+-    for (i=0; i<d.Constants; i++)
++    for (int i=0; i<d.Constants; i++)
+     {
+         D3DXHANDLE h = pCT->GetConstant(NULL, i);
+         unsigned int count = 1;
+@@ -3706,11 +3707,11 @@ bool CPlugin::LoadShaderFromMemory( const char* szOrigShaderText, char* szFn, ch
+     HRESULT hr = 1;
+     if (szProfile[0] == 'v')
+     {
+-        hr = GetDevice()->CreateVertexShader((const unsigned long *)(pShaderByteCode->GetBufferPointer()), (IDirect3DVertexShader9**)ppShader);
++        hr = GetDevice()->CreateVertexShader((const DWORD *)(pShaderByteCode->GetBufferPointer()), (IDirect3DVertexShader9**)ppShader);
+     }
+     else if (szProfile[0] == 'p')
+     {
+-        hr = GetDevice()->CreatePixelShader((const unsigned long *)(pShaderByteCode->GetBufferPointer()), (IDirect3DPixelShader9**)ppShader);
++        hr = GetDevice()->CreatePixelShader((const DWORD *)(pShaderByteCode->GetBufferPointer()), (IDirect3DPixelShader9**)ppShader);
+     }
+ 
+     if (hr != D3D_OK)
+@@ -3789,7 +3790,7 @@ void CPlugin::CleanUpMyDX9Stuff(int final_cleanup)
+ 
+     // DON'T RELEASE blur textures - they were already released because they're in m_textures[].
+     #if (NUM_BLUR_TEX>0)
+-        for (i=0; i<NUM_BLUR_TEX; i++)
++        for (size_t i=0; i<NUM_BLUR_TEX; i++)
+             m_lpBlur[i] = NULL;//SafeRelease(m_lpBlur[i]);
+     #endif
+ 
+@@ -4833,12 +4834,12 @@ void CPlugin::MyRenderUI(
+                     int h = 0;
+ 
+                     int start_y = orig_rect.top;
+-                    for (mash=0; mash<MASH_SLOTS; mash++)
++                    for (int mash=0; mash<MASH_SLOTS; mash++)
+                     {
+                         int idx = m_nMashPreset[mash];
+ 
+                         wchar_t buf[1024];
+-                        swprintf(buf, L"%s%s", wasabiApiLangString(mashNames[mash]), m_presets[idx].szFilename);
++                        swprintf(buf, L"%s%s", wasabiApiLangString(mashNames[mash]), m_presets[idx].szFilename.c_str());
+                         RECT r2 = orig_rect;
+                         r2.top += h;
+                         h += m_text.DrawTextW(GetFont(SIMPLE_FONT), buf, -1, &r2, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX | (pass==0 ? DT_CALCRECT : 0), (mash==m_nMashSlot) ? PLAYLIST_COLOR_HILITE_TRACK : PLAYLIST_COLOR_NORMAL, false);
+@@ -4860,7 +4861,7 @@ void CPlugin::MyRenderUI(
+                 box.bottom = box.top;
+ 
+                 // draw a directory listing box right after...
+-                for (pass=0; pass<2; pass++)
++                for (int pass=0; pass<2; pass++)
+                 {
+                     //if (pass==1)
+                     //    GetFont(SIMPLE_FONT)->Begin();
+@@ -6676,7 +6677,7 @@ void CPlugin::BuildMenus()
+         swprintf(buf, wasabiApiLangString(IDS_CUSTOM_WAVE_X), i+1);
+ 	    m_menuWavecode[i].Init(buf);
+     }
+-    for (i=0; i<MAX_CUSTOM_SHAPES; i++)
++    for (int i=0; i<MAX_CUSTOM_SHAPES; i++)
+     {
+         swprintf(buf, wasabiApiLangString(IDS_CUSTOM_SHAPE_X), i+1);
+ 	    m_menuShapecode[i].Init(buf);
+@@ -6693,9 +6694,9 @@ void CPlugin::BuildMenus()
+     m_menuPreset.AddChildMenu(&m_menuAugment);
+     m_menuPreset.AddChildMenu(&m_menuPost);
+ 
+-    for (i=0; i<MAX_CUSTOM_SHAPES; i++)
++    for (int i=0; i<MAX_CUSTOM_SHAPES; i++)
+ 	    m_menuCustomShape.AddChildMenu(&m_menuShapecode[i]);
+-    for (i=0; i<MAX_CUSTOM_WAVES; i++)
++    for (int i=0; i<MAX_CUSTOM_WAVES; i++)
+ 	    m_menuCustomWave.AddChildMenu(&m_menuWavecode[i]);
+ 
+ 	// NOTE: all of the eval menuitems use a CALLBACK function to register the user's changes (see last param)
+@@ -6812,7 +6813,7 @@ void CPlugin::BuildMenus()
+ 	m_menuPost.AddItem(MEN_T(IDS_MENU_BLUR3_MIN_COLOR_VALUE),	&m_pState->m_fBlur3Min,			MENUITEMTYPE_FLOAT, MEN_TT(IDS_MENU_BLUR3_MIN_COLOR_VALUE_TT), 0.0f, 1.0f);
+ 	m_menuPost.AddItem(MEN_T(IDS_MENU_BLUR3_MAX_COLOR_VALUE),	&m_pState->m_fBlur3Max,			MENUITEMTYPE_FLOAT, MEN_TT(IDS_MENU_BLUR3_MAX_COLOR_VALUE_TT), 0.0f, 1.0f);
+ 
+-    for (i=0; i<MAX_CUSTOM_WAVES; i++)
++    for (int i=0; i<MAX_CUSTOM_WAVES; i++)
+     {
+         // blending: do both; fade opacities in/out (w/exagerrated weighting)
+         m_menuWavecode[i].AddItem(MEN_T(IDS_MENU_ENABLED),			&m_pState->m_wave[i].enabled,	MENUITEMTYPE_BOOL,	MEN_TT(IDS_MENU_ENABLED_TT)); // bool
+@@ -6835,7 +6836,7 @@ void CPlugin::BuildMenus()
+         m_menuWavecode[i].AddItem(MEN_T(IDS_MENU_EDIT_PER_POINT_CODE),	&m_pState->m_wave[i].m_szPerPoint,  MENUITEMTYPE_STRING, MEN_TT(IDS_MENU_EDIT_PER_POINT_CODE_TT), 256, 0, &OnUserEditedWavecode, sizeof(m_pState->m_wave[i].m_szPerPoint), 0);
+     }
+ 
+-    for (i=0; i<MAX_CUSTOM_SHAPES; i++)
++    for (int i=0; i<MAX_CUSTOM_SHAPES; i++)
+     {
+         // blending: do both; fade opacities in/out (w/exagerrated weighting)
+         m_menuShapecode[i].AddItem(MEN_T(IDS_MENU_ENABLED),				&m_pState->m_shape[i].enabled,	MENUITEMTYPE_BOOL,	MEN_TT(IDS_MENU_ENABLED_SHAPE_TT)); // bool
+@@ -8733,7 +8734,7 @@ void CPlugin::DoCustomSoundAnalysis()
+ 	//for (i=0; i<MY_FFT_SAMPLES; i++) fSpecLeft[i] = sqrtf(fSpecLeft[i]*fSpecLeft[i] + fSpecTemp[i]*fSpecTemp[i]);
+ 
+ 	// sum spectrum up into 3 bands
+-	for (i=0; i<3; i++)
++	for (int i=0; i<3; i++)
+ 	{
+ 		// note: only look at bottom half of spectrum!  (hence divide by 6 instead of 3)
+ 		int start = MY_FFT_SAMPLES*i/6;
+@@ -8747,7 +8748,7 @@ void CPlugin::DoCustomSoundAnalysis()
+ 	}
+ 
+ 	// do temporal blending to create attenuated and super-attenuated versions
+-	for (i=0; i<3; i++)
++	for (int i=0; i<3; i++)
+ 	{
+         float rate;
+ 
+diff --git a/code/vis_milk2/plugin.h b/code/vis_milk2/plugin.h
+index 2d2b91b..9746f46 100644
+--- a/code/vis_milk2/plugin.h
++++ b/code/vis_milk2/plugin.h
+@@ -189,6 +189,7 @@ typedef struct
+ } ErrorMsg;
+ 
+ typedef std::vector<ErrorMsg> ErrorMsgList;
++class CShaderParams;
+ typedef std::vector<CShaderParams*> CShaderParamsList;
+ 
+ class CShaderParams
+diff --git a/code/vis_milk2/pluginshell.cpp b/code/vis_milk2/pluginshell.cpp
+index 97a4f24..6850a0e 100644
+--- a/code/vis_milk2/pluginshell.cpp
++++ b/code/vis_milk2/pluginshell.cpp
+@@ -564,7 +564,7 @@ int CPluginShell::AllocateFonts(IDirect3DDevice9* pDevice)
+ 		}
+ 
+ 	// get actual font heights
+-	for (i=0; i<NUM_BASIC_FONTS + NUM_EXTRA_FONTS; i++)
++	for (int i=0; i<NUM_BASIC_FONTS + NUM_EXTRA_FONTS; i++)
+ 	{
+ 		RECT r;
+ 		SetRect(&r, 0, 0, 1024, 1024);
+@@ -936,6 +936,7 @@ int CPluginShell::PluginPreInitialize(HWND hWinampWnd, HINSTANCE hWinampInstance
+ 	m_frame = 0;
+ 	m_time = 0;
+ 	m_fps = 60;
++	m_fixed_frame_time = 0;
+ 	m_hInstance = hWinampInstance;
+ 	m_lpDX = NULL;
+ 	m_szPluginsDirPath[0] = 0;  // will be set further down
+@@ -984,7 +985,7 @@ int CPluginShell::PluginPreInitialize(HWND hWinampWnd, HINSTANCE hWinampInstance
+ 	m_force_accept_WM_WINDOWPOSCHANGING = 0;
+ 
+ 	// PRIVATE - GDI STUFF
+-	for (i=0; i<NUM_BASIC_FONTS + NUM_EXTRA_FONTS; i++)
++	for (int i=0; i<NUM_BASIC_FONTS + NUM_EXTRA_FONTS; i++)
+ 		m_font[i] = NULL;
+ 	m_font_desktop = NULL;
+ 
+@@ -1448,7 +1449,7 @@ void CPluginShell::EnforceMaxFPS()
+ {
+ 	int max_fps = m_max_fps_w;
+ 
+-	if (max_fps <= 0)
++	if (max_fps <= 0 || m_fixed_frame_time > 0)
+ 		return;
+ 
+ 	float fps_lo = (float)max_fps;
+@@ -1561,6 +1562,13 @@ void CPluginShell::DoTime()
+ 		m_time_hist_pos = 0;
+ 	}
+ 
++	if (m_fixed_frame_time > 0)
++	{
++		m_fps = 1.0f / m_fixed_frame_time;
++		m_time = (float)((m_frame + 1) * (double)m_fixed_frame_time);
++		return;
++	}
++
+ 	double new_raw_time;
+ 	float elapsed;
+ 
+@@ -1717,7 +1725,7 @@ void CPluginShell::AnalyzeNewSound(unsigned char *pWaveL, unsigned char *pWaveR)
+ 	// multiply by long-term, empirically-determined inverse averages:
+ 	// (for a trial of 244 songs, 10 seconds each, somewhere in the 2nd or 3rd minute,
+ 	//  the average levels were: 0.326781557	0.38087377	0.199888934
+-	for (ch=0; ch<2; ch++)
++	for (int ch=0; ch<2; ch++)
+ 	{
+ 		m_sound.imm[ch][0] /= 0.326781557f;//0.270f;
+ 		m_sound.imm[ch][1] /= 0.380873770f;//0.343f;
+@@ -1725,7 +1733,7 @@ void CPluginShell::AnalyzeNewSound(unsigned char *pWaveL, unsigned char *pWaveR)
+ 	}
+ 
+ 	// do temporal blending to create attenuated and super-attenuated versions
+-	for (ch=0; ch<2; ch++)
++	for (int ch=0; ch<2; ch++)
+ 	{
+ 		for (i=0; i<3; i++)
+ 		{
+@@ -2389,10 +2397,11 @@ void CPluginShell::AlignWaves()
+ 		if (!m_align_weights_ready)
+ 		{
+ 			m_align_weights_ready = 1;
+-			for (octave=0; octave<octaves; octave++)
++			for (int octave=0; octave<octaves; octave++)
+ 			{
+ 				int compare_samples = spls[octave] - space[octave];
+-				for (int n=0; n<compare_samples; n++)
++				int n;
++				for (n=0; n<compare_samples; n++)
+ 				{
+ 					// start with pyramid-shaped pdf, from 0..1..0
+ 					if (n < compare_samples/2)
+@@ -2422,7 +2431,7 @@ void CPluginShell::AlignWaves()
+ 
+ 		int n1 = 0;
+ 		int n2 = space[octaves-1];
+-		for (octave = octaves-1; octave>=0; octave--)
++		for (int octave = octaves-1; octave>=0; octave--)
+ 		{
+ 			// for example:
+ 			//  space[octave] == 4
+@@ -2478,7 +2487,7 @@ void CPluginShell::AlignWaves()
+ 
+ 	// finally, apply the results: modify m_sound.fWaveform[2][0..576]
+ 	// by scooting the aligned samples so that they start at m_sound.fWaveform[2][0].
+-	for (ch=0; ch<2; ch++)
++	for (int ch=0; ch<2; ch++)
+ 		if (align_offset[ch]>0)
+ 		{
+ 			for (int i=0; i<nSamples; i++)
+diff --git a/code/vis_milk2/pluginshell.h b/code/vis_milk2/pluginshell.h
+index 744871a..58b00e6 100644
+--- a/code/vis_milk2/pluginshell.h
++++ b/code/vis_milk2/pluginshell.h
+@@ -226,6 +226,8 @@ public:
+     int  PluginRender(unsigned char *pWaveL, unsigned char *pWaveR);
+     void PluginQuit();
+ 
++    float m_fixed_frame_time;
++
+     void ToggleHelp();
+ 
+ 	void READ_FONT(int n);
+diff --git a/code/vis_milk2/state.cpp b/code/vis_milk2/state.cpp
+index 89b679a..fd75615 100644
+--- a/code/vis_milk2/state.cpp
++++ b/code/vis_milk2/state.cpp
+@@ -142,7 +142,8 @@ bool _GetLineByName(FILE* f, const char* szVarName, char* szRet, int nMaxRetChar
+     if (MyLineNum < 0 || (size_t)MyLineNum >= line_varName.size() || strcmp(line_varName[MyLineNum].c_str(), szVarName) != 0)
+     {
+         int N = line_varName.size();
+-        for (int i=0; i<N; i++)
++        int i;
++        for (i=0; i<N; i++)
+             if (strcmp(line_varName[i].c_str(), szVarName) == 0)
+             {
+                 MyLineNum = i;
+@@ -232,7 +233,7 @@ CState::CState()
+ 				m_wave[i].m_pf_eel=NSEEL_VM_alloc();
+ 				m_wave[i].m_pp_eel=NSEEL_VM_alloc();
+     }
+-    for (i=0; i<MAX_CUSTOM_SHAPES; i++)
++    for (int i=0; i<MAX_CUSTOM_SHAPES; i++)
+     {
+         m_shape[i].m_pf_codehandle = NULL;
+ 				m_shape[i].m_pf_eel=NSEEL_VM_alloc();
+@@ -251,7 +252,7 @@ CState::~CState()
+ 		NSEEL_VM_free(m_wave[i].m_pf_eel);
+ 		NSEEL_VM_free(m_wave[i].m_pp_eel);
+ 	}
+-	for (i=0; i<MAX_CUSTOM_SHAPES; i++)
++	for (int i=0; i<MAX_CUSTOM_SHAPES; i++)
+ 	{
+ 		NSEEL_VM_free(m_shape[i].m_pf_eel);
+ 	}
+@@ -375,7 +376,7 @@ void CState::RegisterBuiltInVariables(int flags)
+ 	    var_pv_y		= NSEEL_VM_regvar(m_pv_eel, "y");			// i
+ 	    var_pv_rad		= NSEEL_VM_regvar(m_pv_eel, "rad");		// i
+ 	    var_pv_ang		= NSEEL_VM_regvar(m_pv_eel, "ang");		// i
+-        for (vi=0; vi<NUM_Q_VAR; vi++)
++        for (int vi=0; vi<NUM_Q_VAR; vi++)
+         {
+             char buf[16];
+             sprintf(buf, "q%d", vi+1);
+@@ -405,7 +406,7 @@ void CState::RegisterBuiltInVariables(int flags)
+                 sprintf(buf, "q%d", vi+1);
+                 m_wave[i].var_pf_q[vi] = NSEEL_VM_regvar(m_wave[i].m_pf_eel, buf);
+             }
+-            for (vi=0; vi<NUM_T_VAR; vi++)
++            for (int vi=0; vi<NUM_T_VAR; vi++)
+             {
+                 char buf[16];
+                 sprintf(buf, "t%d", vi+1);
+@@ -428,13 +429,13 @@ void CState::RegisterBuiltInVariables(int flags)
+ 	        m_wave[i].var_pp_fps 		= NSEEL_VM_regvar(m_wave[i].m_pp_eel, "fps");		// i
+ 	        m_wave[i].var_pp_frame      = NSEEL_VM_regvar(m_wave[i].m_pp_eel, "frame");     // i
+ 	        m_wave[i].var_pp_progress   = NSEEL_VM_regvar(m_wave[i].m_pp_eel, "progress");  // i
+-            for (vi=0; vi<NUM_Q_VAR; vi++)
++            for (int vi=0; vi<NUM_Q_VAR; vi++)
+             {
+                 char buf[16];
+                 sprintf(buf, "q%d", vi+1);
+                 m_wave[i].var_pp_q[vi] = NSEEL_VM_regvar(m_wave[i].m_pp_eel, buf);
+             }
+-            for (vi=0; vi<NUM_T_VAR; vi++)
++            for (int vi=0; vi<NUM_T_VAR; vi++)
+             {
+                 char buf[16];
+                 sprintf(buf, "t%d", vi+1);
+@@ -473,7 +474,7 @@ void CState::RegisterBuiltInVariables(int flags)
+                 sprintf(buf, "q%d", vi+1);
+                 m_shape[i].var_pf_q[vi] = NSEEL_VM_regvar(m_shape[i].m_pf_eel, buf);
+             }
+-            for (vi=0; vi<NUM_T_VAR; vi++)
++            for (int vi=0; vi<NUM_T_VAR; vi++)
+             {
+                 char buf[16];
+                 sprintf(buf, "t%d", vi+1);
+@@ -606,7 +607,7 @@ void CState::Default(DWORD ApplyFlags)
+             m_wave[i].bDrawThick = 0;
+             m_wave[i].bAdditive = 0;
+         }
+-        for (i=0; i<MAX_CUSTOM_SHAPES; i++)
++        for (int i=0; i<MAX_CUSTOM_SHAPES; i++)
+         {
+             m_shape[i].enabled = 0;
+             m_shape[i].sides   = 4;
+@@ -633,13 +634,13 @@ void CState::Default(DWORD ApplyFlags)
+             m_shape[i].border_b = 1.0f;
+             m_shape[i].border_a = 0.1f;
+         }
+-        for (i=0; i<MAX_CUSTOM_WAVES; i++)
++        for (int i=0; i<MAX_CUSTOM_WAVES; i++)
+         {
+             m_wave[i].m_szInit[0] = 0;
+             m_wave[i].m_szPerFrame[0] = 0;
+             m_wave[i].m_szPerPoint[0] = 0;
+         }
+-        for (i=0; i<MAX_CUSTOM_SHAPES; i++)
++        for (int i=0; i<MAX_CUSTOM_SHAPES; i++)
+         {
+             m_shape[i].m_szInit[0] = 0;
+             m_shape[i].m_szPerFrame[0] = 0;
+@@ -967,7 +968,8 @@ bool CState::Export(const wchar_t *szIniFile)
+ 	fprintf(fOut, "%s=%.3f\n", "b3x",                 m_fBlur3Max.eval(-1));
+ 	fprintf(fOut, "%s=%.3f\n", "b1ed",                m_fBlur1EdgeDarken.eval(-1));
+ 
+-    for (int i=0; i<MAX_CUSTOM_WAVES; i++)
++    int i;
++    for (i=0; i<MAX_CUSTOM_WAVES; i++)
+         m_wave[i].Export(fOut, L"dummy_filename", i);
+ 
+     for (i=0; i<MAX_CUSTOM_SHAPES; i++)
+@@ -1384,7 +1386,7 @@ bool CState::Import(const wchar_t *szIniFile, float fTime, CState* pOldState, DW
+         {
+             m_wave[i].Import(f, L"dummy_filename", i);
+         }
+-        for (i=0; i<MAX_CUSTOM_SHAPES; i++)
++        for (int i=0; i<MAX_CUSTOM_SHAPES; i++)
+         {
+             m_shape[i].Import(f, L"dummy_filename", i);
+         }
+@@ -1499,7 +1501,7 @@ void CState::FreeVarsAndCode(bool bFree)
+         }
+     }
+ 
+-    for (i=0; i<MAX_CUSTOM_SHAPES; i++)
++    for (int i=0; i<MAX_CUSTOM_SHAPES; i++)
+     {
+ 	    if (m_shape[i].m_pf_codehandle)
+         {
+@@ -1740,7 +1742,7 @@ void CState::RecompileExpressions(int flags, int bReInit)
+ 
+                             for (int vi=0; vi<NUM_Q_VAR; vi++)
+                                 *m_wave[i].var_pf_q[vi] = q_values_after_init_code[vi];
+-                            for (vi=0; vi<NUM_T_VAR; vi++)
++                            for (int vi=0; vi<NUM_T_VAR; vi++)
+ 				                m_wave[i].t_values_after_init_code[vi] = 0;
+ 			            }
+ 			            else
+@@ -1811,7 +1813,7 @@ void CState::RecompileExpressions(int flags, int bReInit)
+ 
+                             for (int vi=0; vi<NUM_Q_VAR; vi++)
+                                 *m_shape[i].var_pf_q[vi] = q_values_after_init_code[vi];
+-                            for (vi=0; vi<NUM_T_VAR; vi++)
++                            for (int vi=0; vi<NUM_T_VAR; vi++)
+ 				                m_shape[i].t_values_after_init_code[vi] = 0;
+ 			            }
+ 			            else
+diff --git a/code/vis_milk2/utility.cpp b/code/vis_milk2/utility.cpp
+index 499092f..97ed08b 100644
+--- a/code/vis_milk2/utility.cpp
++++ b/code/vis_milk2/utility.cpp
+@@ -334,6 +334,9 @@ void MissingDirectX(HWND hwnd)
+ 
+ bool CheckForMMX()
+ {
++#if !defined(_WIN32) || defined(_WIN64)
++    return false;
++#else
+     DWORD bMMX = 0;
+     DWORD *pbMMX = &bMMX;
+     __try {
+@@ -353,11 +356,12 @@ bool CheckForMMX()
+ 		return true;
+ 
+ 	return false;
++#endif
+ }
+ 
+ bool CheckForSSE()
+ {
+-#ifdef _WIN64
++#if defined(_WIN64) || !defined(_WIN32)
+ 	return true; // All x64 processors support SSE
+ #else
+     /*
+@@ -392,6 +396,7 @@ bool CheckForSSE()
+ #endif
+ }
+ 
++#ifdef _WIN32
+ void GetDesktopFolder(char *szDesktopFolder) // should be MAX_PATH len.
+ {
+     // returns the path to the desktop folder, WITHOUT a trailing backslash.
+@@ -835,6 +840,8 @@ int GetDesktopIconSize()
+     return ret;
+ }
+ 
++#endif
++
+ //----------------------------------------------------------------------
+ 
+ // handy functions for populating Combo Boxes:
+diff --git a/code/vis_milk2/utility.h b/code/vis_milk2/utility.h
+index db5ca7c..81dcb23 100644
+--- a/code/vis_milk2/utility.h
++++ b/code/vis_milk2/utility.h
+@@ -61,6 +61,7 @@ void    GuidToText(GUID *pGUID, char *str, int nStrLen);
+ void    MissingDirectX(HWND hwnd);
+ bool    CheckForMMX();
+ bool    CheckForSSE();
++#ifdef _WIN32
+ void    GetDesktopFolder(char *szDesktopFolder); // should be MAX_PATH len.
+ 
+ #include <shlobj.h>
+@@ -74,6 +75,7 @@ LPITEMIDLIST DuplicateItem (LPMALLOC pMalloc, LPITEMIDLIST pidl);
+ void    FindDesktopWindows(HWND *desktop_progman, HWND *desktopview_wnd, HWND *listview_wnd);
+ void    ExecutePidl(LPITEMIDLIST pidl, char *szPathAndFile, char *szWorkingDirectory, HWND hWnd);
+ int     GetDesktopIconSize();
++#endif
+ 
+ // handy functions for populating Combo Boxes:
+ inline void AddItem(HWND ctrl, const wchar_t* text, DWORD itemdata) {
