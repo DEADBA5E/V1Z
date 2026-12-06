@@ -1,0 +1,24 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "366ac98a91ab9af3889d4e555378e8e91f8e97f5",
+  "cost_usd": 2.6132446000000003,
+  "findings": [
+    {
+      "file": "web/hud/src/style.css",
+      "line": 113,
+      "message": "The 44 px rule at line 179, `html:not(.display) button`, has specificity (0,1,2), so `.loghead .toggle` (0,2,0) beats it. On phones the log's Expand/Collapse button stays at 1.8em × 0.9em, about 26 px. That contradicts the commit message's claim that every control is a 44 pt tap target, and the button is hard to hit next to the larger controls.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/hud/src/App.tsx",
+      "line": 135,
+      "message": "`missed()` pushes into `history` every time it is read, and the JSX reads it twice (in `classList` and in `\u003cb\u003e`), so every telemetry update records two samples. The side effect inside a reactive getter is fragile. Compute the rate once per telemetry update with `createMemo`, and read that value in both places.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The commit reworks the HUD's phone layout: stats get their own grid, names sit on their own line above their buttons, the collapsed log shows a five-line tail, the page respects safe areas, and missed vblanks are counted per minute. It is safe to merge, but the log's Expand/Collapse button is smaller than the 44 pt tap target the commit message promises.",
+  "tree": "ff9a34c87a77e857c529241154202d863a22de3d",
+  "version": 1
+}
