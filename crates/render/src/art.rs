@@ -84,8 +84,8 @@ pub fn extract_palette(rgba: &[u8], w: u32, h: u32) -> Palette {
             let b = bins.entry(key).or_default();
             b.key = key;
             b.count += 1;
-            for k in 0..3 {
-                b.sum[k] += c[k];
+            for (sum, v) in b.sum.iter_mut().zip(c) {
+                *sum += v;
             }
             b.score += 0.35 + sat as f64 * 0.45 + (1.0 - ((luma(c) - 0.5).abs() * 1.2) as f64) * 0.20;
         }
@@ -311,11 +311,8 @@ pub fn resample_warp(src: &[[f32; 2]], w: u32, h: u32, out: &mut Vec<[f32; 2]>) 
             let (x0, y0) = (fx as u32, fy as u32);
             let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
             let (dx, dy) = (fx - x0 as f32, fy - y0 as f32);
-            let mut v = [0.0; 2];
-            for k in 0..2 {
-                v[k] = at(x0, y0)[k] * (1.0 - dx) * (1.0 - dy) + at(x1, y0)[k] * dx * (1.0 - dy) + at(x0, y1)[k] * (1.0 - dx) * dy + at(x1, y1)[k] * dx * dy;
-            }
-            out.push(v);
+            let v = |k: usize| at(x0, y0)[k] * (1.0 - dx) * (1.0 - dy) + at(x1, y0)[k] * dx * (1.0 - dy) + at(x0, y1)[k] * (1.0 - dx) * dy + at(x1, y1)[k] * dx * dy;
+            out.push([v(0), v(1)]);
         }
     }
 }
@@ -339,7 +336,12 @@ pub struct ArtLayer {
     pub bind: wgpu::BindGroup,
     state: State,
     warp: Vec<[f32; 2]>,
+    scratch: Vec<[f32; 2]>,
 }
+
+const MAX_WARP_RMS: f32 = 0.04;
+const MAX_WARP: f32 = 0.08;
+const WARP_SMOOTHING: f32 = 0.25;
 
 fn art_texture(device: &wgpu::Device, queue: &wgpu::Queue, img: &Image) -> wgpu::Texture {
     let tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -435,6 +437,7 @@ impl ArtLayer {
             bind,
             state: State::new(),
             warp: vec![[0.0; 2]; (WARP_W * WARP_H) as usize],
+            scratch: vec![],
         };
         me.upload_warp(queue);
         me
@@ -503,9 +506,17 @@ impl ArtLayer {
     }
 
     pub fn set_warp(&mut self, queue: &wgpu::Queue, offsets: &[[f32; 2]], w: u32, h: u32) {
-        let mut out = std::mem::take(&mut self.warp);
-        resample_warp(offsets, w, h, &mut out);
-        self.warp = out;
+        let mut field = std::mem::take(&mut self.scratch);
+        resample_warp(offsets, w, h, &mut field);
+        let rms = (field.iter().map(|v| v[0] * v[0] + v[1] * v[1]).sum::<f32>() / field.len().max(1) as f32).sqrt();
+        let scale = if rms > MAX_WARP_RMS { MAX_WARP_RMS / rms } else { 1.0 };
+        for (out, v) in self.warp.iter_mut().zip(&field) {
+            let len = (v[0] * v[0] + v[1] * v[1]).sqrt() * scale;
+            let s = if len > MAX_WARP { scale * MAX_WARP / len } else { scale };
+            out[0] += (v[0] * s - out[0]) * WARP_SMOOTHING;
+            out[1] += (v[1] * s - out[1]) * WARP_SMOOTHING;
+        }
+        self.scratch = field;
         self.upload_warp(queue);
     }
 

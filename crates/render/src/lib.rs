@@ -23,13 +23,12 @@ pub const DRM_FORMAT_XBGR8888: u32 = u32::from_le_bytes(*b"XB24");
 
 pub const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-#[derive(Clone, Debug)]
 pub enum Target {
     Kms { connector: Option<String> },
+    Window { instance: wgpu::Instance, surface: wgpu::Surface<'static>, refresh_mhz: u32 },
     Headless,
 }
 
-#[derive(Clone, Debug)]
 pub struct Options {
     pub target: Target,
     pub size: (u32, u32),
@@ -66,7 +65,7 @@ impl Gpu {
     }
 }
 
-fn instance() -> wgpu::Instance {
+pub fn instance() -> wgpu::Instance {
     let backends = if cfg!(target_os = "linux") { wgpu::Backends::VULKAN } else { wgpu::Backends::PRIMARY };
     wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
@@ -147,6 +146,7 @@ const CPU_OVERLAY: usize = usize::MAX;
 pub struct Compositor {
     gpu: Gpu,
     surface: Option<wgpu::Surface<'static>>,
+    config: Option<wgpu::SurfaceConfiguration>,
     #[cfg(target_os = "linux")]
     kms: Option<kms::Kms>,
     format: wgpu::TextureFormat,
@@ -174,19 +174,14 @@ pub struct Compositor {
 
 impl Compositor {
     pub fn new(opts: Options) -> anyhow::Result<Self> {
-        let instance = instance();
+        let Options { target, size, scene_size, frame_latency } = opts;
         #[cfg(target_os = "linux")]
-        let kms_target = match &opts.target {
-            Target::Kms { connector } => Some(kms::Kms::open(connector.as_deref(), opts.size.0, opts.size.1)?),
-            Target::Headless => None,
-        };
-        #[cfg(not(target_os = "linux"))]
-        if matches!(opts.target, Target::Kms { .. }) {
-            anyhow::bail!("KMS output is only available on Linux");
-        }
-        #[cfg(target_os = "linux")]
-        let (surface, (w, h), period_ms) = match &kms_target {
-            Some(k) => {
+        let mut kms_target = None;
+        let (instance, surface, (w, h), period_ms) = match target {
+            #[cfg(target_os = "linux")]
+            Target::Kms { connector } => {
+                let instance = instance();
+                let k = kms::Kms::open(connector.as_deref(), size.0, size.1)?;
                 let s = unsafe {
                     instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::Drm {
                         fd: k.fd(),
@@ -197,34 +192,37 @@ impl Compositor {
                         refresh_rate: k.refresh_mhz,
                     })
                 }?;
-                (Some(s), (k.width, k.height), k.period_ms())
+                let r = (instance, Some(s), (k.width, k.height), k.period_ms());
+                kms_target = Some(k);
+                r
             }
-            None => (None, opts.size, 1000.0 / 60.0),
+            #[cfg(not(target_os = "linux"))]
+            Target::Kms { .. } => anyhow::bail!("KMS output is only available on Linux"),
+            Target::Window { instance, surface, refresh_mhz } => (instance, Some(surface), size, 1e6 / refresh_mhz.max(1) as f64),
+            Target::Headless => (instance(), None, size, 1000.0 / 60.0),
         };
-        #[cfg(not(target_os = "linux"))]
-        let (surface, (w, h), period_ms): (Option<wgpu::Surface<'static>>, _, _) = (None, opts.size, 1000.0 / 60.0);
         let gpu = Gpu::new(surface.as_ref(), &instance)?;
         let info = gpu.adapter.get_info();
         eprintln!("render: {} ({:?}, {})", info.name, info.backend, info.driver_info);
 
         let mut format = wgpu::TextureFormat::Bgra8Unorm;
+        let mut config = None;
         if let Some(s) = &surface {
             let caps = s.get_capabilities(&gpu.adapter);
             format = caps.formats.iter().copied().find(|f| f.remove_srgb_suffix() == *f).unwrap_or(caps.formats[0]);
-            s.configure(
-                &gpu.device,
-                &wgpu::SurfaceConfiguration {
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    format,
-                    width: w,
-                    height: h,
-                    present_mode: wgpu::PresentMode::Fifo,
-                    desired_maximum_frame_latency: opts.frame_latency.max(1),
-                    alpha_mode: caps.alpha_modes[0],
-                    view_formats: vec![],
-                    color_space: Default::default(),
-                },
-            );
+            let c = wgpu::SurfaceConfiguration {
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                format,
+                width: w,
+                height: h,
+                present_mode: wgpu::PresentMode::Fifo,
+                desired_maximum_frame_latency: frame_latency.max(1),
+                alpha_mode: caps.alpha_modes[0],
+                view_formats: vec![],
+                color_space: Default::default(),
+            };
+            s.configure(&gpu.device, &c);
+            config = Some(c);
         }
         let offscreen = surface.is_none().then(|| target_texture(&gpu.device, format, w, h));
 
@@ -238,7 +236,7 @@ impl Compositor {
         let over = fullscreen_pipeline(&gpu.device, &layout, blit, "fs", format, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING));
 
         let cursor = Cursor::new(&gpu.device, format);
-        let scene_size = if opts.scene_size.0 == 0 { (w, h) } else { opts.scene_size };
+        let scene_size = if scene_size.0 == 0 { (w, h) } else { scene_size };
         let scene = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("scene"),
             size: extent(scene_size.0, scene_size.1),
@@ -257,6 +255,7 @@ impl Compositor {
         Ok(Self {
             gpu,
             surface,
+            config,
             #[cfg(target_os = "linux")]
             kms: kms_target,
             format,
@@ -318,6 +317,17 @@ impl Compositor {
         });
     }
 
+    pub fn resize(&mut self, w: u32, h: u32) {
+        let (Some(s), Some(c)) = (&self.surface, &mut self.config) else { return };
+        if (w, h) == (c.width, c.height) || w == 0 || h == 0 {
+            return;
+        }
+        c.width = w;
+        c.height = h;
+        s.configure(&self.gpu.device, c);
+        self.size = (w, h);
+    }
+
     pub fn add_artwork(&mut self, img: art::Image) {
         self.art.add(img);
         if self.art.count() == 1 {
@@ -354,7 +364,12 @@ impl Compositor {
                     let v = t.texture.create_view(&Default::default());
                     (Some(t), v)
                 }
-                other => anyhow::bail!("surface acquire failed: {:?}", std::mem::discriminant(&other)),
+                _ => {
+                    if let Some(c) = &self.config {
+                        s.configure(&self.gpu.device, c);
+                    }
+                    return Ok(FrameStats { index: self.index, missed: self.missed, ..Default::default() });
+                }
             },
             None => (None, self.offscreen.as_ref().unwrap().create_view(&Default::default())),
         };

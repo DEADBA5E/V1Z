@@ -3,6 +3,10 @@ mod engine;
 mod pointer;
 mod presets;
 mod telemetry;
+#[cfg(target_os = "macos")]
+mod window;
+
+type Resize = Arc<std::sync::Mutex<Option<(u32, u32)>>>;
 
 use clap::{Parser, ValueEnum};
 use hud::{Action, Hub, Level, State};
@@ -23,13 +27,14 @@ enum Visual {
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum Output {
     Kms,
+    Window,
     Headless,
 }
 
 #[derive(Parser, Debug, Clone)]
 #[command(about = "V1Z visualizer: renders to the projector with the HUD on top")]
 struct Args {
-    #[arg(long, value_enum, default_value_t = if cfg!(target_os = "linux") { Output::Kms } else { Output::Headless })]
+    #[arg(long, value_enum, default_value_t = if cfg!(target_os = "linux") { Output::Kms } else { Output::Window })]
     output: Output,
     #[arg(long)]
     connector: Option<String>,
@@ -113,16 +118,30 @@ fn main() -> anyhow::Result<()> {
     }
 
     let overlay = overlay(webview, &mailbox);
-    let render = {
-        let (args, hub, quit) = (args.clone(), hub.clone(), quit.clone());
-        std::thread::Builder::new().name("render".into()).spawn(move || {
-            if let Err(e) = run(&args, &hub, actions, overlay, ready_tx, &quit) {
-                eprintln!("v1z: {e:#}");
-                hub.log("v1z", Level::Error, format!("render stopped: {e:#}"));
-            }
-            quit.store(true, Ordering::Relaxed);
-            stop_webview(webview);
-        })?
+    let resize: Resize = Arc::default();
+    let start = {
+        let (args, hub, quit, resize) = (args.clone(), hub.clone(), quit.clone(), resize.clone());
+        move |target: Target, size: (u32, u32)| {
+            std::thread::Builder::new()
+                .name("render".into())
+                .spawn(move || {
+                    if let Err(e) = run(&args, &hub, actions, overlay, ready_tx, &quit, target, size, &resize) {
+                        eprintln!("v1z: {e:#}");
+                        hub.log("v1z", Level::Error, format!("render stopped: {e:#}"));
+                    }
+                    quit.store(true, Ordering::Relaxed);
+                    stop_webview(webview);
+                })
+                .expect("spawn render thread")
+        }
+    };
+    let render = match args.output {
+        Output::Kms => start(Target::Kms { connector: args.connector.clone() }, args.size),
+        Output::Headless => start(Target::Headless, args.size),
+        #[cfg(target_os = "macos")]
+        Output::Window => return window::run(quit, resize, start),
+        #[cfg(not(target_os = "macos"))]
+        Output::Window => anyhow::bail!("--output window is only available on macOS"),
     };
 
     #[cfg(all(feature = "wpe", target_os = "linux"))]
@@ -227,6 +246,7 @@ fn stop_webview(webview: bool) {
     let _ = webview;
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
     args: &Args,
     hub: &Arc<Hub>,
@@ -234,12 +254,11 @@ fn run(
     overlay: Option<(Arc<Mailbox>, Arc<dyn OverlaySink>)>,
     ready: mpsc::Sender<Vec<u64>>,
     quit: &AtomicBool,
+    target: Target,
+    size: (u32, u32),
+    resize: &Resize,
 ) -> anyhow::Result<()> {
-    let target = match args.output {
-        Output::Kms => Target::Kms { connector: args.connector.clone() },
-        Output::Headless => Target::Headless,
-    };
-    let mut comp = Compositor::new(Options { target, size: args.size, scene_size: args.scene, frame_latency: args.frame_latency })?;
+    let mut comp = Compositor::new(Options { target, size, scene_size: args.scene, frame_latency: args.frame_latency })?;
     let _ = ready.send(comp.dmabuf_modifiers().to_vec());
     #[cfg(target_os = "linux")]
     let has_overlay = overlay.is_some();
@@ -306,6 +325,9 @@ fn run(
         let time = meter.frames() as f64 / hz;
         if let Engine::Placeholder(p) = &mut scene {
             p.level = telemetry::synthetic(time).levels[0];
+        }
+        if let Some((w, h)) = resize.lock().unwrap().take() {
+            comp.resize(w, h);
         }
         comp.set_look(look(&hub.state()));
         let (cursor, alpha) = pointer.cursor();
