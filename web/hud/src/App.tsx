@@ -178,6 +178,7 @@ function Fader(props: { label: string; value: number; min?: number; send: (v: nu
         max={1}
         step={0.01}
         value={value()}
+        style={{ "--pct": `${((value() - (props.min ?? 0)) / (1 - (props.min ?? 0))) * 100}%` }}
         onInput={(e) => push(+e.currentTarget.value)}
         onChange={() => setLocal(undefined)}
       />
@@ -238,8 +239,18 @@ function Scope(props: { conn: Connection }) {
 function Logs(props: { conn: Connection }) {
   let box!: HTMLDivElement;
   let stick = true;
+  const [open, setOpen] = createSignal(localStorage.getItem(`logs-open-${display}`) === "1");
+  const toggle = () => {
+    setOpen(!open());
+    try {
+      localStorage.setItem(`logs-open-${display}`, open() ? "1" : "0");
+    } catch {}
+    stick = true;
+    queueMicrotask(() => (box.scrollTop = box.scrollHeight));
+  };
   createEffect(() => {
     props.conn.logs();
+    open();
     if (stick) queueMicrotask(() => (box.scrollTop = box.scrollHeight));
   });
   const fmt = (s: number) => {
@@ -247,6 +258,12 @@ function Logs(props: { conn: Connection }) {
     return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   };
   return (
+    <section class="logbox" classList={{ open: open() }}>
+      <header class="loghead" onClick={toggle}>
+        <span>Log</span>
+        <span class="count">{props.conn.logs().length}</span>
+        <button class="toggle">{open() ? "Collapse" : "Expand"}</button>
+      </header>
     <div class="logs" ref={box} onScroll={() => (stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 8)}>
       <For each={props.conn.logs()}>
         {(l) => (
@@ -258,6 +275,7 @@ function Logs(props: { conn: Connection }) {
         )}
       </For>
     </div>
+    </section>
   );
 }
 

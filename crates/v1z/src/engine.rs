@@ -170,7 +170,11 @@ impl MilkScene {
         self.window = None;
         self.switches += 1;
         if missed > base {
-            self.hub.log("milkdrop", Level::Warn, format!("switch missed {} vblanks; frame ms engine/replay: {}", missed - base, self.trace.join(" ")));
+            let worst = self.trace.iter().filter_map(|t| t.split('/').next()?.parse::<f64>().ok()).fold(0.0, f64::max);
+            self.hub.log("milkdrop", Level::Warn, format!("switch missed {} vblanks (worst frame {worst:.0} ms)", missed - base));
+            if std::env::var_os("V1Z_TRACE_SWITCH").is_some() {
+                self.hub.log("milkdrop", Level::Info, format!("switch frames ms engine/replay: {}", self.trace.join(" ")));
+            }
         }
         self.trace.clear();
         self.switch_missed += missed - base;
