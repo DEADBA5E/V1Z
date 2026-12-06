@@ -33,6 +33,7 @@ pub struct Options {
     pub target: Target,
     pub size: (u32, u32),
     pub scene_size: (u32, u32),
+    pub frame_latency: u32,
 }
 
 pub struct Gpu {
@@ -213,7 +214,7 @@ impl Compositor {
                     width: w,
                     height: h,
                     present_mode: wgpu::PresentMode::Fifo,
-                    desired_maximum_frame_latency: 1,
+                    desired_maximum_frame_latency: opts.frame_latency.max(1),
                     alpha_mode: caps.alpha_modes[0],
                     view_formats: vec![],
                     color_space: Default::default(),

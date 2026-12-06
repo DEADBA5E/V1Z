@@ -53,6 +53,49 @@ pub struct MilkScene {
     pub blend: f32,
     last_switch: Instant,
     live: bool,
+    cost: Cost,
+    window: Option<(Instant, Option<u64>)>,
+    trace: Vec<String>,
+    switches: u64,
+    switch_missed: u64,
+}
+
+#[derive(Default)]
+struct Cost {
+    frames: u32,
+    total: f64,
+    replay: f64,
+    draws: u64,
+    worst: f64,
+    since: Option<Instant>,
+}
+
+impl Cost {
+    fn push(&mut self, ms: f64, replay: f64, draws: u64) {
+        self.since.get_or_insert_with(Instant::now);
+        self.frames += 1;
+        self.total += ms;
+        self.replay += replay;
+        self.draws += draws;
+        self.worst = self.worst.max(ms);
+    }
+
+    fn report(&mut self) -> Option<String> {
+        if self.since?.elapsed().as_secs() < 10 {
+            return None;
+        }
+        let n = self.frames.max(1) as f64;
+        let s = format!(
+            "frame cost avg {:.1} ms (engine {:.1}, replay {:.1}), worst {:.0} ms, {:.0} draws",
+            self.total / n,
+            (self.total - self.replay) / n,
+            self.replay / n,
+            self.worst,
+            self.draws as f64 / n
+        );
+        *self = Cost::default();
+        Some(s)
+    }
 }
 
 pub fn milkdrop_root(dir: &Path, textures: &Path) -> anyhow::Result<PathBuf> {
@@ -68,9 +111,10 @@ pub fn milkdrop_root(dir: &Path, textures: &Path) -> anyhow::Result<PathBuf> {
 
 impl MilkScene {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &Gpu, root: PathBuf, presets: &Path, size: (u32, u32), pcm: Arc<Pcm>, hub: Arc<Hub>, switch_seconds: f32, blend: f32) -> anyhow::Result<Self> {
+    pub fn new(gpu: &Gpu, root: PathBuf, presets: &Path, size: (u32, u32), pcm: Arc<Pcm>, hub: Arc<Hub>, switch_seconds: f32, blend: f32, seed: Option<u64>) -> anyhow::Result<Self> {
         let t0 = Instant::now();
-        let library = Library::scan(presets, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos() as u64);
+        let seed = seed.unwrap_or(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos() as u64);
+        let library = Library::scan(presets, seed);
         let cfg = Config { root, preset_dir: Some(presets.to_path_buf()), width: size.0, height: size.1, seed: 1, fixed_fps: None };
         let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
         let log_hub = hub.clone();
@@ -83,7 +127,7 @@ impl MilkScene {
             s.auto_switch = true;
             s.switch_seconds = switch_seconds;
         });
-        let mut me = Self { md, pcm, library, hub, auto: true, switch_seconds, blend, last_switch: Instant::now(), live: false };
+        let mut me = Self { md, pcm, library, hub, auto: true, switch_seconds, blend, last_switch: Instant::now(), live: false, cost: Cost::default(), window: None, trace: vec![], switches: 0, switch_missed: 0 };
         me.switch(false, 0.0);
         Ok(me)
     }
@@ -96,12 +140,35 @@ impl MilkScene {
             match self.md.load(&p, blend) {
                 Ok(()) => {
                     self.last_switch = Instant::now();
+                    self.window = Some((Instant::now(), None));
                     self.hub.update(|s| s.preset = name.clone());
                     self.hub.log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", t0.elapsed().as_secs_f64() * 1000.0));
                     return;
                 }
                 Err(e) => self.hub.log("milkdrop", Level::Warn, format!("skipping {name}: {e:#}")),
             }
+        }
+    }
+
+    pub fn observe(&mut self, missed: u64) {
+        let Some((start, base)) = &mut self.window else { return };
+        let base = *base.get_or_insert(missed);
+        if start.elapsed().as_secs_f32() < 1.5 {
+            return;
+        }
+        self.window = None;
+        self.switches += 1;
+        if missed > base {
+            self.hub.log("milkdrop", Level::Warn, format!("switch missed {} vblanks; frame ms engine/replay: {}", missed - base, self.trace.join(" ")));
+        }
+        self.trace.clear();
+        self.switch_missed += missed - base;
+        if self.switches.is_multiple_of(10) {
+            self.hub.log(
+                "milkdrop",
+                Level::Info,
+                format!("{} switches: {} missed vblanks in the 1.5 s after each switch", self.switches, self.switch_missed),
+            );
         }
     }
 
@@ -123,13 +190,27 @@ impl MilkScene {
             self.hub.log("milkdrop", Level::Error, format!("{e:#}"));
         }
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let after = self.md.stats();
+        self.cost.push(ms, (after.replay_us - before.replay_us) as f64 / 1000.0, after.draws - before.draws);
+        if self.window.is_some() {
+            self.trace.push(format!("{ms:.0}/{:.0}", (after.replay_us - before.replay_us) as f64 / 1000.0));
+        }
         if ms > 20.0 {
-            let after = self.md.stats();
             self.hub.log(
                 "milkdrop",
                 Level::Warn,
-                format!("slow frame {ms:.0} ms: {} new shaders, {} new pipelines", after.shaders - before.shaders, after.pipelines - before.pipelines),
+                format!(
+                    "slow frame {ms:.0} ms (replay {:.1} ms, {} draws): {} new shaders, {} built here, {} waited",
+                    (after.replay_us - before.replay_us) as f64 / 1000.0,
+                    after.draws - before.draws,
+                    after.shaders - before.shaders,
+                    after.pipelines - before.pipelines,
+                    after.waits - before.waits
+                ),
             );
+        }
+        if let Some(summary) = self.cost.report() {
+            self.hub.log("milkdrop", Level::Info, summary);
         }
         for (fatal, m) in self.md.messages() {
             self.hub.log("milkdrop", if fatal { Level::Error } else { Level::Warn }, m);

@@ -149,6 +149,7 @@ public:
     virtual void stretch(Device &device, Surface *src, const RECT *srcRect, Surface *dst, const RECT *dstRect, D3DTEXTUREFILTERTYPE filter) = 0;
     virtual void readback(Device &device, Surface *src, Surface *dst) = 0;
     virtual void shaderCreated(Device &device, bool pixel, const std::vector<DWORD> &code, uint64_t hash) = 0;
+    virtual void *pixelShader(Device &, const std::vector<DWORD> &) { return nullptr; }
     virtual void present(Device &device) = 0;
 };
 

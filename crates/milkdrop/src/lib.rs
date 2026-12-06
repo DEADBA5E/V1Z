@@ -1,4 +1,5 @@
 mod gpu;
+mod pipeline;
 mod wgsl;
 
 pub use gpu::Stats;
@@ -49,9 +50,10 @@ extern "C" fn md_gpu_upload(p: *mut c_void, id: u32, level: c_int, data: *const 
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn md_gpu_shader(p: *mut c_void, id: u32, spirv: *const c_void, size: c_int) -> c_int {
+extern "C" fn md_gpu_shader(p: *mut c_void, id: u32, spirv: *const c_void, size: c_int, inputs: *const u32) -> c_int {
     let bytes = unsafe { std::slice::from_raw_parts(spirv as *const u8, size as usize) };
-    ctx(p).shader(id, bytes) as c_int
+    let inputs = unsafe { std::ptr::read_unaligned(inputs as *const [u32; 4]) };
+    ctx(p).shader(id, bytes, inputs) as c_int
 }
 
 #[unsafe(no_mangle)]

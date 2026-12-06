@@ -120,7 +120,7 @@ static PixelProgram *compile(Device &device, const std::vector<DWORD> &code) {
     std::vector<uint8_t> spirv;
     std::string messages;
     uint32_t id = device.nextId();
-    if (!translate(code, spirv, messages) || !md_gpu_shader(gpu, id, spirv.data(), int(spirv.size()))) {
+    if (!translate(code, spirv, messages)) {
         std::fprintf(stderr, "milkdrop: pixel shader translation failed: %s\n", messages.c_str());
         return nullptr;
     }
@@ -132,12 +132,20 @@ static PixelProgram *compile(Device &device, const std::vector<DWORD> &code) {
         else if (usage == D3DDECLUSAGE_TEXCOORD && index < 3)
             p->inputLocation[1 + index] = reg;
     }
+    if (!md_gpu_shader(gpu, id, spirv.data(), int(spirv.size()), p->inputLocation)) {
+        delete p;
+        return nullptr;
+    }
     return p;
 }
 
 class Bridge : public Backend {
 public:
     void shaderCreated(Device &, bool, const std::vector<DWORD> &, uint64_t) override {}
+    void *pixelShader(Device &device, const std::vector<DWORD> &code) override {
+        PixelProgram *p = compile(device, code);
+        return p ? p : &failedProgram;
+    }
     void stretch(Device &, Surface *, const RECT *, Surface *, const RECT *, D3DTEXTUREFILTERTYPE) override { d3d9_note("unhandled", "StretchRect"); }
     void readback(Device &, Surface *, Surface *) override { d3d9_note("unhandled", "GetRenderTargetData"); }
 

@@ -1,7 +1,9 @@
-use crate::wgsl::{self, Attr, Output};
+use crate::pipeline::{PixelShader, Pipeline, Shared, Slot, Spec};
+use crate::wgsl;
 use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::sync::Arc;
+use std::sync::mpsc;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -46,6 +48,7 @@ pub struct Draw {
 }
 
 const FAN: u32 = 6;
+const MAX_TEMPLATES: usize = 12;
 const RING_SIZE: usize = 16 << 20;
 const UNIFORM_SIZE: usize = 80;
 const CONSTANTS_SIZE: usize = 224 * 16;
@@ -62,30 +65,6 @@ pub struct Texture {
     serial: u64,
 }
 
-struct PixelShader {
-    module: wgpu::ShaderModule,
-    bindings: Vec<(u32, bool, bool)>,
-    inputs: HashMap<u32, String>,
-}
-
-struct GroupLayout {
-    id: u32,
-    layout: wgpu::BindGroupLayout,
-    pipeline_layout: wgpu::PipelineLayout,
-}
-
-struct Slot {
-    binding: u32,
-    want3d: bool,
-}
-
-struct Pipeline {
-    pipeline: wgpu::RenderPipeline,
-    group: Arc<GroupLayout>,
-    slots: Vec<Slot>,
-    constants: bool,
-}
-
 struct Dummy {
     view: wgpu::TextureView,
     serial: u64,
@@ -99,6 +78,50 @@ pub struct Stats {
     pub shaders: u64,
     pub shader_failures: u64,
     pub skipped: u64,
+    pub waits: u64,
+    pub prebuilt: u64,
+    pub replay_us: u64,
+}
+
+enum ShaderSlot {
+    Pending,
+    Ready(Arc<PixelShader>),
+    Failed,
+}
+
+struct Job {
+    id: u32,
+    spirv: Vec<u8>,
+    inputs: [u32; 4],
+    templates: Vec<Spec>,
+}
+
+type Built = (Vec<u32>, Result<Arc<Pipeline>, String>);
+
+struct Done {
+    id: u32,
+    shader: Result<Arc<PixelShader>, String>,
+    pipelines: Vec<Built>,
+}
+
+fn worker(shared: Arc<Shared>, jobs: mpsc::Receiver<Job>, done: mpsc::Sender<Done>) {
+    for job in jobs {
+        let shader = shared.pixel_shader(&job.spirv).map(Arc::new);
+        let pipelines = match &shader {
+            Ok(sh) => job
+                .templates
+                .iter()
+                .map(|t| {
+                    let spec = t.with_shader(job.id, job.inputs);
+                    (spec.key(), shared.pipeline(&spec, Some(sh)).map(Arc::new))
+                })
+                .collect(),
+            Err(_) => vec![],
+        };
+        if done.send(Done { id: job.id, shader, pipelines }).is_err() {
+            return;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -116,11 +139,16 @@ pub struct D3d9Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pub textures: HashMap<u32, Texture>,
-    shaders: HashMap<u32, PixelShader>,
-    modules: HashMap<String, wgpu::ShaderModule>,
+    shared: Arc<Shared>,
+    shaders: HashMap<u32, ShaderSlot>,
     pipelines: HashMap<Vec<u32>, Arc<Pipeline>>,
+    templates: Vec<Spec>,
+    jobs: mpsc::Sender<Job>,
+    done: mpsc::Receiver<Done>,
+    sync: Option<HashMap<u32, Vec<u8>>>,
+    by_hash: HashMap<u64, u32>,
+    alias: HashMap<u32, u32>,
     groups: HashMap<Vec<u64>, Arc<wgpu::BindGroup>>,
-    layouts: HashMap<String, Arc<GroupLayout>>,
     samplers: HashMap<u32, (wgpu::Sampler, u64)>,
     pub stats: Stats,
     ring: wgpu::Buffer,
@@ -131,7 +159,6 @@ pub struct D3d9Gpu {
     white: Dummy,
     black2d: Dummy,
     black3d: Dummy,
-    uniform_layout: wgpu::BindGroupLayout,
     uniform_group: wgpu::BindGroup,
     fan: Option<(wgpu::Buffer, u32)>,
     last_matrix: [f32; 16],
@@ -148,48 +175,6 @@ pub struct D3d9Gpu {
     pub log: Box<dyn FnMut(String) + Send>,
 }
 
-fn blend_factor(v: u32) -> wgpu::BlendFactor {
-    use wgpu::BlendFactor::*;
-    match v {
-        1 => Zero,
-        2 => One,
-        3 => Src,
-        4 => OneMinusSrc,
-        5 => SrcAlpha,
-        6 => OneMinusSrcAlpha,
-        7 => DstAlpha,
-        8 => OneMinusDstAlpha,
-        9 => Dst,
-        10 => OneMinusDst,
-        11 => SrcAlphaSaturated,
-        14 => Constant,
-        15 => OneMinusConstant,
-        _ => One,
-    }
-}
-
-fn blend_op(v: u32) -> wgpu::BlendOperation {
-    use wgpu::BlendOperation::*;
-    match v {
-        2 => Subtract,
-        3 => ReverseSubtract,
-        4 => Min,
-        5 => Max,
-        _ => Add,
-    }
-}
-
-fn topology(v: u32) -> wgpu::PrimitiveTopology {
-    use wgpu::PrimitiveTopology::*;
-    match v {
-        1 => PointList,
-        2 => LineList,
-        3 => LineStrip,
-        5 => TriangleStrip,
-        _ => TriangleList,
-    }
-}
-
 fn address(v: u32) -> wgpu::AddressMode {
     match v {
         2 | 5 => wgpu::AddressMode::MirrorRepeat,
@@ -203,17 +188,6 @@ fn format(d3d: u32) -> (wgpu::TextureFormat, u32) {
         113 => (wgpu::TextureFormat::Rgba16Float, 2),
         116 => (wgpu::TextureFormat::Rgba32Float, 3),
         _ => (wgpu::TextureFormat::Bgra8Unorm, 1),
-    }
-}
-
-fn decl_type(t: u8) -> (wgpu::VertexFormat, u32) {
-    use wgpu::VertexFormat::*;
-    match t {
-        0 => (Float32, 1),
-        1 => (Float32x2, 2),
-        2 => (Float32x3, 3),
-        4 | 5 | 8 => (Unorm8x4, 4),
-        _ => (Float32x4, 4),
     }
 }
 
@@ -265,15 +239,25 @@ impl D3d9Gpu {
         let black3d = dummy(true, [0; 4]);
         let black2d = dummy(false, [0; 4]);
         let encoder = Some(device.create_command_encoder(&Default::default()));
+        let shared = Arc::new(Shared::new(device.clone(), uniform_layout));
+        let (jobs, rx) = mpsc::channel();
+        let (tx, done) = mpsc::channel();
+        let w = shared.clone();
+        std::thread::Builder::new().name("milkdrop-shaders".into()).spawn(move || worker(w, rx, tx)).expect("spawn shader worker");
         Self {
             device,
             queue,
             textures: HashMap::new(),
+            shared,
             shaders: HashMap::new(),
-            modules: HashMap::new(),
             pipelines: HashMap::new(),
+            templates: vec![],
+            jobs,
+            done,
+            sync: std::env::var_os("MILKDROP_SYNC_SHADERS").map(|_| HashMap::new()),
+            by_hash: HashMap::new(),
+            alias: HashMap::new(),
             groups: HashMap::new(),
-            layouts: HashMap::new(),
             samplers: HashMap::new(),
             stats: Stats::default(),
             ring,
@@ -284,7 +268,6 @@ impl D3d9Gpu {
             white,
             black2d,
             black3d,
-            uniform_layout,
             uniform_group,
             fan: None,
             last_matrix: [0.0; 16],
@@ -426,39 +409,71 @@ impl D3d9Gpu {
         self.queue.submit([enc.finish()]);
     }
 
-    pub fn shader(&mut self, id: u32, spirv: &[u8]) -> bool {
-        match wgsl::from_spirv(spirv) {
-            Ok(ps) => {
-                let module = self.create_module(&ps.wgsl);
-                match module {
-                    Some(module) => {
-                        self.shaders.insert(id, PixelShader { module, bindings: ps.bindings, inputs: ps.inputs });
-                        self.stats.shaders += 1;
-                        true
-                    }
-                    None => {
-                        self.stats.shader_failures += 1;
-                        false
-                    }
-                }
+    pub fn shader(&mut self, id: u32, spirv: &[u8], inputs: [u32; 4]) -> bool {
+        let hash = inputs.iter().flat_map(|v| v.to_le_bytes()).chain(spirv.iter().copied()).fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        if let Some(&canonical) = self.by_hash.get(&hash)
+            && !matches!(self.shaders.get(&canonical), Some(ShaderSlot::Failed))
+        {
+            self.alias.insert(id, canonical);
+            return true;
+        }
+        self.by_hash.insert(hash, id);
+        self.shaders.insert(id, ShaderSlot::Pending);
+        if let Some(sync) = &mut self.sync {
+            sync.insert(id, spirv.to_vec());
+            return true;
+        }
+        let job = Job { id, spirv: spirv.to_vec(), inputs, templates: self.templates.clone() };
+        self.jobs.send(job).is_ok()
+    }
+
+    fn receive(&mut self, done: Done) {
+        match done.shader {
+            Ok(sh) => {
+                self.stats.shaders += 1;
+                self.shaders.insert(done.id, ShaderSlot::Ready(sh));
             }
             Err(e) => {
                 self.stats.shader_failures += 1;
-                (self.log)(format!("naga: {e}"));
-                false
+                self.shaders.insert(done.id, ShaderSlot::Failed);
+                (self.log)(e);
+            }
+        }
+        for (key, p) in done.pipelines {
+            match p {
+                Ok(p) => {
+                    self.stats.prebuilt += 1;
+                    self.pipelines.entry(key).or_insert(p);
+                }
+                Err(e) => (self.log)(e),
             }
         }
     }
 
-    fn create_module(&mut self, code: &str) -> Option<wgpu::ShaderModule> {
-        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(code.into()) });
-        match pollster::block_on(scope.pop()) {
-            Some(e) => {
-                (self.log)(format!("shader module: {e}"));
-                None
+    fn poll_worker(&mut self) {
+        while let Ok(done) = self.done.try_recv() {
+            self.receive(done);
+        }
+    }
+
+    fn shader_ready(&mut self, id: u32) -> Option<Arc<PixelShader>> {
+        if let Some(spirv) = self.sync.as_mut().and_then(|s| s.remove(&id)) {
+            let shader = self.shared.pixel_shader(&spirv).map(Arc::new);
+            self.receive(Done { id, shader, pipelines: vec![] });
+        }
+        self.poll_worker();
+        if matches!(self.shaders.get(&id), Some(ShaderSlot::Pending)) {
+            self.stats.waits += 1;
+            while matches!(self.shaders.get(&id), Some(ShaderSlot::Pending)) {
+                match self.done.recv() {
+                    Ok(done) => self.receive(done),
+                    Err(_) => return None,
+                }
             }
-            None => Some(module),
+        }
+        match self.shaders.get(&id) {
+            Some(ShaderSlot::Ready(sh)) => Some(sh.clone()),
+            _ => None,
         }
     }
 
@@ -507,7 +522,9 @@ impl D3d9Gpu {
     }
 
     pub fn present(&mut self) {
+        let t0 = std::time::Instant::now();
         self.flush();
+        self.stats.replay_us += t0.elapsed().as_micros() as u64;
     }
 
     fn reserve(&mut self, bytes: usize) {
@@ -549,89 +566,16 @@ impl D3d9Gpu {
         (sampler, serial)
     }
 
-    fn vertex_layout(&self, d: &Draw) -> Vec<Attr> {
-        let mut attrs = vec![];
-        if !d.decl.is_null() {
-            let decl = unsafe { std::slice::from_raw_parts(d.decl, d.decl_count as usize * 8) };
-            for e in decl.chunks_exact(8) {
-                let offset = u16::from_le_bytes([e[2], e[3]]) as u64;
-                let (ty, usage, index) = (e[4], e[6], e[7]);
-                let (format, n) = decl_type(ty);
-                let location = match usage {
-                    0 => 0,
-                    10 => 1,
-                    5 => 2 + index as u32,
-                    _ => continue,
-                };
-                attrs.push(Attr { location, offset, format, n, color: ty == 4 });
-            }
-        } else {
-            attrs.push(Attr { location: 0, offset: 0, format: wgpu::VertexFormat::Float32x3, n: 3, color: false });
-            let mut offset = if d.fvf & 0xE == 4 { 16 } else { 12 };
-            if d.fvf & 0x10 != 0 {
-                offset += 12;
-            }
-            if d.fvf & 0x40 != 0 {
-                attrs.push(Attr { location: 1, offset, format: wgpu::VertexFormat::Unorm8x4, n: 4, color: true });
-                offset += 4;
-            }
-            if d.fvf & 0x80 != 0 {
-                offset += 4;
-            }
-            for i in 0..(d.fvf >> 8) & 0xF {
-                let n = match (d.fvf >> (16 + i * 2)) & 3 {
-                    3 => 1,
-                    1 => 3,
-                    2 => 4,
-                    _ => 2,
-                };
-                let format = match n {
-                    1 => wgpu::VertexFormat::Float32,
-                    3 => wgpu::VertexFormat::Float32x3,
-                    4 => wgpu::VertexFormat::Float32x4,
-                    _ => wgpu::VertexFormat::Float32x2,
-                };
-                attrs.push(Attr { location: 2 + i, offset, format, n, color: false });
-                offset += n as u64 * 4;
-            }
+    fn remember_template(&mut self, spec: &Spec) {
+        let t = spec.with_shader(0, [0; 4]);
+        let key = t.key();
+        if self.templates.iter().any(|x| x.key() == key) {
+            return;
         }
-        attrs
-    }
-
-    fn group_layout(&mut self, bindings: &[(u32, bool, bool)]) -> Arc<GroupLayout> {
-        let key = bindings.iter().map(|(b, d3, _)| format!("{b}:{d3}")).collect::<Vec<_>>().join(",");
-        if let Some(l) = self.layouts.get(&key) {
-            return l.clone();
+        if self.templates.len() == MAX_TEMPLATES {
+            self.templates.remove(0);
         }
-        let visibility = wgpu::ShaderStages::FRAGMENT;
-        let entries: Vec<_> = bindings
-            .iter()
-            .map(|&(binding, dim3, _)| wgpu::BindGroupLayoutEntry {
-                binding,
-                visibility,
-                count: None,
-                ty: if binding >= 32 {
-                    wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: binding == 32, min_binding_size: None }
-                } else if binding & 1 == 1 {
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)
-                } else {
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: if dim3 { wgpu::TextureViewDimension::D3 } else { wgpu::TextureViewDimension::D2 },
-                        multisampled: false,
-                    }
-                },
-            })
-            .collect();
-        let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("d3d9"), entries: &entries });
-        let pipeline_layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("d3d9"),
-            bind_group_layouts: &[Some(&layout), Some(&self.uniform_layout)],
-            immediate_size: 0,
-        });
-        let l = Arc::new(GroupLayout { id: self.layouts.len() as u32 + 1, layout, pipeline_layout });
-        self.layouts.insert(key, l.clone());
-        l
+        self.templates.push(t);
     }
 
     fn tex_kind(&self, id: u32) -> u32 {
@@ -640,117 +584,6 @@ impl D3d9Gpu {
             Some(_) => 1,
             None => 0,
         }
-    }
-
-    fn pipeline_key(&self, d: &Draw) -> Vec<u32> {
-        let mut k = Vec::with_capacity(48);
-        k.extend([d.shader, d.topology, d.fvf, d.stride, (!d.indices.is_null()) as u32]);
-        k.push(if d.blend_enable != 0 { d.src_blend | d.dst_blend << 8 | d.blend_op << 16 } else { 0 });
-        k.push(d.color_write & if d.target_opaque != 0 { 7 } else { 15 });
-        k.push(self.textures.get(&d.target).map_or(0, |t| t.format_id));
-        k.push(d.decl_count);
-        if !d.decl.is_null() {
-            let decl = unsafe { std::slice::from_raw_parts(d.decl, d.decl_count as usize * 8) };
-            k.extend(decl.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
-        }
-        if d.shader != 0 {
-            k.extend(d.input_location);
-        } else {
-            k.push(d.tfactor);
-            for s in &d.stages[..2] {
-                k.extend([s.color_op, s.color_arg1, s.color_arg2, s.alpha_op, s.alpha_arg1, s.alpha_arg2]);
-                k.push(self.tex_kind(s.texture));
-            }
-        }
-        k
-    }
-
-    fn create_pipeline(&mut self, d: &Draw) -> Option<Arc<Pipeline>> {
-        let attrs = self.vertex_layout(d);
-        let (fs, outputs, bindings): (wgpu::ShaderModule, Vec<Output>, Vec<(u32, bool, bool)>) = if d.shader != 0 {
-            let sh = self.shaders.get(&d.shader)?;
-            let outputs: Vec<Output> = [(d.input_location[0], 1), (d.input_location[1], 2), (d.input_location[2], 3), (d.input_location[3], 4)]
-                .into_iter()
-                .filter_map(|(loc, src)| sh.inputs.get(&loc).map(|ty| Output { location: loc, source: src, ty: ty.clone() }))
-                .collect();
-            let missing: Vec<_> = sh.inputs.keys().filter(|l| !outputs.iter().any(|o| o.location == **l)).collect();
-            if !missing.is_empty() {
-                let msg = format!("unmapped pixel shader inputs {missing:?} (map {:?})", d.input_location);
-                (self.log)(msg);
-            }
-            (sh.module.clone(), outputs, sh.bindings.clone())
-        } else {
-            let stages: Vec<wgsl::FixedStage> = d.stages[..2]
-                .iter()
-                .map(|s| wgsl::FixedStage {
-                    color_op: s.color_op,
-                    color_arg1: s.color_arg1,
-                    color_arg2: s.color_arg2,
-                    alpha_op: s.alpha_op,
-                    alpha_arg1: s.alpha_arg1,
-                    alpha_arg2: s.alpha_arg2,
-                    texture_2d: self.tex_kind(s.texture) == 1,
-                })
-                .collect();
-            let (code, used) = wgsl::fixed_fragment(&stages, d.tfactor);
-            let module = self.module(&code)?;
-            let outputs = (0..3).map(|i| Output { location: i, source: i + 1, ty: "vec4f".into() }).collect();
-            let bindings = used.iter().flat_map(|&i| [(2 * i, false, false), (2 * i + 1, false, true)]).collect();
-            (module, outputs, bindings)
-        };
-        let vs_code = wgsl::vertex(&attrs, &outputs, d.shader == 0);
-        let vs = self.module(&vs_code)?;
-        let blend = (d.blend_enable != 0).then(|| {
-            let c = wgpu::BlendComponent { src_factor: blend_factor(d.src_blend), dst_factor: blend_factor(d.dst_blend), operation: blend_op(d.blend_op) };
-            wgpu::BlendState { color: c, alpha: c }
-        });
-        let write_mask = wgpu::ColorWrites::from_bits_truncate(d.color_write & if d.target_opaque != 0 { 7 } else { 15 });
-        let topo = if d.topology == FAN { wgpu::PrimitiveTopology::TriangleList } else { topology(d.topology) };
-        let group = self.group_layout(&bindings);
-        let target_format = self.textures.get(&d.target)?.tex.format();
-        let vattrs: Vec<wgpu::VertexAttribute> = attrs.iter().map(|a| wgpu::VertexAttribute { format: a.format, offset: a.offset, shader_location: a.location }).collect();
-        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let pipeline = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("d3d9"),
-            layout: Some(&group.pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &vs,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout { array_stride: d.stride as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &vattrs })],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: topo,
-                strip_index_format: (!d.indices.is_null() && topo.is_strip()).then_some(wgpu::IndexFormat::Uint32),
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &fs,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: target_format, blend, write_mask })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        if let Some(e) = pollster::block_on(scope.pop()) {
-            (self.log)(format!("pipeline: {e}\n{vs_code}"));
-            return None;
-        }
-        self.stats.pipelines += 1;
-        let slots = bindings.iter().map(|&(binding, want3d, _)| Slot { binding, want3d }).collect();
-        Some(Arc::new(Pipeline { pipeline, group, slots, constants: bindings.iter().any(|b| b.0 == 32) }))
-    }
-
-    fn module(&mut self, code: &str) -> Option<wgpu::ShaderModule> {
-        if let Some(m) = self.modules.get(code) {
-            return Some(m.clone());
-        }
-        let m = self.create_module(code)?;
-        self.modules.insert(code.to_string(), m.clone());
-        Some(m)
     }
 
     fn texture_view(&self, d: &Draw, slot: &Slot) -> (&wgpu::TextureView, u64) {
@@ -847,22 +680,45 @@ impl D3d9Gpu {
     }
 
     pub fn draw(&mut self, d: &Draw) {
-        if d.shader != 0 && !self.shaders.contains_key(&d.shader) {
-            self.stats.skipped += 1;
+        let t0 = std::time::Instant::now();
+        self.draw_inner(d);
+        self.stats.replay_us += t0.elapsed().as_micros() as u64;
+    }
+
+    fn draw_inner(&mut self, d: &Draw) {
+        if d.vertex_count == 0 || d.stride == 0 {
             return;
         }
-        if d.vertex_count == 0 || d.stride == 0 || !self.textures.contains_key(&d.target) {
-            return;
-        }
-        let key = self.pipeline_key(d);
+        let Some((format, format_id)) = self.textures.get(&d.target).map(|t| (t.tex.format(), t.format_id)) else { return };
+        let shader = self.alias.get(&d.shader).copied().unwrap_or(d.shader);
+        let sh = if shader != 0 {
+            match self.shader_ready(shader) {
+                Some(sh) => Some(sh),
+                None => {
+                    self.stats.skipped += 1;
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let mut spec = Spec::new(d, format, format_id, |id| self.tex_kind(id));
+        spec.shader = shader;
+        let key = spec.key();
         let p = match self.pipelines.get(&key) {
             Some(p) => p.clone(),
-            None => match self.create_pipeline(d) {
-                Some(p) => {
+            None => match self.shared.pipeline(&spec, sh.as_deref()) {
+                Ok(p) => {
+                    let p = Arc::new(p);
+                    self.stats.pipelines += 1;
                     self.pipelines.insert(key, p.clone());
+                    if sh.is_some() && self.sync.is_none() {
+                        self.remember_template(&spec);
+                    }
                     p
                 }
-                None => {
+                Err(e) => {
+                    (self.log)(e);
                     self.stats.skipped += 1;
                     return;
                 }

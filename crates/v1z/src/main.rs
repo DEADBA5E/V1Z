@@ -41,6 +41,8 @@ struct Args {
     port: u16,
     #[arg(long, default_value_t = 2.0)]
     hud_scale: f64,
+    #[arg(long, default_value_t = 2, help = "Frames the renderer may queue ahead of the display")]
+    frame_latency: u32,
     #[arg(long)]
     no_webview: bool,
     #[arg(long)]
@@ -59,6 +61,8 @@ struct Args {
     switch_seconds: f32,
     #[arg(long, default_value_t = 2.7)]
     blend: f32,
+    #[arg(long, help = "Fixed seed for the preset order (default: random)")]
+    preset_seed: Option<u64>,
 }
 
 fn home() -> PathBuf {
@@ -190,7 +194,7 @@ fn run(
         Output::Kms => Target::Kms { connector: args.connector.clone() },
         Output::Headless => Target::Headless,
     };
-    let mut comp = Compositor::new(Options { target, size: args.size, scene_size: args.scene })?;
+    let mut comp = Compositor::new(Options { target, size: args.size, scene_size: args.scene, frame_latency: args.frame_latency })?;
     let _ = ready.send(comp.dmabuf_modifiers().to_vec());
     #[cfg(target_os = "linux")]
     let has_overlay = overlay.is_some();
@@ -211,7 +215,7 @@ fn run(
             let textures = args.textures.clone().unwrap_or_else(|| args.presets.with_file_name("Textures"));
             let root = engine::milkdrop_root(&std::env::current_dir()?, &textures)?;
             hub.update(|s| s.audio = "test pulse".into());
-            Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend)?))
+            Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed)?))
         }
     };
     let pointer = pointer::Pointer::new((w, h));
@@ -256,6 +260,9 @@ fn run(
         let (cursor, alpha) = pointer.cursor();
         comp.set_cursor(cursor, alpha);
         let stats = comp.frame(&mut scene)?;
+        if let Engine::Milkdrop(m) = &mut scene {
+            m.observe(stats.missed);
+        }
         hub.publish(meter.sample(&stats, scene.sound(time)));
         if headless {
             deadline += Duration::from_secs_f64(1.0 / hz);

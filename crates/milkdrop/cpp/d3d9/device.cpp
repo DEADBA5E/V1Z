@@ -753,6 +753,7 @@ HRESULT Device::SetVertexShaderConstantB(UINT start, const BOOL *, UINT count) {
 HRESULT Device::CreatePixelShader(const DWORD *code, IDirect3DPixelShader9 **out) {
     auto *s = new PixelShader(this, code);
     backend->shaderCreated(*this, true, s->code, s->hash);
+    s->backend = backend->pixelShader(*this, s->code);
     *out = s;
     return D3D_OK;
 }
