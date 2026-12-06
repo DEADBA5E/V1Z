@@ -1,0 +1,193 @@
+use crate::hub::Hub;
+use crate::protocol::{Action, LogPost, PROTOCOL_VERSION, ServerMessage, Subscribe, Telemetry, decode_action, encode};
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State as Ext};
+use axum::http::{StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::time::{Instant, sleep_until};
+
+mod assets {
+    include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+}
+
+pub fn router(hub: Arc<Hub>) -> Router {
+    Router::new()
+        .route("/ws", get(ws))
+        .route("/api/state", get(state))
+        .route("/api/log", post(log))
+        .route("/api/action", post(action))
+        .route("/api/qr.svg", get(qr))
+        .fallback(static_file)
+        .with_state(hub)
+}
+
+pub fn spawn(hub: Arc<Hub>, addr: SocketAddr) -> anyhow::Result<std::thread::JoinHandle<()>> {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("hud").build()?;
+    let listener = rt.block_on(tokio::net::TcpListener::bind(addr))?;
+    Ok(std::thread::Builder::new().name("hud-server".into()).spawn(move || {
+        rt.block_on(async move {
+            if let Err(e) = axum::serve(listener, router(hub)).await {
+                eprintln!("hud: server stopped: {e}");
+            }
+        })
+    })?)
+}
+
+#[derive(Deserialize)]
+struct WsQuery {
+    format: Option<String>,
+}
+
+async fn ws(upgrade: WebSocketUpgrade, Query(q): Query<WsQuery>, Ext(hub): Ext<Arc<Hub>>) -> Response {
+    let json = q.format.as_deref() == Some("json");
+    upgrade.on_upgrade(move |socket| client(socket, hub, json))
+}
+
+async fn state(Ext(hub): Ext<Arc<Hub>>) -> impl IntoResponse {
+    Json(hub.state())
+}
+
+async fn log(Ext(hub): Ext<Arc<Hub>>, Json(post): Json<LogPost>) -> StatusCode {
+    let source = if post.source.is_empty() { "api" } else { &post.source };
+    hub.log(source, post.level, post.text);
+    StatusCode::NO_CONTENT
+}
+
+async fn action(Ext(hub): Ext<Arc<Hub>>, Json(a): Json<Action>) -> StatusCode {
+    apply(&hub, a);
+    StatusCode::NO_CONTENT
+}
+
+async fn qr(Ext(hub): Ext<Arc<Hub>>) -> Response {
+    let url = hub.state().url;
+    match qrcode::QrCode::new(url.as_bytes()) {
+        Ok(code) => {
+            let svg = code.render::<qrcode::render::svg::Color>().quiet_zone(true).dark_color(qrcode::render::svg::Color("#000")).light_color(qrcode::render::svg::Color("#fff")).build();
+            ([(header::CONTENT_TYPE, "image/svg+xml")], svg).into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+async fn static_file(uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+    let Some((_, body)) = assets::ASSETS.iter().find(|(p, _)| *p == path).or_else(|| assets::ASSETS.iter().find(|(p, _)| *p == "index.html")) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let found = assets::ASSETS.iter().any(|(p, _)| *p == path);
+    let mime = if found { content_type(path) } else { "text/html; charset=utf-8" };
+    ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache")], *body).into_response()
+}
+
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript",
+        Some("css") => "text/css",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("json") => "application/json",
+        Some("woff2") => "font/woff2",
+        _ => "application/octet-stream",
+    }
+}
+
+fn apply(hub: &Hub, action: Action) {
+    match action {
+        Action::HudMode(mode) => hub.update(|s| s.mode = mode),
+        Action::TelemetrySubscribe(_) | Action::TelemetryUnsubscribe => {}
+        other => hub.act(other),
+    }
+}
+
+pub fn downsample(t: &Telemetry, points: usize) -> Telemetry {
+    let pick = |src: &[u8], max: bool| -> Vec<u8> {
+        if points == 0 || src.len() <= points {
+            return src.to_vec();
+        }
+        (0..points)
+            .map(|i| {
+                let (a, b) = (i * src.len() / points, ((i + 1) * src.len() / points).max(i * src.len() / points + 1));
+                if max { src[a..b].iter().copied().max().unwrap_or(0) } else { src[a] }
+            })
+            .collect()
+    };
+    Telemetry {
+        waveform: pick(&t.waveform, false).into(),
+        spectrum: pick(&t.spectrum, true).into(),
+        ..t.clone()
+    }
+}
+
+async fn client(socket: WebSocket, hub: Arc<Hub>, json: bool) {
+    let (mut tx, mut rx) = socket.split();
+    let frame = |msg: &ServerMessage| {
+        if json {
+            Message::Text(serde_json::to_string(msg).unwrap_or_default().into())
+        } else {
+            Message::Binary(encode(msg).into())
+        }
+    };
+    let mut events = hub.subscribe_events();
+    let mut telemetry = hub.subscribe_telemetry();
+    let hello = [
+        ServerMessage::Hello { version: PROTOCOL_VERSION },
+        ServerMessage::State(hub.state()),
+        ServerMessage::Logs(hub.logs()),
+    ];
+    for m in &hello {
+        if tx.send(frame(m)).await.is_err() {
+            return;
+        }
+    }
+    let mut sub: Option<Subscribe> = None;
+    let mut next = Instant::now();
+    loop {
+        let out = tokio::select! {
+            ev = events.recv() => match ev {
+                Ok(m) => frame(&m),
+                Err(RecvError::Lagged(_)) => frame(&ServerMessage::State(hub.state())),
+                Err(RecvError::Closed) => break,
+            },
+            msg = rx.next() => {
+                let action = match msg {
+                    Some(Ok(Message::Text(t))) => serde_json::from_str::<Action>(&t).ok(),
+                    Some(Ok(Message::Binary(b))) => decode_action(&b).ok(),
+                    Some(Ok(_)) => None,
+                    _ => break,
+                };
+                match action {
+                    Some(Action::TelemetrySubscribe(s)) => {
+                        sub = Some(s);
+                        telemetry.mark_changed();
+                    }
+                    Some(Action::TelemetryUnsubscribe) => sub = None,
+                    Some(a) => apply(&hub, a),
+                    None => {}
+                }
+                continue;
+            },
+            r = async { sleep_until(next).await; telemetry.changed().await }, if sub.is_some() => {
+                if r.is_err() {
+                    break;
+                }
+                let Some(t) = telemetry.borrow_and_update().clone() else { continue };
+                let s = sub.unwrap_or_default();
+                next = Instant::now() + Duration::from_secs_f32(1.0 / s.rate.clamp(1.0, 240.0));
+                frame(&ServerMessage::Telemetry(downsample(&t, s.points as usize)))
+            },
+        };
+        if tx.send(out).await.is_err() {
+            break;
+        }
+    }
+}
