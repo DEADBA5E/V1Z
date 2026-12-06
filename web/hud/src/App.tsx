@@ -3,12 +3,12 @@ import type { Telemetry } from "./gen/protocol";
 import { HudMode, Level } from "./gen/protocol";
 import { type Connection, connect, spectrum, waveform } from "./socket";
 
-const overlay = new URLSearchParams(location.search).has("overlay");
+const display = new URLSearchParams(location.search).get("view") === "display";
 
 export function App() {
-  const conn = connect(overlay ? { rate: 60, points: 512 } : { rate: 30, points: 256 });
-  document.documentElement.classList.toggle("overlay", overlay);
-  const mode = () => (overlay ? conn.state.mode : HudMode.Full);
+  const conn = connect(display ? { rate: 60, points: 512 } : { rate: 30, points: 256 });
+  document.documentElement.classList.toggle("display", display);
+  const mode = () => (display ? conn.state.mode : HudMode.Full);
   return (
     <div class="hud" data-mode={mode()}>
       <Show when={mode() === HudMode.Full}>
@@ -18,7 +18,9 @@ export function App() {
         <Strip conn={conn} />
       </Show>
       <Show when={mode() === HudMode.Hidden}>
-        <Join url={conn.state.url} />
+        <div class="corner">
+          <Join url={conn.state.url} />
+        </div>
       </Show>
     </div>
   );
@@ -49,7 +51,9 @@ function Panel(props: { conn: Connection }) {
       <header>
         <h1>V1Z</h1>
         <span class="dot" classList={{ on: connected() }} title={connected() ? "connected" : "disconnected"} />
-        <span class="host">{state.host}</span>
+        <Show when={display}>
+          <span class="host">{state.host}</span>
+        </Show>
       </header>
       <section class="now">
         <div class="label">{state.engine || "—"}</div>
@@ -78,10 +82,11 @@ function Panel(props: { conn: Connection }) {
         </For>
       </section>
       <Logs conn={props.conn} />
-      <footer>
-        <img class="qr" src="/api/qr.svg" alt="" />
-        <span>{state.url}</span>
-      </footer>
+      <Show when={display}>
+        <footer>
+          <Join url={state.url} />
+        </footer>
+      </Show>
     </aside>
   );
 }
@@ -215,7 +220,7 @@ function Join(props: { url: string }) {
   return (
     <div class="join">
       <img class="qr" src="/api/qr.svg" alt="" />
-      <span>{props.url}</span>
+      <span>{props.url.replace(/\/$/, "")}</span>
     </div>
   );
 }

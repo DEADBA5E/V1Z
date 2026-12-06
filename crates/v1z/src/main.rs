@@ -90,7 +90,7 @@ fn main() -> anyhow::Result<()> {
             let (w, h) = args.size;
             let logical = ((w as f64 / args.hud_scale) as u32, (h as f64 / args.hud_scale) as u32);
             let hub = hub.clone();
-            let url = format!("http://127.0.0.1:{}/?overlay=1", args.port);
+            let url = format!("http://127.0.0.1:{}/?view=display", args.port);
             hud::webview::Webview::run(&url, logical, args.hud_scale, mailbox, move |e| hub.log("webview", Level::Info, e));
         }
     }

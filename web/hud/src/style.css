@@ -14,7 +14,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); }
-html.overlay, html.overlay body { background: transparent; overflow: hidden; }
+html.display, html.display body { background: transparent; overflow: hidden; }
 #root, .hud { height: 100%; }
 
 button {
@@ -39,7 +39,7 @@ button:active { transform: translateY(1px); }
   margin: 0 auto;
   padding: max(16px, env(safe-area-inset-top)) 16px 16px;
 }
-html.overlay .panel {
+html.display .panel {
   position: absolute;
   top: 0;
   right: 0;
@@ -92,9 +92,7 @@ h1 { margin: 0; font-size: 1.6em; letter-spacing: 0.12em; }
 .line.warn .text, .strip .warn { color: var(--warn); }
 .line.error .text, .strip .error { color: var(--error); }
 
-footer { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 0.9em; }
-footer .qr { width: 4.5em; height: 4.5em; border-radius: 4px; }
-
+footer { display: flex; justify-content: flex-end; }
 .strip {
   position: absolute;
   left: 0;
@@ -113,17 +111,17 @@ footer .qr { width: 4.5em; height: 4.5em; border-radius: 4px; }
 .strip .preset { font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
 .strip .text { overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
 
+.corner { position: absolute; right: 1.6vw; bottom: 2vh; }
 .join {
-  position: absolute;
-  right: 1.6vw;
-  bottom: 2vh;
-  display: flex;
+  display: inline-flex;
   flex-direction: column;
   align-items: center;
   gap: 0.6vh;
   padding: 0.8vh;
   border-radius: 8px;
   background: rgba(10, 12, 20, 0.6);
-  font-size: 1.3vh;
+  border: 1px solid var(--line);
+  color: var(--fg);
+  font: 1.3vh/1.2 ui-monospace, "SF Mono", "DejaVu Sans Mono", monospace;
 }
-.join .qr { width: 9vh; height: 9vh; }
+.join .qr { width: 12vh; height: 12vh; border-radius: 4px; }
