@@ -156,6 +156,7 @@ pub struct Compositor {
     scene: wgpu::Texture,
     art: art::ArtLayer,
     look: art::Look,
+    bass: f32,
     over: wgpu::RenderPipeline,
     cursor: Cursor,
     layout: wgpu::BindGroupLayout,
@@ -265,6 +266,7 @@ impl Compositor {
             scene,
             art,
             look: art::Look::default(),
+            bass: 1.0,
             over,
             cursor,
             layout,
@@ -344,6 +346,14 @@ impl Compositor {
         (self.art.current(), self.art.count())
     }
 
+    pub fn set_bass(&mut self, bass: f32) {
+        self.bass = bass;
+    }
+
+    pub fn warp_source(&self) -> art::WarpSource {
+        self.art.warp_source()
+    }
+
     pub fn set_look(&mut self, look: art::Look) {
         self.look = look;
     }
@@ -390,10 +400,8 @@ impl Compositor {
         let slot = self.timer.as_mut().and_then(|t| t.begin(&mut enc));
         let scene_view = self.scene.create_view(&Default::default());
         scene.render(&self.gpu, &mut enc, &scene_view, &info);
-        if let Some((offsets, w, h)) = scene.warp() {
-            self.art.set_warp(&self.gpu.queue, offsets, w, h);
-        }
         let (ow, oh) = (self.size.0 as f32, self.size.1 as f32);
+        self.art.set_warp(&self.gpu.queue, scene.warp(), info.time as f32, self.bass, ow / oh);
         self.art.update(&self.gpu.device, &self.gpu.queue, &self.look, (self.period_ms / 1000.0) as f32, info.time as f32, ow, oh);
         self.composite(&mut enc, &view, slot);
         if let (Some(t), Some(slot)) = (&self.timer, slot) {

@@ -295,6 +295,7 @@ fn run(
         });
     }
     let mut meter = telemetry::Meter::default();
+    let mut warp_source = "";
     let headless = matches!(args.output, Output::Headless);
     let mut deadline = Instant::now();
     while !quit.load(Ordering::Relaxed) && args.frames.is_none_or(|n| meter.frames() < n) {
@@ -312,6 +313,7 @@ fn run(
                 }
                 (Action::PresetNext, Engine::Milkdrop(m)) => m.switch(false, m.blend),
                 (Action::PresetRandom, Engine::Milkdrop(m)) => m.switch(true, m.blend),
+                (Action::PresetLoad(name), Engine::Milkdrop(m)) => m.load_named(name.trim_end_matches(".milk")),
                 (Action::PresetAuto(on), Engine::Milkdrop(m)) => {
                     m.auto = on;
                     hub.update(|s| s.auto_switch = on);
@@ -333,10 +335,17 @@ fn run(
         let (cursor, alpha) = pointer.cursor();
         comp.set_cursor(cursor, alpha);
         let stats = comp.frame(&mut scene)?;
+        let source = comp.warp_source().name();
+        if source != warp_source {
+            warp_source = source;
+            hub.update(|s| s.art_warp_source = source.into());
+        }
         if let Engine::Milkdrop(m) = &mut scene {
             m.observe(stats.missed);
         }
-        hub.publish(meter.sample(&stats, scene.sound(time)));
+        let sound = scene.sound(time);
+        comp.set_bass(sound.levels[0]);
+        hub.publish(meter.sample(&stats, sound));
         if headless {
             deadline += Duration::from_secs_f64(1.0 / hz);
             match deadline.checked_duration_since(Instant::now()) {

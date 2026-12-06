@@ -337,9 +337,72 @@ pub struct ArtLayer {
     state: State,
     warp: Vec<[f32; 2]>,
     scratch: Vec<[f32; 2]>,
+    mesh_rms: f32,
+    source: WarpSource,
 }
 
 const MAX_WARP_RMS: f32 = 0.04;
+const MESH_ALIVE: f32 = 0.002;
+const MESH_TARGET: f32 = 0.02;
+const MAX_GAIN: f32 = 4.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WarpSource {
+    Mesh,
+    Limited,
+    Fallback,
+}
+
+impl WarpSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            WarpSource::Mesh => "mesh",
+            WarpSource::Limited => "mesh (limited)",
+            WarpSource::Fallback => "fallback",
+        }
+    }
+}
+
+pub fn synthetic_warp(t: f32, bass: f32, aspect: f32, out: &mut Vec<[f32; 2]>) {
+    let pulse = (bass - 1.0).clamp(0.0, 1.5);
+    let zoom = 1.0 + 0.07 * (t * 0.41).sin() + 0.03 * (t * 1.3).sin() + 0.04 * pulse;
+    let zoomexp = 1.0 + 0.3 * (t * 0.2).sin();
+    let rot = 0.07 * (t * 0.23).sin() + 0.02 * (t * 0.9).cos();
+    let warp = 5.0 + 3.0 * (t * 0.17).sin() + 3.0 * pulse;
+    let (cx, cy) = (0.5 + 0.05 * (t * 0.13).sin(), 0.5 + 0.05 * (t * 0.11).cos());
+    let (dx, dy) = (0.015 * (t * 0.31).sin(), 0.012 * (t * 0.27).cos());
+    let f = [
+        11.68 + 4.0 * (t * 1.413 + 10.0).cos(),
+        8.77 + 3.0 * (t * 1.113 + 7.0).cos(),
+        10.54 + 3.0 * (t * 1.233 + 3.0).cos(),
+        11.49 + 4.0 * (t * 0.933 + 5.0).cos(),
+    ];
+    let (ax, ay) = if aspect >= 1.0 { (1.0 / aspect, 1.0) } else { (1.0, aspect) };
+    let (sr, cr) = rot.sin_cos();
+    let w = warp * 0.0035;
+    out.clear();
+    for gy in 0..WARP_H {
+        for gx in 0..WARP_W {
+            let u0 = (gx as f32 + 0.5) / WARP_W as f32;
+            let v0 = (gy as f32 + 0.5) / WARP_H as f32;
+            let (x, y) = (u0 * 2.0 - 1.0, v0 * 2.0 - 1.0);
+            let rad = ((x * x + y * y).sqrt() / std::f32::consts::SQRT_2).min(1.0);
+            let zoom2 = zoom.powf(zoomexp.powf(rad * 2.0 - 1.0));
+            let mut u = (x * 0.5 * ax + 0.5 - cx) / zoom2 + cx;
+            let mut v = (y * 0.5 * ay + 0.5 - cy) / zoom2 + cy;
+            let (u2, v2) = (u - cx, v - cy);
+            u = u2 * cr - v2 * sr + cx;
+            v = u2 * sr + v2 * cr + cy;
+            u += w * (t * 0.333 + x * f[0] - y * f[3]).sin();
+            v += w * (t * 0.375 - (x * f[2] + y * f[1])).cos();
+            u += w * (t * 0.753 - (x * f[1] - y * f[2])).cos();
+            v += w * (t * 0.825 + x * f[0] + y * f[3]).sin();
+            u = (u - dx - 0.5) / ax + 0.5;
+            v = (v - dy - 0.5) / ay + 0.5;
+            out.push([u - u0, v - v0]);
+        }
+    }
+}
 const MAX_WARP: f32 = 0.08;
 const WARP_SMOOTHING: f32 = 0.25;
 
@@ -438,6 +501,8 @@ impl ArtLayer {
             state: State::new(),
             warp: vec![[0.0; 2]; (WARP_W * WARP_H) as usize],
             scratch: vec![],
+            mesh_rms: 0.0,
+            source: WarpSource::Fallback,
         };
         me.upload_warp(queue);
         me
@@ -505,11 +570,36 @@ impl ArtLayer {
         self.rebind(device);
     }
 
-    pub fn set_warp(&mut self, queue: &wgpu::Queue, offsets: &[[f32; 2]], w: u32, h: u32) {
+    pub fn set_warp(&mut self, queue: &wgpu::Queue, mesh: Option<(&[[f32; 2]], u32, u32)>, time: f32, bass: f32, aspect: f32) {
         let mut field = std::mem::take(&mut self.scratch);
-        resample_warp(offsets, w, h, &mut field);
-        let rms = (field.iter().map(|v| v[0] * v[0] + v[1] * v[1]).sum::<f32>() / field.len().max(1) as f32).sqrt();
-        let scale = if rms > MAX_WARP_RMS { MAX_WARP_RMS / rms } else { 1.0 };
+        let mut rms = 0.0;
+        let mut peak = 0.0f32;
+        if let Some((offsets, w, h)) = mesh {
+            resample_warp(offsets, w, h, &mut field);
+            for v in field.iter_mut() {
+                if !v[0].is_finite() || !v[1].is_finite() {
+                    *v = [0.0; 2];
+                }
+                peak = peak.max((v[0] * v[0] + v[1] * v[1]).sqrt());
+            }
+            rms = (field.iter().map(|v| v[0] * v[0] + v[1] * v[1]).sum::<f32>() / field.len().max(1) as f32).sqrt();
+        }
+        self.mesh_rms += (rms - self.mesh_rms) * 0.05;
+        self.source = match self.source {
+            _ if mesh.is_none() => WarpSource::Fallback,
+            WarpSource::Fallback if self.mesh_rms < MESH_ALIVE * 1.5 => WarpSource::Fallback,
+            _ if self.mesh_rms < MESH_ALIVE => WarpSource::Fallback,
+            _ if rms > MAX_WARP_RMS || peak > MAX_WARP => WarpSource::Limited,
+            _ => WarpSource::Mesh,
+        };
+        let scale = match self.source {
+            WarpSource::Fallback => {
+                synthetic_warp(time, bass, aspect, &mut field);
+                1.0
+            }
+            WarpSource::Limited => MAX_WARP_RMS / rms.max(MAX_WARP_RMS),
+            WarpSource::Mesh => (MESH_TARGET / rms.max(1e-6)).clamp(1.0, MAX_GAIN),
+        };
         for (out, v) in self.warp.iter_mut().zip(&field) {
             let len = (v[0] * v[0] + v[1] * v[1]).sqrt() * scale;
             let s = if len > MAX_WARP { scale * MAX_WARP / len } else { scale };
@@ -518,6 +608,10 @@ impl ArtLayer {
         }
         self.scratch = field;
         self.upload_warp(queue);
+    }
+
+    pub fn warp_source(&self) -> WarpSource {
+        self.source
     }
 
     fn upload_warp(&self, queue: &wgpu::Queue) {

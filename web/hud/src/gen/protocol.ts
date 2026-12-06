@@ -53,6 +53,7 @@ export interface State {
 	art_image: string;
 	art_images: number;
 	art_effect: ArtEffect;
+	art_warp_source: string;
 	art_opacity: number;
 	art_warp: number;
 	art_grade: number;
@@ -86,6 +87,7 @@ export type Action =
 	| { action: "preset.next", value?: undefined }
 	| { action: "preset.random", value?: undefined }
 	| { action: "preset.auto", value: boolean }
+	| { action: "preset.load", value: string }
 	| { action: "screenshot", value?: undefined }
 	| { action: "art.next", value?: undefined }
 	| { action: "art.enabled", value: boolean }

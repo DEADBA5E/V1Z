@@ -187,6 +187,21 @@ impl MilkScene {
         }
     }
 
+    pub fn load_named(&mut self, name: &str) {
+        let path = self.library.root.join(name).with_extension("milk");
+        let t0 = Instant::now();
+        match self.md.load(&path, self.blend) {
+            Ok(()) => {
+                self.last_switch = Instant::now();
+                self.window = Some((Instant::now(), self.window.and_then(|(_, base)| base)));
+                let name = self.library.name(&path);
+                self.hub.update(|s| s.preset = name.clone());
+                self.hub.log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", t0.elapsed().as_secs_f64() * 1000.0));
+            }
+            Err(e) => self.hub.log("milkdrop", Level::Warn, format!("{e:#}")),
+        }
+    }
+
     pub fn tick(&mut self) {
         if self.auto && self.last_switch.elapsed().as_secs_f32() >= self.switch_seconds {
             self.switch(true, self.blend);

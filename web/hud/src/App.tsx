@@ -86,6 +86,11 @@ function Panel(props: { conn: Connection }) {
         <span class="name" title={state.art_image}>
           {state.art_image || "no artwork"}
         </span>
+        <Show when={state.art_warp_source}>
+          <span class="tag warp" classList={{ fallback: state.art_warp_source === "fallback" }} title="what drives the artwork warp">
+            warp: {state.art_warp_source}
+          </span>
+        </Show>
       </div>
       <div class="faders">
         <Fader label="Art" value={state.art_opacity} send={(v) => send({ action: "art.opacity", value: v })} />

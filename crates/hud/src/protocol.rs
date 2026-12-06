@@ -33,6 +33,7 @@ pub struct State {
     pub art_image: String,
     pub art_images: u32,
     pub art_effect: ArtEffect,
+    pub art_warp_source: String,
     pub art_opacity: f32,
     pub art_warp: f32,
     pub art_grade: f32,
@@ -135,6 +136,8 @@ pub enum Action {
     PresetRandom,
     #[serde(rename = "preset.auto")]
     PresetAuto(bool),
+    #[serde(rename = "preset.load")]
+    PresetLoad(String),
     #[serde(rename = "screenshot")]
     Screenshot,
     #[serde(rename = "art.next")]

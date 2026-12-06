@@ -199,3 +199,6 @@ html:not(.display) .fader input { height: 44px; }
   .logbox:not(.open) .line time.short { display: inline; }
   .line .src { min-width: 0; }
 }
+
+.tag.warp { border: 1px solid var(--line); border-radius: 4px; padding: 0.1em 0.4em; }
+.tag.warp.fallback { color: var(--warn); }
