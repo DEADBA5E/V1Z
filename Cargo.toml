@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["ws"] }
+bytemuck = { version = "1", features = ["derive"] }
+cc = "1"
+drm = "0.14"
+ash = "0.38"
+libc = "0.2"
+pollster = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+wgpu = "31"
+
+[patch.crates-io]
+wgpu-hal = { path = "third_party/wgpu-hal" }
+
+[profile.release]
+debug = 1
