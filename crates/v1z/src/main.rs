@@ -1,0 +1,183 @@
+mod telemetry;
+
+use clap::{Parser, ValueEnum};
+use hud::{Action, Hub, Level, State};
+use render::{Compositor, Mailbox, Options, OverlaySink, Placeholder, Target};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Output {
+    Kms,
+    Headless,
+}
+
+#[derive(Parser, Debug, Clone)]
+#[command(about = "V1Z visualizer: renders to the projector with the HUD on top")]
+struct Args {
+    #[arg(long, value_enum, default_value_t = if cfg!(target_os = "linux") { Output::Kms } else { Output::Headless })]
+    output: Output,
+    #[arg(long)]
+    connector: Option<String>,
+    #[arg(long, value_parser = size, default_value = "3840x2160")]
+    size: (u32, u32),
+    #[arg(long, value_parser = size, default_value = "1920x1080")]
+    scene: (u32, u32),
+    #[arg(long, default_value_t = 8790)]
+    port: u16,
+    #[arg(long, default_value_t = 2.0)]
+    hud_scale: f64,
+    #[arg(long)]
+    no_webview: bool,
+    #[arg(long)]
+    frames: Option<u64>,
+    #[arg(long, default_value = "shots")]
+    shots: PathBuf,
+}
+
+fn size(s: &str) -> Result<(u32, u32), String> {
+    let (w, h) = s.split_once('x').ok_or("expected WxH")?;
+    Ok((w.parse().map_err(|_| "bad width")?, h.parse().map_err(|_| "bad height")?))
+}
+
+fn main() -> anyhow::Result<()> {
+    let args = Args::parse();
+    let ip = hud::lan_ip().map(|ip| ip.to_string()).unwrap_or_else(|| "localhost".into());
+    let host = std::fs::read_to_string("/etc/hostname").map(|h| h.trim().to_string()).unwrap_or_else(|_| ip.clone());
+    let (hub, actions) = Hub::new(State {
+        url: format!("http://{ip}:{}/", args.port),
+        host,
+        scene: "placeholder".into(),
+        engine: "placeholder".into(),
+        audio: "none".into(),
+        ..Default::default()
+    });
+    hud::spawn(hub.clone(), SocketAddr::from(([0, 0, 0, 0], args.port)))?;
+    hub.log("v1z", Level::Info, format!("HUD at http://{ip}:{}/", args.port));
+
+    let quit = Arc::new(AtomicBool::new(false));
+    let webview = cfg!(all(feature = "wpe", target_os = "linux")) && !args.no_webview && matches!(args.output, Output::Kms);
+    let mailbox = Mailbox::new();
+    let (ready_tx, ready_rx) = mpsc::channel::<Vec<u64>>();
+    {
+        let quit = quit.clone();
+        signals(move || {
+            quit.store(true, Ordering::Relaxed);
+            stop_webview(webview);
+        })?;
+    }
+
+    let overlay = overlay(webview, &mailbox);
+    let render = {
+        let (args, hub, quit) = (args.clone(), hub.clone(), quit.clone());
+        std::thread::Builder::new().name("render".into()).spawn(move || {
+            if let Err(e) = run(&args, &hub, actions, overlay, ready_tx, &quit) {
+                eprintln!("v1z: {e:#}");
+                hub.log("v1z", Level::Error, format!("render stopped: {e:#}"));
+            }
+            quit.store(true, Ordering::Relaxed);
+            stop_webview(webview);
+        })?
+    };
+
+    #[cfg(all(feature = "wpe", target_os = "linux"))]
+    if webview {
+        if let Ok(mods) = ready_rx.recv() {
+            hud::webview::Webview::set_formats(render::DRM_FORMAT_ARGB8888, &mods);
+            let (w, h) = args.size;
+            let logical = ((w as f64 / args.hud_scale) as u32, (h as f64 / args.hud_scale) as u32);
+            let hub = hub.clone();
+            let url = format!("http://127.0.0.1:{}/?overlay=1", args.port);
+            hud::webview::Webview::run(&url, logical, args.hud_scale, mailbox, move |e| hub.log("webview", Level::Info, e));
+        }
+    }
+    drop(ready_rx);
+    let _ = render.join();
+    Ok(())
+}
+
+#[cfg(all(feature = "wpe", target_os = "linux"))]
+fn overlay(webview: bool, mailbox: &Arc<Mailbox>) -> Option<(Arc<Mailbox>, Arc<dyn OverlaySink>)> {
+    webview.then(|| (mailbox.clone(), Arc::new(hud::webview::Webview) as Arc<dyn OverlaySink>))
+}
+
+#[cfg(not(all(feature = "wpe", target_os = "linux")))]
+fn overlay(_: bool, _: &Arc<Mailbox>) -> Option<(Arc<Mailbox>, Arc<dyn OverlaySink>)> {
+    None
+}
+
+fn signals(stop: impl Fn() + Send + 'static) -> anyhow::Result<()> {
+    use signal_hook::consts::{SIGINT, SIGTERM};
+    let mut s = signal_hook::iterator::Signals::new([SIGINT, SIGTERM])?;
+    std::thread::spawn(move || {
+        if s.forever().next().is_some() {
+            stop();
+        }
+    });
+    Ok(())
+}
+
+fn stop_webview(webview: bool) {
+    #[cfg(all(feature = "wpe", target_os = "linux"))]
+    if webview {
+        hud::webview::Webview.quit();
+    }
+    let _ = webview;
+}
+
+fn run(
+    args: &Args,
+    hub: &Hub,
+    actions: mpsc::Receiver<Action>,
+    overlay: Option<(Arc<Mailbox>, Arc<dyn OverlaySink>)>,
+    ready: mpsc::Sender<Vec<u64>>,
+    quit: &AtomicBool,
+) -> anyhow::Result<()> {
+    let target = match args.output {
+        Output::Kms => Target::Kms { connector: args.connector.clone() },
+        Output::Headless => Target::Headless,
+    };
+    let mut comp = Compositor::new(Options { target, size: args.size, scene_size: args.scene })?;
+    let _ = ready.send(comp.dmabuf_modifiers().to_vec());
+    if let Some((mailbox, sink)) = overlay {
+        comp.attach_overlay(mailbox, sink);
+    }
+    let (w, h) = comp.size();
+    let (sw, sh) = comp.scene_size();
+    let hz = 1000.0 / comp.period_ms();
+    hub.update(|s| s.output = format!("{w}x{h}@{hz:.0} · scene {sw}x{sh}"));
+    hub.log("render", Level::Info, format!("output {w}x{h}@{hz:.2}, scene {sw}x{sh}"));
+
+    let mut scene = Placeholder::new();
+    let mut meter = telemetry::Meter::default();
+    let headless = matches!(args.output, Output::Headless);
+    let mut deadline = Instant::now();
+    while !quit.load(Ordering::Relaxed) && args.frames.is_none_or(|n| meter.frames() < n) {
+        while let Ok(a) = actions.try_recv() {
+            match a {
+                Action::Screenshot => {
+                    std::fs::create_dir_all(&args.shots)?;
+                    let path = args.shots.join(format!("shot-{}.png", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs()));
+                    comp.screenshot(&path)?;
+                    hub.log("render", Level::Info, format!("screenshot {}", path.display()));
+                }
+                other => hub.log("v1z", Level::Warn, format!("{other:?} needs a visualizer engine")),
+            }
+        }
+        let audio = telemetry::Audio::synthetic(meter.frames() as f64 / hz);
+        scene.level = audio.bass;
+        let stats = comp.frame(&mut scene)?;
+        hub.publish(meter.sample(&stats, &audio));
+        if headless {
+            deadline += Duration::from_secs_f64(1.0 / hz);
+            match deadline.checked_duration_since(Instant::now()) {
+                Some(d) => std::thread::sleep(d),
+                None => deadline = Instant::now(),
+            }
+        }
+    }
+    Ok(())
+}

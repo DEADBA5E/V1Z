@@ -18,7 +18,17 @@ else
 ALL      := backend
 endif
 
+V1Z_RS    := target/release/v1z
+V1Z_ARGS  ?= --connector HDMI-A-2
+
+ifeq ($(UNAME),Darwin)
+RS_FEATURES :=
+else
+RS_FEATURES := --features wpe
+endif
+
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
+.PHONY: hud-web v1z-rs nuc-rs nuc-restore
 
 all: $(ALL)
 
@@ -30,6 +40,9 @@ help:
 	@printf "  make run-backend  Build and run v1z in a window (development)\n"
 	@printf "  make install      Linux: install v1z and its systemd user unit\n"
 	@printf "  make deploy       Sync to $(NUC), build, install and restart v1z there\n"
+	@printf "  make v1z-rs       Build the Rust visualizer ($(V1Z_RS)) with the embedded HUD\n"
+	@printf "  make nuc-rs       Sync to $(NUC), build, take the projector and run the Rust visualizer\n"
+	@printf "  make nuc-restore  Stop the Rust visualizer on $(NUC) and restart the normal stack\n"
 	@printf "  make clean        Remove app and backend builds (keeps projectM)\n"
 	@printf "  make distclean    Remove everything under build/ and .build/\n"
 
@@ -81,3 +94,19 @@ clean:
 
 distclean:
 	rm -rf build .build frontend/.build
+
+web/hud/node_modules: web/hud/package-lock.json
+	cd web/hud && npm ci
+
+hud-web: web/hud/node_modules
+	cd web/hud && npm run build
+
+v1z-rs:
+	PKG_CONFIG_PATH=$(WPE_PREFIX)/lib/pkgconfig cargo build --release -p v1z $(RS_FEATURES)
+
+nuc-rs: hud-web
+	rsync -a --delete --exclude .git --exclude /target --exclude node_modules --exclude /build --exclude /run --exclude /third_party/projectm ./ $(NUC):v1z-rust/
+	ssh $(NUC) 'cd v1z-rust && PATH=$$HOME/.cargo/bin:$$PATH make v1z-rs WPE_PREFIX=$$HOME/hud-spike/deps/wpe-prefix && crates/v1z/nuc.sh start $(V1Z_ARGS)'
+
+nuc-restore:
+	ssh $(NUC) 'v1z-rust/crates/v1z/nuc.sh restore'
