@@ -116,7 +116,7 @@ github.com/DEADBA5E/V1Z/backend/engine
   TestFrameRoundTrip
     behavior
       FrameRoundTrip
-  TestManagerCrashRecovery
+  TestManagerCrashRecovery [slow]
     runtime failures
       bounds repeated crashes
       recovers transient crash
@@ -147,7 +147,7 @@ github.com/DEADBA5E/V1Z/backend/engine
     behavior
       WorkerProcess
 github.com/DEADBA5E/V1Z/backend/nfs
-  TestClient
+  TestClient [slow]
     budget
     no portmap
     open

@@ -89,6 +89,9 @@ func TestSessionClose(t *testing.T) {
 }
 
 func TestManagerCrashRecovery(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns crashing worker processes")
+	}
 	t.Run("runtime failures", func(t *testing.T) {
 		for _, tc := range []struct {
 			name    string

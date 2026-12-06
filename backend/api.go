@@ -3,11 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/DEADBA5E/V1Z/backend/engine"
 	"io"
 	"mime"
 	"net/http"
 	"strconv"
+
+	"github.com/DEADBA5E/V1Z/backend/engine"
+	"github.com/cockroachdb/errors"
 )
 
 type API struct {
@@ -42,16 +44,7 @@ func (a *API) snapshot() State {
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/engines", func(w http.ResponseWriter, r *http.Request) {
-		if a.r.engines == nil {
-			writeJSON(w, []engine.Spec{})
-			return
-		}
-		specs := a.r.engines.Specs()
-		for i := range specs {
-			specs[i].Command = nil
-			specs[i].Env = nil
-		}
-		writeJSON(w, specs)
+		writeJSON(w, a.engines())
 	})
 	mux.HandleFunc("POST /api/engine", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -61,11 +54,10 @@ func (a *API) Handler() http.Handler {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		if a.r.engines == nil {
-			http.Error(w, "engine control unavailable", 503)
+		if err := a.selectEngine(body.ID); errors.Is(err, errNoEngines) {
+			http.Error(w, err.Error(), 503)
 			return
-		}
-		if err := a.r.engines.Select(body.ID); err != nil {
+		} else if err != nil {
 			http.Error(w, err.Error(), 400)
 			return
 		}
@@ -172,6 +164,27 @@ func jsonPosts(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+var errNoEngines = errors.New("engine control unavailable")
+
+func (a *API) engines() []engine.Spec {
+	if a.r.engines == nil {
+		return []engine.Spec{}
+	}
+	specs := a.r.engines.Specs()
+	for i := range specs {
+		specs[i].Command = nil
+		specs[i].Env = nil
+	}
+	return specs
+}
+
+func (a *API) selectEngine(id string) error {
+	if a.r.engines == nil {
+		return errNoEngines
+	}
+	return a.r.engines.Select(id)
 }
 
 func (a *API) state(w http.ResponseWriter) {
