@@ -1,0 +1,30 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "e6e4add9f1ec7d792e0f750ae3beca2210b235ae",
+  "cost_usd": 2.4667509,
+  "findings": [
+    {
+      "file": "crates/hud/src/webview.rs",
+      "line": 56,
+      "message": "If `try_clone_to_owned` fails (e.g. EMFILE), `on_frame` returns early. It never calls `frame_done` or `release` for `f.id`, so the `g_object_ref` taken in C leaks. WPE then waits forever for `buffer_rendered`, which freezes the projector HUD overlay until restart. On failure, call `Webview.frame_done(id)` and `Webview.release(id)` before returning.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/engine.rs",
+      "line": 146,
+      "message": "When all 8 load attempts in `switch` fail, or the library is empty, `last_switch` is never updated. `tick` then calls `switch` again on every frame, which can mean 8 synchronous preset loads per frame and a stalled render loop. Update `last_switch` (or back off) even when no preset loads.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/engine.rs",
+      "line": 154,
+      "message": "If a second switch starts within 1.5 s of the previous one (e.g. tapping Next quickly), `window` is reset to a fresh baseline. Missed vblanks from the first switch's window are then never counted in the per-switch warning or the `switch_missed` total, so the 10-switch summary under-reports exactly when switching is heaviest.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This range adds the Rust/wgpu visualizer: a native MilkDrop engine, a compositor driving KMS (or a window on macOS), the artwork layer and the web HUD with its server. The last commit enlarges the phone log toggle and fixes the double-counted missed-frames rate. The HUD changes look correct. I found three edge-case robustness problems, none blocking.",
+  "tree": "f8a3dd2a895b3493c839e0c65f7158c8e9b23e64",
+  "version": 1
+}
