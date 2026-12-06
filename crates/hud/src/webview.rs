@@ -53,7 +53,11 @@ extern "C" fn on_frame(ud: *mut c_void, f: *const RawFrame) {
         let len = (f.shm_stride * f.height) as usize;
         Pixels::Cpu { data: unsafe { std::slice::from_raw_parts(f.shm_data, len) }.to_vec(), stride: f.shm_stride, bgra: true }
     } else {
-        let Ok(fd) = unsafe { BorrowedFd::borrow_raw(f.fd) }.try_clone_to_owned() else { return };
+        let Ok(fd) = unsafe { BorrowedFd::borrow_raw(f.fd) }.try_clone_to_owned() else {
+            Webview.frame_done(f.id as usize);
+            Webview.release(f.id as usize);
+            return;
+        };
         Pixels::DmaBuf { fd, fourcc: f.fourcc, modifier: f.modifier, stride: f.stride, offset: f.offset }
     };
     let frame = Frame { id: f.id as usize, width: f.width, height: f.height, pixels, arrived: Instant::now() };

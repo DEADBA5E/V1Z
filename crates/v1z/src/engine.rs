@@ -144,14 +144,14 @@ impl MilkScene {
     }
 
     pub fn switch(&mut self, random: bool, blend: f32) {
+        self.last_switch = Instant::now();
         for _ in 0..8 {
             let Some(p) = (if random { self.library.random() } else { self.library.next() }).map(Path::to_path_buf) else { return };
             let name = self.library.name(&p);
             let t0 = Instant::now();
             match self.md.load(&p, blend) {
                 Ok(()) => {
-                    self.last_switch = Instant::now();
-                    self.window = Some((Instant::now(), None));
+                    self.window = Some((Instant::now(), self.window.and_then(|(_, base)| base)));
                     self.hub.update(|s| s.preset = name.clone());
                     self.hub.log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", t0.elapsed().as_secs_f64() * 1000.0));
                     return;
