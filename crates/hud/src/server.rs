@@ -106,6 +106,7 @@ fn apply(hub: &Hub, action: Action) {
         Action::HudMode(mode) => hub.update(|s| s.mode = mode),
         Action::ArtEnabled(on) => hub.update(|s| s.art = on),
         Action::ArtEffect(e) => hub.update(|s| s.art_effect = e),
+        Action::VizOpacity(v) => hub.update(|s| s.viz_opacity = v.clamp(0.0, 1.0)),
         Action::ArtOpacity(v) => hub.update(|s| s.art_opacity = v.clamp(0.0, 1.0)),
         Action::ArtWarp(v) => hub.update(|s| s.art_warp = v.clamp(0.0, 1.0)),
         Action::ArtGrade(v) => hub.update(|s| s.art_grade = v.clamp(0.0, 1.0)),

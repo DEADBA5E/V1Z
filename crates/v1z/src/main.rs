@@ -96,6 +96,7 @@ fn main() -> anyhow::Result<()> {
         scene: "placeholder".into(),
         engine: "placeholder".into(),
         audio: "none".into(),
+        viz_opacity: 1.0,
         art_opacity: 1.0,
         art_warp: 0.8,
         art_grade: 0.72,
@@ -179,6 +180,7 @@ fn look(s: &State) -> render::art::Look {
         opacity: if s.art { s.art_opacity } else { 0.0 },
         warp: s.art_warp,
         grade: s.art_grade,
+        viz: s.viz_opacity,
         effect: s.art_effect.index(),
         ..Default::default()
     }

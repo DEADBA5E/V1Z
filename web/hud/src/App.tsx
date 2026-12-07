@@ -93,6 +93,7 @@ function Panel(props: { conn: Connection }) {
         </Show>
       </div>
       <div class="faders">
+        <Fader label="Viz" value={state.viz_opacity} send={(v) => send({ action: "viz.opacity", value: v })} />
         <Fader label="Art" value={state.art_opacity} send={(v) => send({ action: "art.opacity", value: v })} />
         <Fader label="Warp" value={state.art_warp} send={(v) => send({ action: "art.warp", value: v })} />
         <Fader label="Grade" value={state.art_grade} send={(v) => send({ action: "art.grade", value: v })} />

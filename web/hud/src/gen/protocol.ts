@@ -54,6 +54,7 @@ export interface State {
 	art_images: number;
 	art_effect: ArtEffect;
 	art_warp_source: string;
+	viz_opacity: number;
 	art_opacity: number;
 	art_warp: number;
 	art_grade: number;
@@ -92,6 +93,7 @@ export type Action =
 	| { action: "art.next", value?: undefined }
 	| { action: "art.enabled", value: boolean }
 	| { action: "art.effect", value: ArtEffect }
+	| { action: "viz.opacity", value: number }
 	| { action: "art.opacity", value: number }
 	| { action: "art.warp", value: number }
 	| { action: "art.grade", value: number }

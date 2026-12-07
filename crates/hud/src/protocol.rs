@@ -34,6 +34,7 @@ pub struct State {
     pub art_images: u32,
     pub art_effect: ArtEffect,
     pub art_warp_source: String,
+    pub viz_opacity: f32,
     pub art_opacity: f32,
     pub art_warp: f32,
     pub art_grade: f32,
@@ -146,6 +147,8 @@ pub enum Action {
     ArtEnabled(bool),
     #[serde(rename = "art.effect")]
     ArtEffect(ArtEffect),
+    #[serde(rename = "viz.opacity")]
+    VizOpacity(f32),
     #[serde(rename = "art.opacity")]
     ArtOpacity(f32),
     #[serde(rename = "art.warp")]

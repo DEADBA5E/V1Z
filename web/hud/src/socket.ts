@@ -38,6 +38,7 @@ const emptyState: State = {
   art_images: 0,
   art_effect: ArtEffect.None,
   art_warp_source: "",
+  viz_opacity: 1,
   art_opacity: 1,
   art_warp: 0,
   art_grade: 0,

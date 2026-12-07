@@ -7,6 +7,7 @@ struct A {
     p3: vec4f,
     p4: vec4f,
     m: vec4f,
+    v: vec4f,
 };
 @group(0) @binding(0) var<uniform> a: A;
 @group(0) @binding(1) var uScene: texture_2d<f32>;
@@ -38,6 +39,7 @@ fn gradeMode() -> i32 { return i32(a.m.x); }
 fn effectMode() -> i32 { return i32(a.m.y); }
 fn warpRepeat() -> bool { return a.m.z > 0.5; }
 fn artLod() -> f32 { return a.m.w; }
+fn vizOpacity() -> f32 { return a.v.x; }
 fn pal(i: i32) -> vec3f { return a.palette[i].rgb; }
 
 struct V { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
@@ -220,7 +222,7 @@ fn sphereArtworkMask(uv: vec2f, rectMask: f32, amount: f32) -> f32 {
 
 @fragment fn fs(v: V) -> @location(0) vec4f {
     let vUV = v.uv;
-    let scene = textureSampleLevel(uScene, samp, vec2f(vUV.x, 1.0 - vUV.y), 0.0).rgb;
+    let scene = textureSampleLevel(uScene, samp, vec2f(vUV.x, 1.0 - vUV.y), 0.0).rgb * vizOpacity();
     let composite = grade(scene);
     let opacity = clamp(artPresence() * artOpacity(), 0.0, 1.0);
     if (opacity <= 0.001) { return vec4f(composite, 1.0); }

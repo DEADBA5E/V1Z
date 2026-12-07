@@ -17,6 +17,7 @@ pub struct Look {
     pub effect: i32,
     pub grade: f32,
     pub grade_mode: i32,
+    pub viz: f32,
 }
 
 impl Default for Look {
@@ -30,6 +31,7 @@ impl Default for Look {
             effect: 0,
             grade: 0.72,
             grade_mode: 0,
+            viz: 1.0,
         }
     }
 }
@@ -254,8 +256,8 @@ impl State {
         self.bounce_blend += ((if self.visible == 3 { 1.0 } else { 0.0 }) - self.bounce_blend) * (dt * 2.5).min(1.0);
     }
 
-    pub fn uniforms(&self, look: &Look, w: f32, h: f32, time: f32, art_lod: f32, repeat: bool) -> [f32; 96] {
-        let mut u = [0.0f32; 96];
+    pub fn uniforms(&self, look: &Look, w: f32, h: f32, time: f32, art_lod: f32, repeat: bool) -> [f32; 100] {
+        let mut u = [0.0f32; 100];
         for i in 0..9 {
             let c = self.current[i];
             u[i * 4..i * 4 + 3].copy_from_slice(&c);
@@ -291,6 +293,7 @@ impl State {
             self.visible as f32,
             if repeat { 1.0 } else { 0.0 },
             art_lod,
+            look.viz.clamp(0.0, 1.0),
         ];
         u[b..b + vals.len()].copy_from_slice(&vals);
         u
@@ -454,7 +457,7 @@ impl ArtLayer {
             ],
         });
         let pipeline = crate::fullscreen_pipeline(device, &layout, include_str!("art.wgsl"), "fs", format, None);
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor { label: Some("art"), size: 384, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor { label: Some("art"), size: 400, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let warp_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("warp"),
             size: crate::extent(WARP_W, WARP_H),
