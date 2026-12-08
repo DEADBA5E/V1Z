@@ -1,0 +1,30 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "70757e41bba70e1f22c730691ffe823e4d89e6bf",
+  "cost_usd": 2.6840400000000004,
+  "findings": [
+    {
+      "file": "crates/hud/src/server.rs",
+      "line": 21,
+      "message": "The commit's goal is deploying to cloud VMs reached through a public hostname, but the HUD server binds 0.0.0.0 with no authentication. Anyone who reaches it can drive /api/action and /ws (presets, faders, screenshots that write to disk), inject log lines via /api/log, and browse /presets. Before public deployment, consider binding to localhost behind the proxy or adding a token.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/engine.rs",
+      "line": 249,
+      "message": "The suppressed count is shown as \"+N more in 5 s\", but it counts frames suppressed in the previous window and is only shown on the next slow frame after that, which may come minutes later. If no later slow frame comes, it is never shown. The text misstates when those frames happened. Consider flushing the count when the window ends, or wording it as \"+N suppressed since last report\".",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 115,
+      "message": "With --url set, the QR code shows the public URL, but the startup log still says \"HUD at http://\u003cLAN IP\u003e:\u003cport\u003e/\". On a proxied VM that LAN address is the wrong one to open. Log state.url instead, so the log matches the QR code.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "The change adds a --url flag for the HUD QR code, caps slow-frame warnings to one every 5 s with a count, and paces headless rendering so v1z can run on display-less cloud VMs. Nothing in it is blocking. Exposing the HUD on a public host is risky because the server has no authentication, and the suppressed-frame count is worded misleadingly.",
+  "tree": "238c3fa15d8f48e6d00053849b3b47133773bb89",
+  "version": 1
+}
