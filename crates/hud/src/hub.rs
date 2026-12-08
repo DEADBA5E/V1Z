@@ -1,4 +1,4 @@
-use crate::protocol::{Action, Level, LogLine, ServerMessage, State, Telemetry, patch};
+use crate::protocol::{Action, AudioWindow, Level, LogLine, ServerMessage, State, Telemetry, patch};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
@@ -11,6 +11,7 @@ pub struct Hub {
     logs: Mutex<VecDeque<LogLine>>,
     events: broadcast::Sender<Arc<ServerMessage>>,
     telemetry: watch::Sender<Option<Arc<Telemetry>>>,
+    audio: watch::Sender<Option<Arc<AudioWindow>>>,
     actions: Mutex<mpsc::Sender<Action>>,
     start: Instant,
 }
@@ -23,6 +24,7 @@ impl Hub {
             logs: Mutex::new(VecDeque::with_capacity(LOG_LINES)),
             events: broadcast::channel(256).0,
             telemetry: watch::channel(None).0,
+            audio: watch::channel(None).0,
             actions: Mutex::new(tx),
             start: Instant::now(),
         });
@@ -64,6 +66,16 @@ impl Hub {
 
     pub fn publish(&self, t: Telemetry) {
         self.telemetry.send_replace(Some(Arc::new(t)));
+    }
+
+    pub fn publish_audio(&self, left: &[u8], right: &[u8]) {
+        if self.audio.receiver_count() > 0 {
+            self.audio.send_replace(Some(Arc::new(AudioWindow { left: left.to_vec().into(), right: right.to_vec().into() })));
+        }
+    }
+
+    pub fn subscribe_audio(&self) -> watch::Receiver<Option<Arc<AudioWindow>>> {
+        self.audio.subscribe()
     }
 
     pub fn subscribe_events(&self) -> broadcast::Receiver<Arc<ServerMessage>> {

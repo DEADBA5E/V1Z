@@ -108,7 +108,7 @@ impl Milkdrop {
             bail!("only one MilkDrop instance can run per process");
         }
         assert_eq!(unsafe { md_gpu_draw_size() }, std::mem::size_of::<Draw>(), "GpuDraw layout differs between C++ and Rust");
-        if !cfg.root.join("data/include.fx").exists() {
+        if cfg!(not(target_arch = "wasm32")) && !cfg.root.join("data/include.fx").exists() {
             bail!("{}/data/include.fx not found", cfg.root.display());
         }
         let mut gpu = Box::new(D3d9Gpu::new(device.clone(), queue.clone()));

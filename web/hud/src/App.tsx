@@ -2,28 +2,71 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import type { Action, Telemetry } from "./gen/protocol";
 import { ArtEffect, HudMode, Level } from "./gen/protocol";
 import { type Connection, connect, spectrum, waveform } from "./socket";
+import { onAudio, startViz, vizAudio, vizOutput, vizStatus, vizWarp } from "./viz";
 
-const display = new URLSearchParams(location.search).get("view") === "display";
+const view = new URLSearchParams(location.search).get("view");
+const viz = view === "viz" || location.pathname === "/viz";
+const display = viz || view === "display";
 const BUDGET_MS = 1000 / 60;
 
 export function App() {
-  const conn = connect(display ? { rate: 60, points: 256 } : { rate: 30, points: 128 });
+  const conn = viz ? connect(null, onAudio) : connect(display ? { rate: 60, points: 256 } : { rate: 30, points: 128 });
   document.documentElement.classList.toggle("display", display);
+  document.documentElement.classList.toggle("viz", viz);
   const mode = () => (display ? conn.state.mode : HudMode.Full);
   return (
-    <div class="hud" data-mode={mode()} style={{ opacity: display ? conn.state.hud_opacity || 1 : 1 }}>
-      <Show when={mode() === HudMode.Full}>
-        <Panel conn={conn} />
+    <>
+      <Show when={viz}>
+        <Canvas conn={conn} />
       </Show>
-      <Show when={mode() === HudMode.Compact}>
-        <Strip conn={conn} />
-      </Show>
-      <Show when={mode() === HudMode.Hidden}>
-        <div class="corner">
-          <Join url={conn.state.url} />
+      <div class="hud" data-mode={mode()} style={{ opacity: display ? conn.state.hud_opacity || 1 : 1 }}>
+        <Show when={mode() === HudMode.Full}>
+          <Panel conn={conn} />
+        </Show>
+        <Show when={mode() === HudMode.Compact}>
+          <Strip conn={conn} />
+        </Show>
+        <Show when={mode() === HudMode.Hidden}>
+          <div class="corner">
+            <Join url={conn.state.url} />
+          </div>
+        </Show>
+      </div>
+    </>
+  );
+}
+
+const MODES = [HudMode.Full, HudMode.Compact, HudMode.Hidden];
+
+function Canvas(props: { conn: Connection }) {
+  let canvas!: HTMLCanvasElement;
+  const [error, setError] = createSignal("");
+  const { state, send } = props.conn;
+  const keys: Record<string, () => void> = {
+    h: () => send({ action: "hud.mode", value: MODES[(MODES.indexOf(state.mode) + 1) % MODES.length] }),
+    n: () => send({ action: "preset.next" }),
+    r: () => send({ action: "preset.random" }),
+    a: () => send({ action: "art.next" }),
+    f: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()),
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
+    keys[e.key.toLowerCase()]?.();
+  };
+  onMount(() => {
+    window.addEventListener("keydown", onKey);
+    startViz(canvas, props.conn).catch((e) => setError(String(e?.message ?? e)));
+  });
+  onCleanup(() => window.removeEventListener("keydown", onKey));
+  return (
+    <>
+      <canvas class="viz" ref={canvas} onDblClick={() => keys.f()} />
+      <Show when={error() || vizStatus()}>
+        <div class="viz-status" classList={{ bad: !!error() }}>
+          {error() || vizStatus()}
         </div>
       </Show>
-    </div>
+    </>
   );
 }
 
@@ -47,23 +90,24 @@ function useTelemetry(conn: Connection) {
 function Panel(props: { conn: Connection }) {
   const { state, connected, send } = props.conn;
   const t = useTelemetry(props.conn);
+  const warpSource = () => (viz ? vizWarp() : state.art_warp_source);
   return (
     <aside class="panel">
       <header>
         <h1>V1Z</h1>
         <span class="dot" classList={{ on: connected() }} />
-        <span class="engine">{state.engine}</span>
+        <span class="engine">{viz ? `${state.engine || "MilkDrop 2.25c"} · WebGPU` : state.engine}</span>
         <Show when={display}>
           <span class="host">{state.host}</span>
         </Show>
       </header>
-      <Stats t={t()} output={state.output} />
+      <Stats t={t()} output={viz ? vizOutput() : state.output} />
       <div class="row audio">
         <Bar label="B" v={(t()?.bass ?? 0) / 2} />
         <Bar label="M" v={(t()?.mid ?? 0) / 2} />
         <Bar label="T" v={(t()?.treb ?? 0) / 2} />
         <Scope conn={props.conn} />
-        <span class="tag">{state.audio}</span>
+        <span class="tag">{viz ? vizAudio() : state.audio}</span>
       </div>
       <div class="row named">
         <button onClick={() => send({ action: "preset.next" })}>Next</button>
@@ -86,9 +130,9 @@ function Panel(props: { conn: Connection }) {
         <span class="name" title={state.art_image}>
           {state.art_image || "no artwork"}
         </span>
-        <Show when={state.art_warp_source}>
-          <span class="tag warp" classList={{ fallback: state.art_warp_source === "fallback" }} title="what drives the artwork warp">
-            warp: {state.art_warp_source}
+        <Show when={warpSource()}>
+          <span class="tag warp" classList={{ fallback: warpSource() === "fallback" }} title="what drives the artwork warp">
+            warp: {warpSource()}
           </span>
         </Show>
       </div>

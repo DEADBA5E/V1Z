@@ -13,8 +13,8 @@ pub use placeholder::Placeholder;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 use timer::Timer;
+use web_time::Instant;
 
 pub const DRM_FORMAT_ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
 pub const DRM_FORMAT_XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
@@ -44,19 +44,26 @@ pub struct Gpu {
 
 impl Gpu {
     pub fn new(compatible: Option<&wgpu::Surface<'_>>, instance: &wgpu::Instance) -> anyhow::Result<Self> {
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        pollster::block_on(Self::request(compatible, instance))
+    }
+
+    pub async fn request(compatible: Option<&wgpu::Surface<'_>>, instance: &wgpu::Instance) -> anyhow::Result<Self> {
+        let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: compatible,
             force_fallback_adapter: false,
             apply_limit_buckets: false,
-        }))?;
+        })
+        .await?;
         let wanted = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::FLOAT32_FILTERABLE;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("v1z"),
-            required_features: adapter.features() & wanted,
-            required_limits: adapter.limits(),
-            ..Default::default()
-        }))?;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("v1z"),
+                required_features: adapter.features() & wanted,
+                required_limits: adapter.limits(),
+                ..Default::default()
+            })
+            .await?;
         Ok(Self { adapter, device, queue })
     }
 
@@ -175,6 +182,10 @@ pub struct Compositor {
 
 impl Compositor {
     pub fn new(opts: Options) -> anyhow::Result<Self> {
+        pollster::block_on(Self::create(opts))
+    }
+
+    pub async fn create(opts: Options) -> anyhow::Result<Self> {
         let Options { target, size, scene_size, frame_latency } = opts;
         #[cfg(target_os = "linux")]
         let mut kms_target = None;
@@ -202,7 +213,7 @@ impl Compositor {
             Target::Window { instance, surface, refresh_mhz } => (instance, Some(surface), size, 1e6 / refresh_mhz.max(1) as f64),
             Target::Headless => (instance(), None, size, 1000.0 / 60.0),
         };
-        let gpu = Gpu::new(surface.as_ref(), &instance)?;
+        let gpu = Gpu::request(surface.as_ref(), &instance).await?;
         let info = gpu.adapter.get_info();
         eprintln!("render: {} ({:?}, {})", info.name, info.backend, info.driver_info);
 
@@ -300,6 +311,10 @@ impl Compositor {
         self.period_ms
     }
 
+    pub fn set_period_ms(&mut self, ms: f64) {
+        self.period_ms = ms;
+    }
+
     pub fn scene_texture(&self) -> &wgpu::Texture {
         &self.scene
     }
@@ -340,6 +355,10 @@ impl Compositor {
     pub fn next_artwork(&mut self) -> Option<&Path> {
         self.art.next(&self.gpu.device, &self.gpu.queue);
         self.art.current()
+    }
+
+    pub fn show_artwork(&mut self, path: &Path) -> bool {
+        self.art.show(&self.gpu.device, &self.gpu.queue, path)
     }
 
     pub fn artwork(&self) -> (Option<&Path>, usize) {

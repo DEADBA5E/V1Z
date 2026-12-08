@@ -1,9 +1,11 @@
+mod files;
 mod hub;
 pub mod protocol;
 mod server;
 #[cfg(all(feature = "wpe", target_os = "linux"))]
 pub mod webview;
 
+pub use files::Files;
 pub use hub::{Hub, LOG_LINES};
 pub use protocol::{Action, HudMode, Level, State, Telemetry};
 pub use server::{downsample, router, spawn};

@@ -8,6 +8,11 @@ export enum Level {
 	Error = "error",
 }
 
+export interface AudioWindow {
+	left: Uint8Array;
+	right: Uint8Array;
+}
+
 export interface LogLine {
 	seq: number;
 	time: number;
@@ -85,6 +90,7 @@ export type Action =
 	| { action: "hud.mode", value: HudMode }
 	| { action: "telemetry.subscribe", value: Subscribe }
 	| { action: "telemetry.unsubscribe", value?: undefined }
+	| { action: "audio.subscribe", value: boolean }
 	| { action: "preset.next", value?: undefined }
 	| { action: "preset.random", value?: undefined }
 	| { action: "preset.auto", value: boolean }
@@ -107,7 +113,8 @@ export type ServerMessage =
 	| { type: "patch", data: Partial<State> }
 	| { type: "logs", data: LogLine[] }
 	| { type: "log", data: LogLine }
-	| { type: "telemetry", data: Telemetry };
+	| { type: "telemetry", data: Telemetry }
+	| { type: "audio", data: AudioWindow };
 
 /**
  * Custom JSON reviver and replacer functions for dynamic data transformation

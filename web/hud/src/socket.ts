@@ -1,7 +1,7 @@
 import { decode, encode } from "@msgpack/msgpack";
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import type { Action, LogLine, ServerMessage, State, Telemetry } from "./gen/protocol";
+import type { Action, AudioWindow, LogLine, ServerMessage, State, Telemetry } from "./gen/protocol";
 import { ArtEffect, HudMode } from "./gen/protocol";
 
 export const PROTOCOL_VERSION = 1;
@@ -45,7 +45,7 @@ const emptyState: State = {
   hud_opacity: 1,
 };
 
-export function connect(opts: { rate: number; points: number }) {
+export function connect(opts: { rate: number; points: number } | null, audio?: (w: AudioWindow) => void) {
   const [state, setState] = createStore<State>({ ...emptyState });
   const [logs, setLogs] = createSignal<LogLine[]>([]);
   const [connected, setConnected] = createSignal(false);
@@ -63,7 +63,8 @@ export function connect(opts: { rate: number; points: number }) {
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {
       setConnected(true);
-      send({ action: "telemetry.subscribe", value: opts });
+      if (opts) send({ action: "telemetry.subscribe", value: opts });
+      if (audio) send({ action: "audio.subscribe", value: true });
     };
     ws.onclose = () => {
       setConnected(false);
@@ -88,6 +89,9 @@ export function connect(opts: { rate: number; points: number }) {
           telemetry = m.data;
           listeners.forEach((f) => f(m.data));
           break;
+        case "audio":
+          audio?.(m.data);
+          break;
       }
     };
   };
@@ -99,6 +103,10 @@ export function connect(opts: { rate: number; points: number }) {
     connected,
     send,
     latest: () => telemetry,
+    publish: (t: Telemetry) => {
+      telemetry = t;
+      listeners.forEach((f) => f(t));
+    },
     onTelemetry: (f: (t: Telemetry) => void) => {
       listeners.add(f);
       return () => listeners.delete(f);

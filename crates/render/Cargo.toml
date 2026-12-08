@@ -12,6 +12,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 pollster.workspace = true
 png = "0.17"
 wgpu.workspace = true
+web-time = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ash.workspace = true

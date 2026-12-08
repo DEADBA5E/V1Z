@@ -103,7 +103,13 @@ fn main() -> anyhow::Result<()> {
         hud_opacity: 1.0,
         ..Default::default()
     });
-    hud::spawn(hub.clone(), SocketAddr::from(([0, 0, 0, 0], args.port)))?;
+    let files = hud::Files {
+        milkdrop_data: PathBuf::from(milkdrop::DATA_DIR).join("data"),
+        milkdrop_textures: textures(&args),
+        presets: args.presets.clone(),
+        art: art_files(&args.art),
+    };
+    hud::spawn(hub.clone(), SocketAddr::from(([0, 0, 0, 0], args.port)), files)?;
     hub.log("v1z", Level::Info, format!("HUD at http://{ip}:{}/", args.port));
 
     let quit = Arc::new(AtomicBool::new(false));
@@ -186,7 +192,11 @@ fn look(s: &State) -> render::art::Look {
     }
 }
 
-fn load_artwork(comp: &mut Compositor, paths: &[PathBuf], hub: &Hub) {
+fn textures(args: &Args) -> PathBuf {
+    args.textures.clone().unwrap_or_else(|| args.presets.with_file_name("Textures"))
+}
+
+fn art_files(paths: &[PathBuf]) -> Vec<PathBuf> {
     let mut files = vec![];
     for p in paths {
         match std::fs::read_dir(p) {
@@ -196,7 +206,11 @@ fn load_artwork(comp: &mut Compositor, paths: &[PathBuf], hub: &Hub) {
     }
     files.retain(|f| f.extension().is_some_and(|e| ["png", "jpg", "jpeg"].iter().any(|x| e.eq_ignore_ascii_case(x))));
     files.sort();
-    for f in files {
+    files
+}
+
+fn load_artwork(comp: &mut Compositor, paths: &[PathBuf], hub: &Hub) {
+    for f in art_files(paths) {
         let t0 = Instant::now();
         match render::art::load(&f) {
             Ok(img) => {
@@ -278,8 +292,7 @@ fn run(
         Visual::Milkdrop => {
             let log_hub = hub.clone();
             let pcm = audio::Pcm::spawn(args.pcm.clone(), move |m| log_hub.log("audio", Level::Info, m));
-            let textures = args.textures.clone().unwrap_or_else(|| args.presets.with_file_name("Textures"));
-            let root = engine::milkdrop_root(&std::env::current_dir()?, &textures)?;
+            let root = engine::milkdrop_root(&std::env::current_dir()?, &textures(args))?;
             hub.update(|s| s.audio = "test pulse".into());
             Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed)?))
         }

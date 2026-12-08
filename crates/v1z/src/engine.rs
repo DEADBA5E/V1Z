@@ -210,6 +210,9 @@ impl MilkScene {
 
     fn render(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, info: &FrameInfo) {
         let window = self.pcm.window(milkdrop::window_size());
+        if let Some((l, r)) = &window {
+            self.hub.publish_audio(l, r);
+        }
         if window.is_some() != self.live {
             self.live = window.is_some();
             let source = if self.live { "recorder PCM" } else { "test pulse" };

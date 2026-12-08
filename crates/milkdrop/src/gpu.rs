@@ -104,6 +104,15 @@ struct Done {
     pipelines: Vec<Built>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn spawn_worker(shared: Arc<Shared>, jobs: mpsc::Receiver<Job>, done: mpsc::Sender<Done>) {
+    std::thread::Builder::new().name("milkdrop-shaders".into()).spawn(move || worker(shared, jobs, done)).expect("spawn shader worker");
+}
+
+#[cfg(target_arch = "wasm32")]
+fn spawn_worker(_: Arc<Shared>, _: mpsc::Receiver<Job>, _: mpsc::Sender<Done>) {}
+
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn worker(shared: Arc<Shared>, jobs: mpsc::Receiver<Job>, done: mpsc::Sender<Done>) {
     for job in jobs {
         let shader = shared.pixel_shader(&job.spirv).map(Arc::new);
@@ -239,11 +248,14 @@ impl D3d9Gpu {
         let black3d = dummy(true, [0; 4]);
         let black2d = dummy(false, [0; 4]);
         let encoder = Some(device.create_command_encoder(&Default::default()));
+        #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
         let shared = Arc::new(Shared::new(device.clone(), uniform_layout));
         let (jobs, rx) = mpsc::channel();
         let (tx, done) = mpsc::channel();
-        let w = shared.clone();
-        std::thread::Builder::new().name("milkdrop-shaders".into()).spawn(move || worker(w, rx, tx)).expect("spawn shader worker");
+        let sync = cfg!(target_arch = "wasm32") || std::env::var_os("MILKDROP_SYNC_SHADERS").is_some();
+        if !sync {
+            spawn_worker(shared.clone(), rx, tx);
+        }
         Self {
             device,
             queue,
@@ -254,7 +266,7 @@ impl D3d9Gpu {
             templates: vec![],
             jobs,
             done,
-            sync: std::env::var_os("MILKDROP_SYNC_SHADERS").map(|_| HashMap::new()),
+            sync: sync.then(HashMap::new),
             by_hash: HashMap::new(),
             alias: HashMap::new(),
             groups: HashMap::new(),
@@ -522,7 +534,7 @@ impl D3d9Gpu {
     }
 
     pub fn present(&mut self) {
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         self.flush();
         self.stats.replay_us += t0.elapsed().as_micros() as u64;
     }
@@ -680,7 +692,7 @@ impl D3d9Gpu {
     }
 
     pub fn draw(&mut self, d: &Draw) {
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         self.draw_inner(d);
         self.stats.replay_us += t0.elapsed().as_micros() as u64;
     }

@@ -18,7 +18,7 @@ mod assets {
     include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 }
 
-pub fn router(hub: Arc<Hub>) -> Router {
+pub fn router(hub: Arc<Hub>, files: crate::Files) -> Router {
     Router::new()
         .route("/ws", get(ws))
         .route("/api/state", get(state))
@@ -27,14 +27,15 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/api/qr.svg", get(qr))
         .fallback(static_file)
         .with_state(hub)
+        .merge(crate::files::router(files))
 }
 
-pub fn spawn(hub: Arc<Hub>, addr: SocketAddr) -> anyhow::Result<std::thread::JoinHandle<()>> {
+pub fn spawn(hub: Arc<Hub>, addr: SocketAddr, files: crate::Files) -> anyhow::Result<std::thread::JoinHandle<()>> {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("hud").build()?;
     let listener = rt.block_on(tokio::net::TcpListener::bind(addr))?;
     Ok(std::thread::Builder::new().name("hud-server".into()).spawn(move || {
         rt.block_on(async move {
-            if let Err(e) = axum::serve(listener, router(hub)).await {
+            if let Err(e) = axum::serve(listener, router(hub, files)).await {
                 eprintln!("hud: server stopped: {e}");
             }
         })
@@ -97,6 +98,7 @@ fn content_type(path: &str) -> &'static str {
         Some("png") => "image/png",
         Some("json") => "application/json",
         Some("woff2") => "font/woff2",
+        Some("wasm") => "application/wasm",
         _ => "application/octet-stream",
     }
 }
@@ -111,7 +113,7 @@ fn apply(hub: &Hub, action: Action) {
         Action::ArtWarp(v) => hub.update(|s| s.art_warp = v.clamp(0.0, 1.0)),
         Action::ArtGrade(v) => hub.update(|s| s.art_grade = v.clamp(0.0, 1.0)),
         Action::HudOpacity(v) => hub.update(|s| s.hud_opacity = v.clamp(0.1, 1.0)),
-        Action::TelemetrySubscribe(_) | Action::TelemetryUnsubscribe => {}
+        Action::TelemetrySubscribe(_) | Action::TelemetryUnsubscribe | Action::AudioSubscribe(_) => {}
         other => hub.act(other),
     }
 }
@@ -146,6 +148,7 @@ async fn client(socket: WebSocket, hub: Arc<Hub>, json: bool) {
     };
     let mut events = hub.subscribe_events();
     let mut telemetry = hub.subscribe_telemetry();
+    let mut audio: Option<tokio::sync::watch::Receiver<_>> = None;
     let hello = [
         ServerMessage::Hello { version: PROTOCOL_VERSION },
         ServerMessage::State(hub.state()),
@@ -178,10 +181,18 @@ async fn client(socket: WebSocket, hub: Arc<Hub>, json: bool) {
                         telemetry.mark_changed();
                     }
                     Some(Action::TelemetryUnsubscribe) => sub = None,
+                    Some(Action::AudioSubscribe(on)) => audio = on.then(|| hub.subscribe_audio()),
                     Some(a) => apply(&hub, a),
                     None => {}
                 }
                 continue;
+            },
+            r = async { audio.as_mut().unwrap().changed().await }, if audio.is_some() => {
+                if r.is_err() {
+                    break;
+                }
+                let Some(w) = audio.as_mut().unwrap().borrow_and_update().clone() else { continue };
+                frame(&ServerMessage::Audio((*w).clone()))
             },
             r = async { sleep_until(next).await; telemetry.changed().await }, if sub.is_some() => {
                 if r.is_err() {

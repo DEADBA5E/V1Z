@@ -102,6 +102,16 @@ pub struct Telemetry {
 }
 
 #[typeshare]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioWindow {
+    #[typeshare(serialized_as = "Uint8Array")]
+    pub left: ByteBuf,
+    #[typeshare(serialized_as = "Uint8Array")]
+    pub right: ByteBuf,
+}
+
+#[typeshare]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "lowercase")]
 pub enum ServerMessage {
@@ -111,6 +121,7 @@ pub enum ServerMessage {
     Logs(Vec<LogLine>),
     Log(LogLine),
     Telemetry(Telemetry),
+    Audio(AudioWindow),
 }
 
 #[typeshare]
@@ -131,6 +142,8 @@ pub enum Action {
     TelemetrySubscribe(Subscribe),
     #[serde(rename = "telemetry.unsubscribe")]
     TelemetryUnsubscribe,
+    #[serde(rename = "audio.subscribe")]
+    AudioSubscribe(bool),
     #[serde(rename = "preset.next")]
     PresetNext,
     #[serde(rename = "preset.random")]

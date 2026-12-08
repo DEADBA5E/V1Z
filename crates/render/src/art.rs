@@ -138,7 +138,11 @@ pub struct Image {
 }
 
 pub fn load(path: &Path) -> anyhow::Result<Image> {
-    let img = image::open(path)?.to_rgba8();
+    decode(&std::fs::read(path)?, path)
+}
+
+pub fn decode(bytes: &[u8], path: &Path) -> anyhow::Result<Image> {
+    let img = image::load_from_memory(bytes)?.to_rgba8();
     let (w, h) = img.dimensions();
     let palette = extract_palette(img.as_raw(), w, h);
     let mut premul = img.clone();
@@ -559,7 +563,18 @@ impl ArtLayer {
         if self.images.is_empty() {
             return;
         }
-        let i = self.idx.map_or(0, |i| (i + 1) % self.images.len());
+        self.select(device, queue, self.idx.map_or(0, |i| (i + 1) % self.images.len()));
+    }
+
+    pub fn show(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, path: &Path) -> bool {
+        let Some(i) = self.images.iter().position(|img| img.path == path) else { return false };
+        if self.idx != Some(i) {
+            self.select(device, queue, i);
+        }
+        true
+    }
+
+    fn select(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, i: usize) {
         self.idx = Some(i);
         let img = &self.images[i];
         let tex = art_texture(device, queue, img);

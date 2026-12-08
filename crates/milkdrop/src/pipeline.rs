@@ -222,7 +222,7 @@ impl Shared {
     fn create_module(&self, code: &str) -> Result<wgpu::ShaderModule, String> {
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(code.into()) });
-        match pollster::block_on(scope.pop()) {
+        match validation(scope) {
             Some(e) => Err(format!("shader module: {e}")),
             None => Ok(module),
         }
@@ -344,10 +344,21 @@ impl Shared {
             multiview_mask: None,
             cache: None,
         });
-        if let Some(e) = pollster::block_on(scope.pop()) {
+        if let Some(e) = validation(scope) {
             return Err(format!("pipeline: {e}\n{vs_code}"));
         }
         let slots = bindings.iter().map(|&(binding, want3d, _)| Slot { binding, want3d }).collect();
         Ok(Pipeline { pipeline, group, slots, constants: bindings.iter().any(|b| b.0 == 32) })
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn validation(scope: wgpu::ErrorScopeGuard) -> Option<wgpu::Error> {
+    pollster::block_on(scope.pop())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn validation(scope: wgpu::ErrorScopeGuard) -> Option<wgpu::Error> {
+    drop(scope);
+    None
 }

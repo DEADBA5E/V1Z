@@ -25,21 +25,32 @@ const PORT: &[&str] = &[
 ];
 const FLOAT: &[&str] = &["-ffp-contract=off", "-fno-fast-math"];
 
-fn main() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let cpp = root.join("cpp");
-    let third = root.join("../../third_party");
-    let md2 = third.join("milkdrop2/vis_milk2");
-    let eval = third.join("projectm-eval");
-    let vkd3d = vkd3d_include();
-    println!("cargo:rerun-if-changed=cpp");
-    println!("cargo:rerun-if-changed=../../third_party/milkdrop2");
-    println!("cargo:rerun-if-env-changed=VKD3D_PREFIX");
+struct Toolchain {
+    wasm: bool,
+    vkd3d: PathBuf,
+}
 
-    let windows_includes = [cpp.join("compat/win32"), third.join("dxvk-native/windows"), third.join("dxvk-native/directx"), vkd3d.clone()];
-    let base = |cxx: bool| {
+impl Toolchain {
+    fn build(&self, cxx: bool) -> cc::Build {
         let mut b = cc::Build::new();
-        b.cpp(cxx).compiler(if cxx { "clang++" } else { "clang" }).opt_level(2).warnings(false).flag("-w");
+        b.cpp(cxx).opt_level(2).warnings(false).flag("-w");
+        if self.wasm {
+            b.compiler(env_path("WASM_CLANG", "/opt/homebrew/opt/llvm/bin/clang"))
+                .archiver(env_path("WASM_AR", "/opt/homebrew/opt/llvm/bin/llvm-ar"))
+                .target("wasm32-wasip1")
+                .flag("--target=wasm32-wasip1")
+                .flag(format!("--sysroot={}", wasi_sysroot().display()))
+                .flag("-fno-exceptions")
+                .flag("-D_WASI_EMULATED_SIGNAL")
+                .flag("-D_WASI_EMULATED_MMAN")
+                .flag("-D_WASI_EMULATED_PROCESS_CLOCKS");
+            if cxx {
+                b.flag(format!("-isystem{}", wasi_runtimes().join("include/wasm32-wasip1/c++/v1").display()));
+                b.flag(format!("-isystem{}", wasi_runtimes().join("include/c++/v1").display()));
+            }
+        } else {
+            b.compiler(if cxx { "clang++" } else { "clang" });
+        }
         for f in FLOAT {
             b.flag(f);
         }
@@ -47,7 +58,37 @@ fn main() {
             b.std("c++17");
         }
         b
-    };
+    }
+}
+
+fn env_path(var: &str, default: &str) -> PathBuf {
+    println!("cargo:rerun-if-env-changed={var}");
+    std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(default))
+}
+
+fn wasi_sysroot() -> PathBuf {
+    env_path("WASI_SYSROOT", "/opt/homebrew/opt/wasi-libc/share/wasi-sysroot")
+}
+
+fn wasi_runtimes() -> PathBuf {
+    env_path("WASI_RUNTIMES", "/opt/homebrew/opt/wasi-runtimes/share/wasi-sysroot")
+}
+
+fn main() {
+    let wasm = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let cpp = root.join("cpp");
+    let third = root.join("../../third_party");
+    let md2 = third.join("milkdrop2/vis_milk2");
+    let eval = third.join("projectm-eval");
+    let vkd3d = if wasm { env_path("VKD3D_SRC", &format!("{}/src/V1Z-deps/vkd3d-dl/vkd3d-2.2", std::env::var("HOME").unwrap())).join("include") } else { vkd3d_include() };
+    let tc = Toolchain { wasm, vkd3d: vkd3d.clone() };
+    println!("cargo:rerun-if-changed=cpp");
+    println!("cargo:rerun-if-changed=../../third_party/milkdrop2");
+    println!("cargo:rerun-if-env-changed=VKD3D_PREFIX");
+
+    let windows_includes = [cpp.join("compat/win32"), third.join("dxvk-native/windows"), third.join("dxvk-native/directx"), vkd3d.clone()];
+    let base = |cxx: bool| tc.build(cxx);
 
     let mut md = base(true);
     md.flag("-include")
@@ -86,7 +127,47 @@ fn main() {
     }
     c.compile("projectm-eval");
 
-    link_vkd3d();
+    if wasm {
+        build_vkd3d_wasm(&tc, &cpp);
+        link_wasi();
+    } else {
+        link_vkd3d();
+    }
+}
+
+fn build_vkd3d_wasm(tc: &Toolchain, cpp: &Path) {
+    let src = tc.vkd3d.parent().unwrap().to_path_buf();
+    let spirv = env_path("SPIRV_INCLUDE", &format!("{}/src/V1Z-deps/web-spike/include", std::env::var("HOME").unwrap()));
+    let mut b = tc.build(false);
+    b.std("gnu99")
+        .define("HAVE_CONFIG_H", None)
+        .define("LIBVKD3D_SHADER_SOURCE", None)
+        .define("VKD3D_DEBUG_ENV", "VKD3D_SHADER_DEBUG")
+        .include(cpp.join("wasm/vkd3d"))
+        .include(src.join("include"))
+        .include(src.join("include/private"))
+        .include(src.join("libs/vkd3d-shader"))
+        .flag(format!("-isystem{}", spirv.display()));
+    let shader = src.join("libs/vkd3d-shader");
+    let mut files: Vec<_> = std::fs::read_dir(&shader).expect("VKD3D_SRC: vkd3d 2.2 source tree").flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "c")).collect();
+    files.sort();
+    b.files(files);
+    for f in ["debug.c", "memory.c", "string.c"] {
+        b.file(src.join("libs/vkd3d-common").join(f));
+    }
+    b.compile("vkd3d-shader");
+}
+
+fn link_wasi() {
+    let sysroot = wasi_sysroot();
+    let runtimes = wasi_runtimes();
+    println!("cargo:rustc-link-search=native={}", sysroot.join("lib/wasm32-wasip1").display());
+    println!("cargo:rustc-link-search=native={}", runtimes.join("lib/wasm32-wasip1").display());
+    let builtins = runtimes.join("../wasi-runtimes/lib/wasm32-unknown-wasip1");
+    println!("cargo:rustc-link-search=native={}", builtins.display());
+    for lib in ["c++", "c++abi", "c", "wasi-emulated-signal", "wasi-emulated-mman", "wasi-emulated-process-clocks", "clang_rt.builtins"] {
+        println!("cargo:rustc-link-lib=static={lib}");
+    }
 }
 
 fn vkd3d_lib() -> pkg_config::Library {

@@ -12,6 +12,7 @@ naga = { version = "31", features = ["spv-in", "wgsl-out"] }
 pollster.workspace = true
 render = { path = "../render" }
 wgpu.workspace = true
+web-time = "1"
 
 [dev-dependencies]
 png = "0.17"
