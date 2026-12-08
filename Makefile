@@ -18,7 +18,20 @@ else
 ALL      := backend
 endif
 
+V1Z_RS    := target/release/v1z
+V1Z_ARGS  ?= --connector HDMI-A-2 --art $$HOME/v1z-rust/assets/artwork --art $$HOME/hud-spike/src/assets/cover-angles.jpg
+
+ifeq ($(UNAME),Darwin)
+RS_FEATURES :=
+VKD3D_PREFIX ?= $(HOME)/src/V1Z-deps/prefix
+else
+RS_FEATURES := --features wpe
+VKD3D_PREFIX ?= $(HOME)/v1z-rust-deps/prefix
+endif
+export VKD3D_PREFIX
+
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
+.PHONY: hud-web viz-web v1z-rs nuc-rs nuc-restore
 
 all: $(ALL)
 
@@ -30,6 +43,10 @@ help:
 	@printf "  make run-backend  Build and run v1z in a window (development)\n"
 	@printf "  make install      Linux: install v1z and its systemd user unit\n"
 	@printf "  make deploy       Sync to $(NUC), build, install and restart v1z there\n"
+	@printf "  make viz-web      Build the browser renderer (WebAssembly + WebGPU) into the HUD at /viz\n"
+	@printf "  make v1z-rs       Build the Rust visualizer ($(V1Z_RS)) with the embedded HUD\n"
+	@printf "  make nuc-rs       Sync to $(NUC), build, take the projector and run the Rust visualizer\n"
+	@printf "  make nuc-restore  Stop the Rust visualizer on $(NUC) and restart the normal stack\n"
 	@printf "  make clean        Remove app and backend builds (keeps projectM)\n"
 	@printf "  make distclean    Remove everything under build/ and .build/\n"
 
@@ -81,3 +98,26 @@ clean:
 
 distclean:
 	rm -rf build .build frontend/.build
+
+web/hud/node_modules: web/hud/package-lock.json
+	cd web/hud && npm ci
+
+WASM_BINDGEN ?= $(HOME)/.cargo/bin/wasm-bindgen
+VIZ_OUT      := web/hud/public/viz
+
+viz-web:
+	cargo build -p web --target wasm32-unknown-unknown --profile web
+	$(WASM_BINDGEN) --target web --no-typescript --out-dir $(VIZ_OUT) target/wasm32-unknown-unknown/web/web.wasm
+
+hud-web: web/hud/node_modules
+	cd web/hud && npm run build
+
+v1z-rs:
+	PKG_CONFIG_PATH=$(WPE_PREFIX)/lib/pkgconfig cargo build --release -p v1z $(RS_FEATURES)
+
+nuc-rs: viz-web hud-web
+	rsync -a --delete --exclude .git --exclude /target --exclude node_modules --exclude /build --exclude /run --exclude /third_party/projectm ./ $(NUC):v1z-rust/
+	ssh $(NUC) 'cd v1z-rust && PATH=$$HOME/.cargo/bin:$$PATH make v1z-rs WPE_PREFIX=$$HOME/hud-spike/deps/wpe-prefix && crates/v1z/nuc.sh start $(V1Z_ARGS)'
+
+nuc-restore:
+	ssh $(NUC) 'v1z-rust/crates/v1z/nuc.sh restore'

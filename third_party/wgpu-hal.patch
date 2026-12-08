@@ -1,0 +1,9 @@
+205,208c205,207
+<         unsafe {
+<             acquire_drm_display_instance
+<                 .acquire_drm_display(physical_device, fd, display)
+<                 .expect("Failed to acquire drm display")
+---
+>         if let Err(e) = unsafe { acquire_drm_display_instance.acquire_drm_display(physical_device, fd, display) } {
+>             log::warn!("vkAcquireDrmDisplayEXT failed ({e:?}); continuing with plain VK_KHR_display");
+>             eprintln!("wgpu-hal(patched): vkAcquireDrmDisplayEXT failed ({e:?}); continuing with plain VK_KHR_display");

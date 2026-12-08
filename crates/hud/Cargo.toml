@@ -1,0 +1,27 @@
+[package]
+name = "hud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+links = "hud"
+
+[features]
+wpe = []
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+futures-util = "0.3"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+render = { path = "../render" }
+rmp-serde = "1"
+serde.workspace = true
+serde_bytes = "0.11"
+serde_json.workspace = true
+tokio.workspace = true
+tower-http = { version = "0.6", features = ["fs"] }
+typeshare = "1"
+
+[build-dependencies]
+cc.workspace = true
+pkg-config = "0.3"
