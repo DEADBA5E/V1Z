@@ -1,5 +1,3 @@
-#include <windows.h>
-
 #include <dirent.h>
 #include <fnmatch.h>
 #ifdef __APPLE__
@@ -14,6 +12,8 @@
 #include <cwctype>
 #include <string>
 #include <vector>
+
+#include <windows.h>
 
 #undef min
 #undef max

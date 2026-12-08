@@ -69,6 +69,7 @@ pub struct MilkScene {
     trace: Vec<String>,
     switches: u64,
     switch_missed: u64,
+    slow: (Option<Instant>, u32),
 }
 
 #[derive(Default)]
@@ -138,7 +139,7 @@ impl MilkScene {
             s.auto_switch = true;
             s.switch_seconds = switch_seconds;
         });
-        let mut me = Self { md, pcm, library, hub, auto: true, switch_seconds, blend, last_switch: Instant::now(), live: false, cost: Cost::default(), window: None, warp: vec![], trace: vec![], switches: 0, switch_missed: 0 };
+        let mut me = Self { md, pcm, library, hub, auto: true, switch_seconds, blend, last_switch: Instant::now(), live: false, cost: Cost::default(), window: None, warp: vec![], trace: vec![], switches: 0, switch_missed: 0, slow: (None, 0) };
         me.switch(false, 0.0);
         Ok(me)
     }
@@ -159,6 +160,15 @@ impl MilkScene {
                 Err(e) => self.hub.log("milkdrop", Level::Warn, format!("skipping {name}: {e:#}")),
             }
         }
+    }
+
+    fn slow_due(&mut self) -> bool {
+        if self.slow.0.is_some_and(|t| t.elapsed().as_secs() < 5) {
+            self.slow.1 += 1;
+            return false;
+        }
+        self.slow.0 = Some(Instant::now());
+        true
     }
 
     pub fn observe(&mut self, missed: u64) {
@@ -228,12 +238,16 @@ impl MilkScene {
         if self.window.is_some() {
             self.trace.push(format!("{ms:.0}/{:.0}", (after.replay_us - before.replay_us) as f64 / 1000.0));
         }
-        if ms > 20.0 {
+        if ms > 20.0 && self.slow_due() {
             self.hub.log(
                 "milkdrop",
                 Level::Warn,
                 format!(
-                    "slow frame {ms:.0} ms (replay {:.1} ms, {} draws): {} new shaders, {} built here, {} waited",
+                    "slow frame {ms:.0} ms{} (replay {:.1} ms, {} draws): {} new shaders, {} built here, {} waited",
+                    match std::mem::take(&mut self.slow.1) {
+                        0 => String::new(),
+                        n => format!(" (+{n} more in 5 s)"),
+                    },
                     (after.replay_us - before.replay_us) as f64 / 1000.0,
                     after.draws - before.draws,
                     after.shaders - before.shaders,

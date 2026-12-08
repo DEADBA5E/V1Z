@@ -44,6 +44,8 @@ struct Args {
     scene: (u32, u32),
     #[arg(long, default_value_t = 8790)]
     port: u16,
+    #[arg(long, help = "Remote URL for the HUD QR code (default: http://<LAN IP>:<port>/)")]
+    url: Option<String>,
     #[arg(long, default_value_t = 2.0)]
     hud_scale: f64,
     #[arg(long, default_value_t = 2, help = "Frames the renderer may queue ahead of the display")]
@@ -91,7 +93,7 @@ fn main() -> anyhow::Result<()> {
     let ip = hud::lan_ip().map(|ip| ip.to_string()).unwrap_or_else(|| "localhost".into());
     let host = std::fs::read_to_string("/etc/hostname").map(|h| h.trim().to_string()).unwrap_or_else(|_| ip.clone());
     let (hub, actions) = Hub::new(State {
-        url: format!("http://{ip}:{}/", args.port),
+        url: args.url.clone().unwrap_or_else(|| format!("http://{ip}:{}/", args.port)),
         host,
         scene: "placeholder".into(),
         engine: "placeholder".into(),
