@@ -1,0 +1,21 @@
+[package]
+name = "render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytemuck.workspace = true
+half = "2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+pollster.workspace = true
+png = "0.17"
+wgpu.workspace = true
+web-time = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ash.workspace = true
+drm.workspace = true
+libc.workspace = true
+wgpu = { workspace = true, features = ["drm"] }

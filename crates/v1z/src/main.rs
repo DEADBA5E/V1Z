@@ -1,0 +1,375 @@
+mod audio;
+mod engine;
+mod pointer;
+mod presets;
+mod telemetry;
+#[cfg(target_os = "macos")]
+mod window;
+
+type Resize = Arc<std::sync::Mutex<Option<(u32, u32)>>>;
+
+use clap::{Parser, ValueEnum};
+use hud::{Action, Hub, Level, State};
+use engine::{Engine, MilkScene};
+use render::{Compositor, Mailbox, Options, OverlaySink, Placeholder, Target};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Visual {
+    Milkdrop,
+    Placeholder,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Output {
+    Kms,
+    Window,
+    Headless,
+}
+
+#[derive(Parser, Debug, Clone)]
+#[command(about = "V1Z visualizer: renders to the projector with the HUD on top")]
+struct Args {
+    #[arg(long, value_enum, default_value_t = if cfg!(target_os = "linux") { Output::Kms } else { Output::Window })]
+    output: Output,
+    #[arg(long)]
+    connector: Option<String>,
+    #[arg(long, value_parser = size, default_value = "3840x2160")]
+    size: (u32, u32),
+    #[arg(long, value_parser = size, default_value = "1920x1080")]
+    scene: (u32, u32),
+    #[arg(long, default_value_t = 8790)]
+    port: u16,
+    #[arg(long, help = "Remote URL for the HUD QR code (default: http://<LAN IP>:<port>/)")]
+    url: Option<String>,
+    #[arg(long, default_value_t = 2.0)]
+    hud_scale: f64,
+    #[arg(long, default_value_t = 2, help = "Frames the renderer may queue ahead of the display")]
+    frame_latency: u32,
+    #[arg(long)]
+    no_webview: bool,
+    #[arg(long)]
+    frames: Option<u64>,
+    #[arg(long, default_value = "shots")]
+    shots: PathBuf,
+    #[arg(long, value_enum, default_value_t = Visual::Milkdrop)]
+    engine: Visual,
+    #[arg(long, default_value_os_t = default_presets())]
+    presets: PathBuf,
+    #[arg(long, help = "MilkDrop textures (default: Textures next to the presets)")]
+    textures: Option<PathBuf>,
+    #[arg(long, default_value_os_t = home().join("Music/DEADCA7/onair/pcm.sock"))]
+    pcm: PathBuf,
+    #[arg(long, default_value_t = 30.0)]
+    switch_seconds: f32,
+    #[arg(long, default_value_t = 2.7)]
+    blend: f32,
+    #[arg(long, help = "Artwork image or directory of images (repeatable)", default_values_os_t = vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/artwork"))])]
+    art: Vec<PathBuf>,
+    #[arg(long, help = "Fixed seed for the preset order (default: random)")]
+    preset_seed: Option<u64>,
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+}
+
+fn default_presets() -> PathBuf {
+    let base = if cfg!(target_os = "macos") { "Library/Application Support/DEADCA7" } else { ".local/share/deadca7/visualizer" };
+    home().join(base).join("CreamOfTheCrop/Presets")
+}
+
+fn size(s: &str) -> Result<(u32, u32), String> {
+    let (w, h) = s.split_once('x').ok_or("expected WxH")?;
+    Ok((w.parse().map_err(|_| "bad width")?, h.parse().map_err(|_| "bad height")?))
+}
+
+fn main() -> anyhow::Result<()> {
+    let args = Args::parse();
+    let ip = hud::lan_ip().map(|ip| ip.to_string()).unwrap_or_else(|| "localhost".into());
+    let host = std::fs::read_to_string("/etc/hostname").map(|h| h.trim().to_string()).unwrap_or_else(|_| ip.clone());
+    let (hub, actions) = Hub::new(State {
+        url: args.url.clone().unwrap_or_else(|| format!("http://{ip}:{}/", args.port)),
+        host,
+        scene: "placeholder".into(),
+        engine: "placeholder".into(),
+        audio: "none".into(),
+        viz_opacity: 1.0,
+        art_opacity: 1.0,
+        art_warp: 0.8,
+        art_grade: 0.72,
+        hud_opacity: 1.0,
+        ..Default::default()
+    });
+    let files = hud::Files {
+        milkdrop_data: PathBuf::from(milkdrop::DATA_DIR).join("data"),
+        milkdrop_textures: textures(&args),
+        presets: args.presets.clone(),
+        art: art_files(&args.art),
+    };
+    hud::spawn(hub.clone(), SocketAddr::from(([0, 0, 0, 0], args.port)), files)?;
+    hub.log("v1z", Level::Info, format!("HUD at http://{ip}:{}/", args.port));
+
+    let quit = Arc::new(AtomicBool::new(false));
+    let webview = cfg!(all(feature = "wpe", target_os = "linux")) && !args.no_webview && matches!(args.output, Output::Kms);
+    let mailbox = Mailbox::new();
+    let (ready_tx, ready_rx) = mpsc::channel::<Vec<u64>>();
+    {
+        let quit = quit.clone();
+        signals(move || {
+            quit.store(true, Ordering::Relaxed);
+            stop_webview(webview);
+        })?;
+    }
+
+    let overlay = overlay(webview, &mailbox);
+    let resize: Resize = Arc::default();
+    let start = {
+        let (args, hub, quit, resize) = (args.clone(), hub.clone(), quit.clone(), resize.clone());
+        move |target: Target, size: (u32, u32)| {
+            std::thread::Builder::new()
+                .name("render".into())
+                .spawn(move || {
+                    if let Err(e) = run(&args, &hub, actions, overlay, ready_tx, &quit, target, size, &resize) {
+                        eprintln!("v1z: {e:#}");
+                        hub.log("v1z", Level::Error, format!("render stopped: {e:#}"));
+                    }
+                    quit.store(true, Ordering::Relaxed);
+                    stop_webview(webview);
+                })
+                .expect("spawn render thread")
+        }
+    };
+    let render = match args.output {
+        Output::Kms => start(Target::Kms { connector: args.connector.clone() }, args.size),
+        Output::Headless => start(Target::Headless, args.size),
+        #[cfg(target_os = "macos")]
+        Output::Window => return window::run(quit, resize, start),
+        #[cfg(not(target_os = "macos"))]
+        Output::Window => anyhow::bail!("--output window is only available on macOS"),
+    };
+
+    #[cfg(all(feature = "wpe", target_os = "linux"))]
+    if webview {
+        if let Ok(mods) = ready_rx.recv() {
+            hud::webview::Webview::set_formats(render::DRM_FORMAT_ARGB8888, &mods);
+            let (w, h) = args.size;
+            let logical = ((w as f64 / args.hud_scale) as u32, (h as f64 / args.hud_scale) as u32);
+            let hub = hub.clone();
+            let url = format!("http://127.0.0.1:{}/?view=display", args.port);
+            hud::webview::Webview::run(&url, logical, args.hud_scale, mailbox, move |e| hub.log("webview", Level::Info, e));
+        }
+    }
+    drop(ready_rx);
+    let _ = render.join();
+    Ok(())
+}
+
+#[cfg(all(feature = "wpe", target_os = "linux"))]
+fn overlay(webview: bool, mailbox: &Arc<Mailbox>) -> Option<(Arc<Mailbox>, Arc<dyn OverlaySink>)> {
+    webview.then(|| (mailbox.clone(), Arc::new(hud::webview::Webview) as Arc<dyn OverlaySink>))
+}
+
+#[cfg(not(all(feature = "wpe", target_os = "linux")))]
+fn overlay(_: bool, _: &Arc<Mailbox>) -> Option<(Arc<Mailbox>, Arc<dyn OverlaySink>)> {
+    None
+}
+
+fn art_name(p: &std::path::Path) -> String {
+    p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn look(s: &State) -> render::art::Look {
+    render::art::Look {
+        opacity: if s.art { s.art_opacity } else { 0.0 },
+        warp: s.art_warp,
+        grade: s.art_grade,
+        viz: s.viz_opacity,
+        effect: s.art_effect.index(),
+        ..Default::default()
+    }
+}
+
+fn textures(args: &Args) -> PathBuf {
+    args.textures.clone().unwrap_or_else(|| args.presets.with_file_name("Textures"))
+}
+
+fn art_files(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut files = vec![];
+    for p in paths {
+        match std::fs::read_dir(p) {
+            Ok(dir) => files.extend(dir.flatten().map(|e| e.path())),
+            Err(_) => files.push(p.clone()),
+        }
+    }
+    files.retain(|f| f.extension().is_some_and(|e| ["png", "jpg", "jpeg"].iter().any(|x| e.eq_ignore_ascii_case(x))));
+    files.sort();
+    files
+}
+
+fn load_artwork(comp: &mut Compositor, paths: &[PathBuf], hub: &Hub) {
+    for f in art_files(paths) {
+        let t0 = Instant::now();
+        match render::art::load(&f) {
+            Ok(img) => {
+                hub.log("art", Level::Info, format!("{} {}x{} ({:.0} ms)", art_name(&f), img.width, img.height, t0.elapsed().as_secs_f64() * 1000.0));
+                comp.add_artwork(img);
+            }
+            Err(e) => hub.log("art", Level::Warn, format!("{}: {e:#}", f.display())),
+        }
+    }
+    let (current, count) = comp.artwork();
+    let name = current.map(art_name).unwrap_or_default();
+    hub.update(|s| {
+        s.art_image = name;
+        s.art_images = count as u32;
+        s.art = count > 0;
+    });
+}
+
+#[cfg(all(feature = "wpe", target_os = "linux"))]
+fn forward_pointer(e: pointer::Event, scale: f32) {
+    use hud::webview::{Pointer, Webview};
+    let (x, y, p) = match e {
+        pointer::Event::Move(x, y) => (x, y, Pointer::Move),
+        pointer::Event::Down(x, y) => (x, y, Pointer::Down),
+        pointer::Event::Up(x, y) => (x, y, Pointer::Up),
+    };
+    Webview.pointer((x / scale) as f64, (y / scale) as f64, p);
+}
+
+#[cfg(all(not(feature = "wpe"), target_os = "linux"))]
+fn forward_pointer(_: pointer::Event, _: f32) {}
+
+fn signals(stop: impl Fn() + Send + 'static) -> anyhow::Result<()> {
+    use signal_hook::consts::{SIGINT, SIGTERM};
+    let mut s = signal_hook::iterator::Signals::new([SIGINT, SIGTERM])?;
+    std::thread::spawn(move || {
+        if s.forever().next().is_some() {
+            stop();
+        }
+    });
+    Ok(())
+}
+
+fn stop_webview(webview: bool) {
+    #[cfg(all(feature = "wpe", target_os = "linux"))]
+    if webview {
+        hud::webview::Webview.quit();
+    }
+    let _ = webview;
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run(
+    args: &Args,
+    hub: &Arc<Hub>,
+    actions: mpsc::Receiver<Action>,
+    overlay: Option<(Arc<Mailbox>, Arc<dyn OverlaySink>)>,
+    ready: mpsc::Sender<Vec<u64>>,
+    quit: &AtomicBool,
+    target: Target,
+    size: (u32, u32),
+    resize: &Resize,
+) -> anyhow::Result<()> {
+    let mut comp = Compositor::new(Options { target, size, scene_size: args.scene, frame_latency: args.frame_latency })?;
+    let _ = ready.send(comp.dmabuf_modifiers().to_vec());
+    #[cfg(target_os = "linux")]
+    let has_overlay = overlay.is_some();
+    if let Some((mailbox, sink)) = overlay {
+        comp.attach_overlay(mailbox, sink);
+    }
+    let (w, h) = comp.size();
+    let (sw, sh) = comp.scene_size();
+    let hz = 1000.0 / comp.period_ms();
+    hub.update(|s| s.output = format!("{w}x{h}@{hz:.0} · scene {sw}x{sh}"));
+    hub.log("render", Level::Info, format!("output {w}x{h}@{hz:.2}, scene {sw}x{sh}"));
+
+    let mut scene = match args.engine {
+        Visual::Placeholder => Engine::Placeholder(Placeholder::new()),
+        Visual::Milkdrop => {
+            let log_hub = hub.clone();
+            let pcm = audio::Pcm::spawn(args.pcm.clone(), move |m| log_hub.log("audio", Level::Info, m));
+            let root = engine::milkdrop_root(&std::env::current_dir()?, &textures(args))?;
+            hub.update(|s| s.audio = "test pulse".into());
+            Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed)?))
+        }
+    };
+    load_artwork(&mut comp, &args.art, hub);
+    let pointer = pointer::Pointer::new((w, h));
+    #[cfg(target_os = "linux")]
+    if !matches!(args.output, Output::Headless) {
+        let log_hub = hub.clone();
+        let scale = args.hud_scale as f32;
+        pointer::spawn(pointer.clone(), (w, h), move |m| log_hub.log("input", Level::Info, m), move |e| {
+            if has_overlay {
+                forward_pointer(e, scale)
+            }
+        });
+    }
+    let mut meter = telemetry::Meter::default();
+    let mut warp_source = "";
+    let headless = matches!(args.output, Output::Headless);
+    let mut deadline = Instant::now();
+    while !quit.load(Ordering::Relaxed) && args.frames.is_none_or(|n| meter.frames() < n) {
+        while let Ok(a) = actions.try_recv() {
+            match (a, &mut scene) {
+                (Action::Screenshot, _) => {
+                    std::fs::create_dir_all(&args.shots)?;
+                    let path = args.shots.join(format!("shot-{}.png", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs()));
+                    comp.screenshot(&path)?;
+                    hub.log("render", Level::Info, format!("screenshot {}", path.display()));
+                }
+                (Action::ArtNext, _) => {
+                    let name = comp.next_artwork().map(art_name).unwrap_or_default();
+                    hub.update(|s| s.art_image = name);
+                }
+                (Action::PresetNext, Engine::Milkdrop(m)) => m.switch(false, m.blend),
+                (Action::PresetRandom, Engine::Milkdrop(m)) => m.switch(true, m.blend),
+                (Action::PresetLoad(name), Engine::Milkdrop(m)) => m.load_named(name.trim_end_matches(".milk")),
+                (Action::PresetAuto(on), Engine::Milkdrop(m)) => {
+                    m.auto = on;
+                    hub.update(|s| s.auto_switch = on);
+                }
+                (other, _) => hub.log("v1z", Level::Warn, format!("{other:?} needs MilkDrop")),
+            }
+        }
+        if let Engine::Milkdrop(m) = &mut scene {
+            m.tick();
+        }
+        let time = meter.frames() as f64 / hz;
+        if let Engine::Placeholder(p) = &mut scene {
+            p.level = telemetry::synthetic(time).levels[0];
+        }
+        if let Some((w, h)) = resize.lock().unwrap().take() {
+            comp.resize(w, h);
+        }
+        comp.set_look(look(&hub.state()));
+        let (cursor, alpha) = pointer.cursor();
+        comp.set_cursor(cursor, alpha);
+        let stats = comp.frame(&mut scene)?;
+        let source = comp.warp_source().name();
+        if source != warp_source {
+            warp_source = source;
+            hub.update(|s| s.art_warp_source = source.into());
+        }
+        if let Engine::Milkdrop(m) = &mut scene {
+            m.observe(stats.missed);
+        }
+        let sound = scene.sound(time);
+        comp.set_bass(sound.levels[0]);
+        hub.publish(meter.sample(&stats, sound));
+        if headless {
+            deadline += Duration::from_secs_f64(1.0 / hz);
+            match deadline.checked_duration_since(Instant::now()) {
+                Some(d) => std::thread::sleep(d),
+                None => deadline = Instant::now(),
+            }
+        }
+    }
+    Ok(())
+}
