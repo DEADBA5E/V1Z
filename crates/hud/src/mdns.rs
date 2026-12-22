@@ -20,7 +20,7 @@ impl Mdns {
     }
 
     pub fn announce(&self, name: &str, role: &str, port: u16, url: &str) -> anyhow::Result<()> {
-        let host = format!("{}.local.", name.split('.').next().unwrap_or(name));
+        let host = format!("{}-v1z.local.", name.split('.').next().unwrap_or(name));
         let txt = [("name", name), ("role", role), ("version", env!("CARGO_PKG_VERSION")), ("url", url)];
         let info = ServiceInfo::new(HUB_SERVICE, name, &host, "", port, &txt[..]).context("describe the hub for mDNS")?.enable_addr_auto();
         self.0.register(info).context("advertise the hub on mDNS")
