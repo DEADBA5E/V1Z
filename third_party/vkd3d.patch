@@ -1,0 +1,303 @@
+--- a/libs/vkd3d-shader/hlsl.y
++++ b/libs/vkd3d-shader/hlsl.y
+@@ -1754,7 +1754,11 @@
+         return block->value;
+     }
+ 
+-    return add_expr(ctx, block, op, args, arg->data_type, loc);
++    /* Arithmetic on bool promotes to int, as in C: -(a < b) is -1 or 0. */
++    if (op == HLSL_OP1_NEG && arg->data_type->e.numeric.type == HLSL_TYPE_BOOL)
++        args[0] = add_implicit_conversion(ctx, block, arg, hlsl_change_base_type(ctx, arg->data_type, HLSL_TYPE_INT), loc);
++
++    return add_expr(ctx, block, op, args, args[0]->data_type, loc);
+ }
+ 
+ static struct hlsl_ir_node *add_unary_bitwise_expr(struct hlsl_ctx *ctx, struct hlsl_block *block,
+--- a/libs/vkd3d-shader/hlsl_codegen.c
++++ b/libs/vkd3d-shader/hlsl_codegen.c
+@@ -5585,6 +5585,62 @@
+     return lower_conditional_block_stores(ctx, instr, flatten_ctx->cond, flatten_ctx->is_then)
+             || lower_conditional_block_discard_nz(ctx, instr, flatten_ctx->cond, flatten_ctx->is_then)
+             || lower_conditional_block_discard_neg(ctx, instr, flatten_ctx->cond, flatten_ctx->is_then);
++}
++
++/* The d3d9 validator rejects gradient instructions inside dynamic flow control
++ * unless their coordinates come straight from inputs; fxc flattens such branches. */
++static bool block_uses_gradients(const struct hlsl_block *block)
++{
++    struct hlsl_ir_node *instr;
++
++    LIST_FOR_EACH_ENTRY(instr, &block->instrs, struct hlsl_ir_node, entry)
++    {
++        switch (instr->type)
++        {
++            case HLSL_IR_RESOURCE_LOAD:
++                switch (hlsl_ir_resource_load(instr)->load_type)
++                {
++                    case HLSL_RESOURCE_SAMPLE:
++                    case HLSL_RESOURCE_SAMPLE_LOD_BIAS:
++                    case HLSL_RESOURCE_SAMPLE_PROJ:
++                        return true;
++                    default:
++                        break;
++                }
++                break;
++
++            case HLSL_IR_EXPR:
++                switch (hlsl_ir_expr(instr)->op)
++                {
++                    case HLSL_OP1_DSX:
++                    case HLSL_OP1_DSX_COARSE:
++                    case HLSL_OP1_DSX_FINE:
++                    case HLSL_OP1_DSY:
++                    case HLSL_OP1_DSY_COARSE:
++                    case HLSL_OP1_DSY_FINE:
++                        return true;
++                    default:
++                        break;
++                }
++                break;
++
++            case HLSL_IR_IF:
++                if (block_uses_gradients(&hlsl_ir_if(instr)->then_block)
++                        || block_uses_gradients(&hlsl_ir_if(instr)->else_block))
++                    return true;
++                break;
++
++            case HLSL_IR_LOOP:
++                if (block_uses_gradients(&hlsl_ir_loop(instr)->body))
++                    return true;
++                break;
++
++            default:
++                break;
++        }
++    }
++
++    return false;
+ }
+ 
+ static bool flatten_conditional_branches(struct hlsl_ctx *ctx, struct hlsl_ir_node *instr, void *context)
+@@ -5601,7 +5657,9 @@
+         return false;
+ 
+     force_flatten = iff->flatten_type == HLSL_IF_FORCE_FLATTEN
+-            || hlsl_version_lt(ctx, 2, 1); /* Always flatten branches for SM < 2.1. */
++            || hlsl_version_lt(ctx, 2, 1) /* Always flatten branches for SM < 2.1. */
++            || (hlsl_version_lt(ctx, 4, 0) && (block_uses_gradients(&iff->then_block)
++            || block_uses_gradients(&iff->else_block)));
+ 
+     if (force_flatten)
+     {
+--- a/libs/vkd3d-shader/ir.c
++++ b/libs/vkd3d-shader/ir.c
+@@ -10844,6 +10844,12 @@
+                  * whichever components of .xyz it doesn't write. We can achieve
+                  * this by simply adding those components to reg->mask. */
+                 reg->mask |= 0x7;
++            }
++            else if (version->major == 3)
++            {
++                /* The d3d9 validator rejects a destination register that is also
++                 * the source register, whichever components are involved. */
++                reg->mask |= 0xf;
+             }
+             reg->fixed_mask = true;
+             break;
+@@ -10953,6 +10959,15 @@
+             liveness_track_dst(tracker, &ins->dst[j], i, &program->shader_version, ins->opcode);
+         for (unsigned int j = 0; j < ins->src_count; ++j)
+             liveness_track_src(tracker, &ins->src[j], i);
++
++        /* SM1 sincos may not write the register it reads. */
++        if (ins->opcode == VSIR_OP_SINCOS && program->shader_version.major < 4)
++        {
++            for (unsigned int j = 0; j < ins->src_count; ++j)
++            {
++                liveness_track_src(tracker, &ins->src[j], i + 1);
++            }
++        }
+     }
+ 
+     return VKD3D_OK;
+@@ -16228,6 +16243,158 @@
+     return ctx.result;
+ }
+ 
++static bool sm1_float_constant(const struct vsir_src_operand *src)
++{
++    if (src->reg.type == VSIR_REGISTER_IMMCONST)
++        return src->reg.data_type == VSIR_DATA_F32;
++    return src->reg.type == VSIR_REGISTER_CONSTBUFFER && src->reg.idx_count == 3
++            && src->reg.idx[1].offset == VKD3D_SHADER_D3DBC_FLOAT_CONSTANT_REGISTER;
++}
++
++static bool sm1_same_constant(const struct vsir_src_operand *a, const struct vsir_src_operand *b)
++{
++    return a->reg.type == VSIR_REGISTER_CONSTBUFFER && b->reg.type == VSIR_REGISTER_CONSTBUFFER
++            && !a->reg.idx[2].rel_addr && !b->reg.idx[2].rel_addr
++            && a->reg.idx[2].offset == b->reg.idx[2].offset;
++}
++
++static bool sm1_varying_input(const struct vsir_src_operand *src)
++{
++    return (src->reg.type == VSIR_REGISTER_INPUT || src->reg.type == VSIR_REGISTER_TEXTURE)
++            && src->reg.idx_count >= 1 && !src->reg.idx[0].rel_addr;
++}
++
++static bool sm1_same_input(const struct vsir_src_operand *a, const struct vsir_src_operand *b)
++{
++    return a->reg.type == b->reg.type && a->reg.idx[0].offset == b->reg.idx[0].offset;
++}
++
++static bool sm1_replicate_swizzle(uint32_t swizzle)
++{
++    unsigned int c = vsir_swizzle_get_component(swizzle, 0);
++
++    for (unsigned int i = 1; i < 4; ++i)
++    {
++        if (vsir_swizzle_get_component(swizzle, i) != c)
++            return false;
++    }
++    return true;
++}
++
++static bool sm1_rejects_source_modifiers(enum vsir_opcode opcode)
++{
++    switch (opcode)
++    {
++        case VSIR_OP_BREAKC:
++        case VSIR_OP_IFC:
++        case VSIR_OP_TEXLD:
++        case VSIR_OP_TEXLDD:
++        case VSIR_OP_TEXLDL:
++            return true;
++        default:
++            return false;
++    }
++}
++
++/* SM1 instructions may read only one float constant register and only one varying input register,
++ * and sampling and comparison instructions take no source modifiers. Copy the offending sources to
++ * temporaries. */
++enum vkd3d_result vsir_program_split_sm1_constant_reads(struct vsir_program *program)
++{
++    struct vsir_program_iterator it = vsir_program_iterator(&program->instructions), mov_it;
++    struct vsir_instruction *ins, *mov;
++
++    for (ins = vsir_program_iterator_head(&it); ins; ins = vsir_program_iterator_next(&it))
++    {
++        const struct vsir_src_operand *first_constant = NULL, *first_input = NULL;
++
++        if (ins->opcode == VSIR_OP_REP || ins->opcode == VSIR_OP_LOOP)
++            continue;
++
++        for (unsigned int j = 0; j < ins->src_count; ++j)
++        {
++            struct vsir_src_operand *src = &ins->src[j];
++            struct vkd3d_shader_location location;
++            enum vkd3d_shader_src_modifier modifiers;
++            enum vsir_dimension dimension;
++            enum vsir_data_type data_type;
++            bool whole_register;
++            uint32_t swizzle;
++            unsigned int id;
++
++            if (src->modifiers != VKD3DSPSM_NONE && sm1_rejects_source_modifiers(ins->opcode))
++            {
++                whole_register = false;
++            }
++            else if (sm1_float_constant(src))
++            {
++                whole_register = true;
++                if (!first_constant)
++                {
++                    first_constant = src;
++                    continue;
++                }
++                if (sm1_same_constant(src, first_constant))
++                    continue;
++            }
++            else if (sm1_varying_input(src))
++            {
++                whole_register = false;
++                if (!first_input)
++                {
++                    first_input = src;
++                    continue;
++                }
++                if (sm1_same_input(src, first_input))
++                    continue;
++            }
++            else
++            {
++                continue;
++            }
++
++            location = ins->location;
++            if (!(mov = vsir_program_iterator_insert_before(&it, &mov_it, 1)))
++                return VKD3D_ERROR_OUT_OF_MEMORY;
++            if (!vsir_instruction_init_with_params(program, mov, &location, VSIR_OP_MOV, 1, 1))
++                return VKD3D_ERROR_OUT_OF_MEMORY;
++            id = program->ssa_count++;
++            data_type = src->reg.data_type;
++            dimension = src->reg.type == VSIR_REGISTER_IMMCONST ? src->reg.dimension : VSIR_DIMENSION_VEC4;
++            vsir_dst_operand_init_ssa(&mov->dst[0], id, data_type, dimension);
++            mov->src[0] = *src;
++
++            ins = vsir_program_iterator_current(&it);
++            swizzle = src->swizzle;
++            modifiers = src->modifiers;
++            vsir_src_operand_init_ssa(src, id, data_type, dimension);
++            if (whole_register)
++            {
++                if (mov->src[0].reg.type != VSIR_REGISTER_IMMCONST)
++                    mov->src[0].swizzle = VKD3D_SHADER_NO_SWIZZLE;
++                mov->src[0].modifiers = VKD3DSPSM_NONE;
++                src->swizzle = swizzle;
++                src->modifiers = modifiers;
++            }
++            else
++            {
++                src->swizzle = sm1_replicate_swizzle(swizzle) ? VKD3D_SHADER_SWIZZLE(X, X, X, X) : VKD3D_SHADER_NO_SWIZZLE;
++                if (sm1_rejects_source_modifiers(ins->opcode))
++                {
++                    src->modifiers = VKD3DSPSM_NONE;
++                }
++                else
++                {
++                    mov->src[0].modifiers = VKD3DSPSM_NONE;
++                    src->modifiers = modifiers;
++                }
++            }
++        }
++    }
++
++    return VKD3D_OK;
++}
++
+ static enum vkd3d_result vsir_allocate_temp_registers_transform(struct vsir_program *program,
+         struct vsir_transformation_context *ctx)
+ {
+--- a/libs/vkd3d-shader/d3dbc.c
++++ b/libs/vkd3d-shader/d3dbc.c
+@@ -4476,6 +4476,9 @@
+     if ((result = vsir_program_optimize(program, config_flags, compile_info, message_context)))
+         return result;
+ 
++    if ((result = vsir_program_split_sm1_constant_reads(program)) < 0)
++        return result;
++
+     if ((result = vsir_program_allocate_temp_registers(program, config_flags, compile_info, message_context)) < 0)
+         return result;
+ 
+--- a/libs/vkd3d-shader/vkd3d_shader_private.h
++++ b/libs/vkd3d-shader/vkd3d_shader_private.h
+@@ -1795,6 +1795,7 @@
+ bool vsir_program_add_icb(struct vsir_program *program, struct vkd3d_shader_immediate_constant_buffer *icb);
+ struct vsir_tgsm *vsir_program_add_tgsm(struct vsir_program *program,
+         unsigned int register_id, size_t byte_count, size_t stride);
++enum vkd3d_result vsir_program_split_sm1_constant_reads(struct vsir_program *program);
+ enum vkd3d_result vsir_program_allocate_temp_registers(struct vsir_program *program, uint64_t config_flags,
+         const struct vkd3d_shader_compile_info *compile_info, struct vkd3d_shader_message_context *message_context);
+ void vsir_program_cleanup(struct vsir_program *program);

@@ -30,8 +30,13 @@ VKD3D_PREFIX ?= $(HOME)/v1z-rust-deps/prefix
 endif
 export VKD3D_PREFIX
 
+DEPS          ?= $(HOME)/src/V1Z-deps
+VKD3D_SRC     ?= $(DEPS)/vkd3d-dl/vkd3d-2.2
+SPIRV_INCLUDE ?= $(shell brew --prefix 2>/dev/null)/include
+export VKD3D_SRC SPIRV_INCLUDE
+
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
-.PHONY: hud-web viz-web v1z-rs nuc-rs nuc-restore
+.PHONY: hud-web viz-web web-deps site site-dev v1z-rs nuc-rs nuc-restore
 
 all: $(ALL)
 
@@ -43,7 +48,10 @@ help:
 	@printf "  make run-backend  Build and run v1z in a window (development)\n"
 	@printf "  make install      Linux: install v1z and its systemd user unit\n"
 	@printf "  make deploy       Sync to $(NUC), build, install and restart v1z there\n"
+	@printf "  make web-deps     Install the toolchain for the browser renderer (macOS, Homebrew)\n"
 	@printf "  make viz-web      Build the browser renderer (WebAssembly + WebGPU) into the HUD at /viz\n"
+	@printf "  make site         Build the landing page into web/site/dist\n"
+	@printf "  make site-dev     Serve the landing page with live reload\n"
 	@printf "  make v1z-rs       Build the Rust visualizer ($(V1Z_RS)) with the embedded HUD\n"
 	@printf "  make nuc-rs       Sync to $(NUC), build, take the projector and run the Rust visualizer\n"
 	@printf "  make nuc-restore  Stop the Rust visualizer on $(NUC) and restart the normal stack\n"
@@ -105,9 +113,40 @@ web/hud/node_modules: web/hud/package-lock.json
 WASM_BINDGEN ?= $(HOME)/.cargo/bin/wasm-bindgen
 VIZ_OUT      := web/hud/public/viz
 
+WASM_BINDGEN_VERSION := $(shell awk '/^name = "wasm-bindgen"$$/ { getline; gsub(/"/, "", $$3); print $$3 }' Cargo.lock)
+
+BREW_PREFIX := $(shell brew --prefix 2>/dev/null)
+VKD3D_GEN   := $(VKD3D_SRC)/libs/vkd3d-shader/hlsl.tab.c
+
+web-deps:
+	brew install llvm lld wasi-libc wasi-runtimes spirv-headers bison flex
+	rustup target add wasm32-unknown-unknown
+	cargo install wasm-bindgen-cli --version $(WASM_BINDGEN_VERSION) --locked
+	$(MAKE) $(VKD3D_GEN)
+
+$(VKD3D_GEN): third_party/vkd3d.patch
+	rm -rf $(VKD3D_SRC)
+	mkdir -p $(dir $(VKD3D_SRC))
+	curl -fsSL https://dl.winehq.org/vkd3d/source/vkd3d-2.2.tar.xz | tar -xJ -C $(dir $(VKD3D_SRC))
+	patch -d $(VKD3D_SRC) -p1 < third_party/vkd3d.patch
+	echo '#define VKD3D_VCS_ID ""' > $(VKD3D_SRC)/include/private/vkd3d_version.h
+	cd $(VKD3D_SRC) && for g in preproc hlsl; do \
+		$(BREW_PREFIX)/opt/flex/bin/flex -o libs/vkd3d-shader/$$g.yy.c libs/vkd3d-shader/$$g.l && \
+		$(BREW_PREFIX)/opt/bison/bin/bison -d -o libs/vkd3d-shader/$$g.tab.c libs/vkd3d-shader/$$g.y || exit 1; \
+	done
+
 viz-web:
 	cargo build -p web --target wasm32-unknown-unknown --profile web
 	$(WASM_BINDGEN) --target web --no-typescript --out-dir $(VIZ_OUT) target/wasm32-unknown-unknown/web/web.wasm
+
+web/site/node_modules: web/site/package-lock.json
+	cd web/site && npm ci
+
+site: viz-web web/site/node_modules
+	cd web/site && npm run build
+
+site-dev: viz-web web/site/node_modules
+	cd web/site && npm run dev
 
 hud-web: web/hud/node_modules
 	cd web/hud && npm run build
