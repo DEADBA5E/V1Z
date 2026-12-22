@@ -1,3 +1,4 @@
+use crate::art::ArtCache;
 use crate::protocol::{Action, AudioWindow, Level, LogLine, ServerMessage, State, Telemetry, patch};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, mpsc};
@@ -14,6 +15,8 @@ pub struct Hub {
     audio: watch::Sender<Option<Arc<AudioWindow>>>,
     actions: Mutex<mpsc::Sender<Action>>,
     start: Instant,
+    art: ArtCache,
+    followed: Mutex<Option<Arc<render::art::Image>>>,
 }
 
 impl Hub {
@@ -27,6 +30,8 @@ impl Hub {
             audio: watch::channel(None).0,
             actions: Mutex::new(tx),
             start: Instant::now(),
+            art: ArtCache::default(),
+            followed: Mutex::default(),
         });
         (hub, rx)
     }
@@ -88,6 +93,18 @@ impl Hub {
 
     pub fn act(&self, action: Action) {
         let _ = self.actions.lock().unwrap().send(action);
+    }
+
+    pub fn art(&self) -> &ArtCache {
+        &self.art
+    }
+
+    pub fn followed(&self) -> Option<Arc<render::art::Image>> {
+        self.followed.lock().unwrap().clone()
+    }
+
+    pub fn set_followed(&self, img: Option<Arc<render::art::Image>>) {
+        *self.followed.lock().unwrap() = img;
     }
 
     pub fn uptime(&self) -> f64 {
