@@ -1,0 +1,36 @@
+{
+  "base": "9c5f6a18c7734b4aca8ff6598f79ac052aa19351",
+  "commit": "c559737d6c948f69f76f888da20ee9139e70d55a",
+  "cost_usd": 0.6470053,
+  "findings": [
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 279,
+      "message": "`load_artwork` still sets `s.art = count \u003e 0`. When v1z runs without --art images, the art layer's opacity is 0, so the L1NK cover that is fetched and followed by default never shows until someone turns Art On. That contradicts the commit message's claim that v1z shows the focus deck's cover while follow is on. Consider turning art on once a followed cover arrives, or taking `art_follow` into account here.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/link.rs",
+      "line": 279,
+      "message": "`self.art` records the wanted hash before the fetch succeeds. If one `/art/{hash}` request fails (timeout or a 5xx while L1NK is still extracting the art), the cover is never retried for that track. It stays blank until the focus deck's art hash changes. Record the hash only after a successful fetch, or retry on a later sync.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 157,
+      "message": "The `mdns` handle moves into this match and is dropped whenever the link target is Fixed or None, which happens with --link or --no-link. Only the Discover path keeps a ServiceDaemon handle alive. If mdns-sd stops the daemon or withdraws registrations once all handles are gone, the hub's _v1z._tcp announcement disappears in those modes. Keep the handle alive for the life of `main` so the announcement doesn't depend on that crate behaviour.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/mdns.rs",
+      "line": 23,
+      "message": "When `hostname()` fails, `host` falls back to the LAN IP. `name.split('.').next()` then turns an IP such as 192.168.1.5 into the host `192-v1z.local.` and the instance name becomes the raw IP. Those names can collide across machines and are confusing on phones. Handle the IP fallback explicitly, for example by using `v1z-\u003clast octet\u003e` or the IP with dots replaced.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "The change makes the hub follow a L1NK watcher's SSE feed, cache and serve the focus deck's cover, put it on the render art layer, show now-playing in the web HUD, and advertise the hub on mDNS under a separate \u003cname\u003e-v1z.local host. It looks sound overall. There are a few edge cases in the default setup and in error recovery.",
+  "tree": "5db206ce45a7531e1e313b42cbd4d3bb160ae7d0",
+  "version": 1
+}
