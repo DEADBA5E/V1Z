@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
-import type { Action, Telemetry } from "./gen/protocol";
+import type { Action, Deck, NowPlaying, Telemetry } from "./gen/protocol";
 import { ArtEffect, HudMode, Level } from "./gen/protocol";
 import { type Connection, connect, spectrum, waveform } from "./socket";
 import { onAudio, startViz, vizAudio, vizOutput, vizStatus, vizWarp } from "./viz";
@@ -101,6 +101,9 @@ function Panel(props: { conn: Connection }) {
           <span class="host">{state.host}</span>
         </Show>
       </header>
+      <Show when={state.link}>
+        <Playing conn={props.conn} />
+      </Show>
       <Stats t={t()} output={viz ? vizOutput() : state.output} />
       <div class="row audio">
         <Bar label="B" v={(t()?.bass ?? 0) / 2} />
@@ -124,6 +127,11 @@ function Panel(props: { conn: Connection }) {
         <button classList={{ active: state.art }} onClick={() => send({ action: "art.enabled", value: !state.art })}>
           {state.art ? "On" : "Off"}
         </button>
+        <Show when={state.link}>
+          <button classList={{ active: state.art_follow }} title="show the cover of what the DJ is playing" onClick={() => send({ action: "art.follow", value: !state.art_follow })}>
+            Follow
+          </button>
+        </Show>
         <select value={state.art_effect} onChange={(e) => send({ action: "art.effect", value: e.currentTarget.value as ArtEffect })}>
           <For each={Object.values(ArtEffect)}>{(fx) => <option value={fx}>{fx}</option>}</For>
         </select>
@@ -151,6 +159,93 @@ function Panel(props: { conn: Connection }) {
         </Show>
       </footer>
     </aside>
+  );
+}
+
+export function cover(hash: string) {
+  return hash ? `/art/now/${hash}` : "";
+}
+
+function bpm(v: number) {
+  return v > 0 ? v.toFixed(1) : "—";
+}
+
+function Playing(props: { conn: Connection }) {
+  const { state } = props.conn;
+  const others = () => state.decks.filter((d) => d.player !== state.focus);
+  return (
+    <section class="playing">
+      <Show when={state.now.title || state.now.artist} fallback={<Idle link={state.link} decks={state.decks.length} />}>
+        <Now now={state.now} />
+      </Show>
+      <Show when={others().length}>
+        <div class="decks">
+          <For each={others()}>{(d) => <DeckChip deck={d} />}</For>
+        </div>
+      </Show>
+    </section>
+  );
+}
+
+function Idle(props: { link: string; decks: number }) {
+  return (
+    <div class="now idle">
+      <span class="tag">{props.decks ? "no track on air" : "no decks"} · {props.link}</span>
+    </div>
+  );
+}
+
+function Now(props: { now: NowPlaying }) {
+  return (
+    <div class="now">
+      <Show when={props.now.art} fallback={<div class="cover blank">{props.now.player || ""}</div>}>
+        <img class="cover" src={cover(props.now.art)} alt="" />
+      </Show>
+      <div class="meta">
+        <span class="title" title={props.now.title}>
+          {props.now.title || "untitled"}
+        </span>
+        <span class="artist" title={props.now.artist}>
+          {props.now.artist}
+        </span>
+        <Show when={props.now.album}>
+          <span class="album">{props.now.album}</span>
+        </Show>
+      </div>
+      <div class="tempo">
+        <b>{bpm(props.now.bpm)}</b>
+        <span class="tag">
+          BPM{props.now.key ? ` · ${props.now.key}` : ""} · deck {props.now.player}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function DeckChip(props: { deck: Deck }) {
+  const d = () => props.deck;
+  return (
+    <div class="deck" classList={{ playing: d().playing, air: d().on_air }}>
+      <span class="num">{d().player}</span>
+      <span class="flags">
+        <i classList={{ on: d().playing }} title="playing">
+          ▶
+        </i>
+        <i classList={{ on: d().on_air }} title="on air">
+          AIR
+        </i>
+        <i classList={{ on: d().master }} title="tempo master">
+          M
+        </i>
+      </span>
+      <span class="name" title={`${d().title} — ${d().artist}`}>
+        {d().title || "—"}
+        <Show when={d().artist}>
+          <span class="tag"> · {d().artist}</span>
+        </Show>
+      </span>
+      <span class="bpm">{bpm(d().bpm)}</span>
+    </div>
   );
 }
 
@@ -349,7 +444,15 @@ function Strip(props: { conn: Connection }) {
   return (
     <div class="strip">
       <b>V1Z</b>
-      <span class="name">{props.conn.state.preset || props.conn.state.scene}</span>
+      <Show when={props.conn.state.now.title} fallback={<span class="name">{props.conn.state.preset || props.conn.state.scene}</span>}>
+        <span class="name">
+          {props.conn.state.now.title}
+          <Show when={props.conn.state.now.artist}>
+            <span class="tag"> · {props.conn.state.now.artist}</span>
+          </Show>
+        </span>
+        <span class="tag">{bpm(props.conn.state.now.bpm)} BPM</span>
+      </Show>
       <Meter label="fps" text={t()?.fps.toFixed(0) ?? "—"} v={(t()?.fps ?? 0) / 60} />
       <Show when={last()}>{(l) => <span class={`text ${l().level === Level.Info ? "" : l().level}`}>{l().text}</span>}</Show>
     </div>

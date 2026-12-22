@@ -12,6 +12,9 @@ test("decodes every message the Rust server encodes", () => {
   expect(hello).toEqual({ type: "hello", data: { version: 1 } });
   expect(state.type === "state" && state.data.mode).toBe(HudMode.Compact);
   expect(state.type === "state" && state.data.presets).toBe(12);
+  if (state.type !== "state") throw new Error(state.type);
+  expect(state.data.now).toMatchObject({ player: 1, title: "Silhouettes", artist: "Floating Points", art: "9f86d081884c7d659a2feaa0c55ad015" });
+  expect(state.data.decks[0]).toMatchObject({ player: 1, playing: true, on_air: true });
   expect(patch).toEqual({ type: "patch", data: { preset: "x", auto_switch: true } });
   expect(log.type === "log" && log.data.level).toBe(Level.Warn);
   if (tele.type !== "telemetry") throw new Error(tele.type);

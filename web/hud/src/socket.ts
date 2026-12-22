@@ -43,6 +43,11 @@ const emptyState: State = {
   art_warp: 0,
   art_grade: 0,
   hud_opacity: 1,
+  art_follow: false,
+  link: "",
+  decks: [],
+  focus: 0,
+  now: { player: 0, title: "", artist: "", album: "", key: "", bpm: 0, art: "" },
 };
 
 export function connect(opts: { rate: number; points: number } | null, audio?: (w: AudioWindow) => void) {
