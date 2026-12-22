@@ -1,0 +1,59 @@
+import fs from "node:fs";
+import path from "node:path";
+import { defineConfig, type Plugin } from "vite";
+
+const repo = path.resolve(__dirname, "../..");
+const viz = process.env.VIZ_OUT ?? path.join(repo, "web/hud/public/viz");
+const data = path.join(repo, "crates/milkdrop/root/data");
+const textures = path.join(__dirname, "public/milkdrop/textures");
+
+const list = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => !n.startsWith(".")).sort() : []);
+const manifest = () => JSON.stringify({ data: list(data), textures: list(textures) });
+const mounts: [string, string][] = [
+  ["viz/", viz],
+  ["milkdrop/data/", data],
+];
+const types: Record<string, string> = { ".js": "text/javascript", ".wasm": "application/wasm" };
+
+function renderer(): Plugin {
+  return {
+    name: "v1z-renderer",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = decodeURIComponent((req.url ?? "").split("?")[0]).replace(/^\//, "");
+        if (url === "milkdrop/manifest.json") {
+          res.setHeader("content-type", "application/json");
+          return res.end(manifest());
+        }
+        for (const [prefix, dir] of mounts) {
+          if (!url.startsWith(prefix)) continue;
+          const file = path.join(dir, url.slice(prefix.length));
+          if (!file.startsWith(dir) || !fs.existsSync(file)) break;
+          res.setHeader("content-type", types[path.extname(file)] ?? "application/octet-stream");
+          return res.end(fs.readFileSync(file));
+        }
+        next();
+      });
+    },
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, ctx) {
+        const font = Object.keys(ctx.bundle ?? {}).find((f) => /unbounded-latin-wght-normal.*\.woff2$/.test(f));
+        if (!font) return [];
+        return [{ tag: "link", attrs: { rel: "preload", as: "font", type: "font/woff2", crossorigin: "", href: `/${font}` }, injectTo: "head-prepend" }];
+      },
+    },
+    generateBundle() {
+      if (!fs.existsSync(path.join(viz, "web_bg.wasm"))) this.error(`no renderer in ${viz}: run make viz-web`);
+      this.emitFile({ type: "asset", fileName: "milkdrop/manifest.json", source: manifest() });
+      for (const [prefix, dir] of mounts) {
+        for (const name of list(dir)) this.emitFile({ type: "asset", fileName: prefix + name, source: fs.readFileSync(path.join(dir, name)) });
+      }
+    },
+  };
+}
+
+export default defineConfig({
+  plugins: [renderer()],
+  build: { target: "es2022", assetsInlineLimit: 0 },
+});

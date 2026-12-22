@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#06070b" />
+    <meta name="description" content="Add live visuals to your DJ set with a few clicks on your browser, laptop, or phone." />
+    <title>DEADV1Z · Live visuals for your DJ set</title>
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/favicon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header class="nav">
+      <div class="wide nav-row">
+        <a class="brand" href="#top"><img src="/favicon-192.png" alt="" width="32" height="32" /><span>DEADV1Z</span></a>
+        <nav class="nav-links" aria-label="Main">
+          <a href="#how">How it works</a>
+          <a href="#features">Features</a>
+          <a href="https://github.com/DEADBA5E/V1Z">Developers</a>
+        </nav>
+        <button class="sound" type="button" data-slot="sound" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" /><path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" /></svg>
+          <span>Sound</span>
+        </button>
+        <a class="button small" href="#soon">Coming soon</a>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="stage hero-stage" data-scene="hero" data-fade>
+          <img class="poster" src="/posters/hero.jpg" alt="" />
+        </div>
+        <div class="hero-scrim" aria-hidden="true"></div>
+        <div class="wide hero-grid">
+          <div class="hero-copy">
+            <h1>VJ while<br />you&nbsp;DJ</h1>
+            <p class="hero-lead">Live A/V from your browser, laptop, or phone.</p>
+            <div class="actions">
+              <a class="button large" href="#how">See how it works</a>
+              <button class="button large ghost" type="button" data-slot="sound">Turn the sound on</button>
+            </div>
+          </div>
+
+          <form class="hud" data-slot="faders" data-for="hero" aria-label="Live demo controls">
+            <div class="hud-head">
+              <span class="hud-live"><span class="dot"></span>Live</span>
+              <span class="meters" aria-hidden="true"><i data-meter="bass"></i><i data-meter="mid"></i><i data-meter="treb"></i></span>
+            </div>
+            <div class="hud-preset">
+              <button type="button" class="hud-step" data-preset="-1" aria-label="Previous preset">‹</button>
+              <span class="hud-name" data-slot="hud-preset">Royal - Mashup (461)</span>
+              <button type="button" class="hud-step" data-preset="1" aria-label="Next preset">›</button>
+            </div>
+            <label>Viz<input type="range" name="viz" min="0" max="1" step="0.01" /></label>
+            <label>Art<input type="range" name="art" min="0" max="1" step="0.01" /></label>
+            <label>Warp<input type="range" name="warp" min="0.05" max="1.5" step="0.01" /></label>
+            <div class="hud-themes" role="radiogroup" aria-label="Color">
+              <span>Color</span>
+              <button type="button" role="radio" data-theme="">Off</button>
+              <button type="button" role="radio" data-theme="neon" aria-label="Neon"><i style="--a: #ff3d9a; --b: #8b5cff; --c: #3de0ff"></i></button>
+              <button type="button" role="radio" data-theme="sunset" aria-label="Sunset"><i style="--a: #ff3d6e; --b: #ff8a3d; --c: #ffd23d"></i></button>
+              <button type="button" role="radio" data-theme="acid" aria-label="Acid"><i style="--a: #00b3ff; --b: #1affb2; --c: #c6ff1a"></i></button>
+            </div>
+            <p class="hud-status" data-slot="hud-status"></p>
+          </form>
+        </div>
+        <div class="crowd" role="region" aria-label="Used by" data-slot="crowd">
+          <p class="crowd-label">Used by&hellip;</p>
+        </div>
+      </section>
+
+      <section id="how" class="steps" aria-label="How DEADV1Z works" style="--steps: 4" data-slot="steps">
+        <div class="steps-frame">
+          <div class="wide steps-grid">
+            <div class="steps-entries">
+              <div class="steps-entry" style="order: 0" data-slot="steps-entry">
+                <h3><button type="button" data-slot="steps-link"><span class="fill" data-slot="steps-fill">React to the sound</span></button></h3>
+                <div class="steps-copy"><p>Thousands of MilkDrop presets and custom shaders move with every kick, snare and breakdown.</p></div>
+              </div>
+              <div class="steps-entry" style="order: 2" data-slot="steps-entry">
+                <h3><button type="button" data-slot="steps-link"><span class="fill" data-slot="steps-fill">Sync to the track</span></button></h3>
+                <div class="steps-copy"><p>Listen to the Mic, Line In, Pro DJ Link and MIDI in real time to react to beat, phrase and track changes.</p></div>
+              </div>
+              <div class="steps-entry" style="order: 4" data-slot="steps-entry">
+                <h3><button type="button" data-slot="steps-link"><span class="fill" data-slot="steps-fill">Respect the artists</span></button></h3>
+                <div class="steps-copy"><p>Fetch high res album art from players to make a live music video for the track that is playing.</p></div>
+              </div>
+              <div class="steps-entry" style="order: 6" data-slot="steps-entry">
+                <h3><button type="button" data-slot="steps-link"><span class="fill" data-slot="steps-fill">Control the visuals</span></button></h3>
+                <div class="steps-copy"><p>Use the HUD or remote control to change, fade, and remix the visuals.</p></div>
+              </div>
+            </div>
+
+            <div class="steps-visuals">
+              <div class="steps-visual" style="order: 1" data-slot="steps-visual">
+                <div class="stage screen" data-scene="react">
+                  <img class="poster" src="/posters/react.jpg" alt="" loading="lazy" />
+                  <div class="chip hits" aria-hidden="true"><span data-hit="bass">Kick</span><span data-hit="mid">Snare</span><span data-hit="treb">Hats</span></div>
+                  <div class="spectrum" aria-hidden="true"><i data-meter="bass"></i><i data-meter="mid"></i><i data-meter="treb"></i></div>
+                </div>
+              </div>
+              <div class="steps-visual" style="order: 3" data-slot="steps-visual">
+                <div class="stage screen" data-scene="sync">
+                  <img class="poster" src="/posters/sync.jpg" alt="" loading="lazy" />
+                  <div class="inputs" aria-hidden="true"><span>Mic</span><span>Line In</span><span class="on">Pro DJ Link</span><span>MIDI</span></div>
+                  <div class="clock" aria-hidden="true">
+                    <span class="beats"><i></i><i></i><i></i><i></i></span>
+                    <span data-slot="clock">Phrase 1 · Bar 1</span>
+                    <span class="clock-bpm">124.0 BPM</span>
+                  </div>
+                </div>
+              </div>
+              <div class="steps-visual" style="order: 5" data-slot="steps-visual">
+                <div class="stage screen" data-scene="artists">
+                  <img class="poster" src="/posters/artists.jpg" alt="" loading="lazy" />
+                  <div class="now-playing" data-slot="now-playing">
+                    <img alt="" data-slot="cover-thumb" />
+                    <div><b data-slot="cover-title"></b><span data-slot="cover-artist"></span></div>
+                  </div>
+                  <div class="palette" data-slot="palette" aria-hidden="true"></div>
+                </div>
+              </div>
+              <div class="steps-visual" style="order: 7" data-slot="steps-visual">
+                <div class="stage screen" data-scene="control">
+                  <img class="poster" src="/posters/control.jpg" alt="" loading="lazy" />
+                  <form class="phone" data-slot="faders" data-for="control" aria-label="Remote control">
+                    <div class="phone-head"><b>DEADV1Z</b><span>Main room</span></div>
+                    <label>Viz<input type="range" name="viz" min="0" max="1" step="0.01" /></label>
+                    <label>Art<input type="range" name="art" min="0" max="1" step="0.01" /></label>
+                    <label>Warp<input type="range" name="warp" min="0" max="1.5" step="0.01" /></label>
+                    <label>Grade<input type="range" name="grade" min="0" max="1" step="0.01" /></label>
+                    <div class="phone-effects" role="group" aria-label="Effect">
+                      <button type="button" data-effect="0">None</button>
+                      <button type="button" data-effect="1">Vinyl</button>
+                      <button type="button" data-effect="2">VHS</button>
+                      <button type="button" data-effect="4">Pixel</button>
+                      <button type="button" data-effect="5">ASCII</button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="steps-run" aria-hidden="true" data-slot="steps-run"></div>
+      </section>
+
+      <section id="features" class="section wide">
+        <div class="section-head">
+          <h2>Built for the booth</h2>
+          <p>Everything a night needs from a VJ, from the first record to the last.</p>
+        </div>
+        <div class="features">
+          <div class="feature"><h3>The real MilkDrop</h3><p>MilkDrop 2.25c's own engine, not a lookalike, so thousands of classic presets look the way their authors made them.</p></div>
+          <div class="feature"><h3>4K at 60</h3><p>Drives the projector directly at 3840×2160 and 60 frames a second, and changes presets without dropping a frame.</p></div>
+          <div class="feature"><h3>Any input</h3><p>Mic, Line In, Pro DJ Link and MIDI. Title, artist and cover art come straight from CDJs, XDJs and rekordbox.</p></div>
+          <div class="feature"><h3>Colour from the cover</h3><p>A nine-colour palette from each record's artwork tints every frame, and follows the mix as tracks change.</p></div>
+          <div class="feature"><h3>A remote for everyone</h3><p>Faders, presets and effects on any phone, in sync for everyone who joins from the code on screen.</p></div>
+          <div class="feature"><h3>Moves on the phrase</h3><p>Presets change in time with the music, skip the ones that don't suit the room, and keep your favourites close.</p></div>
+        </div>
+      </section>
+
+      <section id="soon" class="section wide">
+        <div class="cta">
+          <div class="stage cta-stage" data-scene="cta">
+            <img class="poster" src="/posters/cta.jpg" alt="" loading="lazy" />
+          </div>
+          <div class="cta-copy">
+            <p class="eyebrow">Coming soon</p>
+            <h2>A box for your booth</h2>
+            <p>Connect DEADV1Z to the decks and the projector, and the visuals take care of themselves. It's on its way.</p>
+            <div class="actions center">
+              <a class="button large" href="https://github.com/DEADBA5E/V1Z">Follow on GitHub</a>
+            </div>
+            <p class="cta-dev">Developer? DEADV1Z is open source. <a href="https://github.com/DEADBA5E/V1Z#readme">Build and run it yourself</a>.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="wide footer-row">
+        <div>
+          <a class="brand" href="#top">DEADV1Z</a>
+          <p>VJ while you DJ.</p>
+        </div>
+        <nav aria-label="Footer">
+          <a href="https://github.com/DEADBA5E/V1Z">GitHub</a>
+          <a href="https://github.com/DEADBA5E/V1Z/blob/main/LICENSE">License</a>
+        </nav>
+      </div>
+      <p class="wide credits">
+        Built on <a href="https://github.com/DEADBA5E/V1Z/tree/main/third_party/milkdrop2">MilkDrop 2</a> by Ryan Geiss and Nullsoft, <a href="https://github.com/projectM-visualizer/projectm-eval">projectm-eval</a>, and <a href="https://gitlab.winehq.org/wine/vkd3d">vkd3d-shader</a> (LGPL 2.1; built from the 2.2 release with <a href="https://github.com/DEADBA5E/V1Z/blob/main/third_party/vkd3d.patch">our patch</a>). Presets by their authors, from the Cream of the Crop collection. Covers on this page are made up. Favicon from <a href="https://github.com/googlefonts/noto-emoji">Noto Emoji</a> by Google (Apache 2.0).
+      </p>
+    </footer>
+  </body>
+</html>
