@@ -1,0 +1,30 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "2b8401a6522a0312708628ac62f8d98acbb369c0",
+  "cost_usd": 2.4262142,
+  "findings": [
+    {
+      "file": "crates/v1z/src/engine.rs",
+      "line": 191,
+      "message": "`load_named` builds the path with `root.join(name).with_extension(\"milk\")`, and `with_extension` replaces everything after the last dot. A preset name like \"martin - v1.5\" or \"Geiss - Cosmic Dust 2.0\" becomes \"martin - v1.milk\", so preset.load fails or loads the wrong file for the many library presets with dots in their names. Append \".milk\" to the file name instead, e.g. `root.join(format!(\"{name}.milk\"))`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/v1z/src/engine.rs",
+      "line": 191,
+      "message": "preset.load reaches this code from the unauthenticated LAN HUD (/ws and POST /api/action). The name is joined onto the library root without checks, so \"../\" segments or an absolute path can load any .milk file on the machine. Resolve the name against `library.presets`, or reject names that leave the root.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/render/src/art.rs",
+      "line": 573,
+      "message": "`set_warp` now chooses between mesh, limited and fallback using hysteresis, gain, NaN filtering and peak limits, and none of it has unit tests; the warp-survey example only measures presets. Tests feeding still, small, NaN and large synthetic meshes would lock in the thresholds the commit message promises (fallback when still, up to 4x gain, limits kept for mirror and tunnel presets).",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds a fallback warp for still presets, raises gain on low-motion meshes, filters out NaN offsets, shows the warp source in the HUD, and adds a preset.load action. The warp logic looks sound, but preset.load mangles preset names that contain dots.",
+  "tree": "0b87d49fb4ae30dfcfdf0838252e3ce627a9ad26",
+  "version": 1
+}

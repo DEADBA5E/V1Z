@@ -1,0 +1,48 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "6977335ab2cf4176a2d6f912ee117b0fc7bfe03c",
+  "cost_usd": 1.0595179000000001,
+  "findings": [
+    {
+      "file": "engines/milkdrop/Makefile",
+      "line": 1,
+      "message": "The build defaults DEPS, and the EVAL fallback, to /Users/noah/src/... and expects hand-built, hand-patched copies of dxvk, vkd3d, llvm-mingw, stb, md3-port and md225c-port there. Nothing in the repo fetches these or applies patches/*.patch to them. So `make mac win` works only on one machine, and the commit message's 'Both build from a Mac with make -j10 mac win' isn't true for anyone else.",
+      "severity": "blocking"
+    },
+    {
+      "file": "patches/vkd3d-d3d9-validation.patch",
+      "line": 0,
+      "message": "In vsir_program_split_sm1_constant_reads, an IMMCONST source keeps its swizzle on the inserted mov (mov-\u003esrc[0] = *src), and the original swizzle is also restored on the new SSA read. A vec4 immediate with a non-identity swizzle such as .yzwx therefore gets swizzled twice. The shader would compile but render wrong output with no error, so either reset the mov's swizzle for immediates too or drop the swizzle on the SSA read.",
+      "severity": "advice"
+    },
+    {
+      "file": "engines/milkdrop/smoke/smoke.cpp",
+      "line": 0,
+      "message": "smoke.cpp isn't built by any Makefile target, and it writes vkd3d.bin and ms.bin into the current directory. It looks like a leftover debugging probe for the vkd3d-vs-fxc comparison. Either remove it or add a target and say what it's for; otherwise it will drift out of date unnoticed.",
+      "severity": "advice"
+    },
+    {
+      "file": "patches/dxvk-macos.patch",
+      "line": 0,
+      "message": "DxvkRequireOnApple is false on Apple and true everywhere else, so the name says the opposite of what it does (NotRequiredOnApple / DxvkRequiredUnlessApple would fit). The patch also makes nullDescriptor optional but only adds dummy fallbacks for buffer and vertex-buffer bindings. Null image views elsewhere would still hit VK_NULL_HANDLE on drivers without robustness2.",
+      "severity": "advice"
+    },
+    {
+      "file": "engines/milkdrop/compat/win32/win32.cpp",
+      "line": 441,
+      "message": "On macOS, GetTickCount always returns 0 and the GetPrivateProfile* calls always return the fallback. The Windows build doesn't link these stubs, so it uses the real APIs, which return the real tick count and read any INI file present. That breaks the cross-platform determinism the commit claims (matching preset state). Redirect GetTickCount through the fixed clock in md3compat.h, as is already done for timeGetTime.",
+      "severity": "advice"
+    },
+    {
+      "file": "6977335",
+      "line": 0,
+      "message": "At about 5,700 lines, the commit lands two engines, a Win32/D3DX shim, an unbuilt smoke tool and four upstream patches at once. Splitting it (shim plus md3-render first, then md2-render, with patches next to the engine that needs them) would make each part reviewable and easier to bisect.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds md2-render and md3-render, offline MilkDrop 2.25c and MilkDrop3 renderers built on a Win32/D3DX shim, dxvk-native on macOS and real D3D9 on Windows, along with patches to DXVK, vkd3d and both MilkDrop sources. The renderer code looks sound, but nobody else can reproduce the build, and the vkd3d patch probably miscompiles swizzled immediate constants.",
+  "tree": "200881451337e919f34a61c0e8435fbf6fee86de",
+  "version": 1
+}

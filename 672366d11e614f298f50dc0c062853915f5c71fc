@@ -1,0 +1,30 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "ac16ba9f7d9f3aaae244983c6f3232ebb50987d9",
+  "cost_usd": 2.9944885,
+  "findings": [
+    {
+      "file": "web/hud/src/viz.ts",
+      "line": 135,
+      "message": "The art_image effect awaits a fetch and then calls show_artwork with no check that the name is still current. If someone presses art.next twice quickly, or the next image is already cached while an earlier fetch is still running, the earlier fetch finishes last and /viz keeps showing a cover the shared state no longer names. Before show_artwork, check that the name still equals conn.state.art_image, as loadPreset does with `pending`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/hud/src/viz.ts",
+      "line": 116,
+      "message": "loadPreset returns early when name === loaded without clearing `pending`. If the preset goes from X to A (fetch in flight) and back to X, the A fetch then passes `pending !== name` and loads A, so the browser stops matching the shared preset until the next switch. Set `pending = name` before the early return.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/hud/src/App.tsx",
+      "line": 46,
+      "message": "On /viz the h key sends hud.mode, which is shared server state, so cycling the HUD in a browser tab also changes the HUD on the projector. The commit message describes h as cycling this page's HUD. If that is the intent, keep the mode local to /viz; otherwise say in the message that it drives the projector.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "The commit adds a browser renderer at /viz: the same compositor and MilkDrop code built for wasm32, with a WASI shim and WebGPU, following the shared server state. It is sound overall, but the async loads for artwork and presets can show something other than the current shared selection.",
+  "tree": "672366d11e614f298f50dc0c062853915f5c71fc",
+  "version": 1
+}

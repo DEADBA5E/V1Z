@@ -1,0 +1,60 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "c00970a64976e81049cf4e93ae7d903fe5d9fce0",
+  "cost_usd": 1.9863411000000002,
+  "findings": [
+    {
+      "file": "backend/engine/manager.go",
+      "line": 142,
+      "message": "If the active worker crashes or stalls after its first frame, the loop calls fail() and the show records the preset in s.failed for good. m.active still points at the dead session and nothing restarts it. A transient engine crash blacklists a good preset, and in manual mode the projector freezes on the last frame until someone loads another preset.",
+      "severity": "blocking"
+    },
+    {
+      "file": "backend/render.cpp",
+      "line": 1323,
+      "message": "The worker opens its hidden window at the requested size with SDL_WINDOW_ALLOW_HIGHDPI and renders at drawable size × 1. On a Retina Mac that makes frames twice the -engine-width/-engine-height, so rendering costs 4×. Any width over 1920 gives frames wider than 3840, which protocol.Read rejects, so every load fails. Size the worker FBO from config-\u003ewidth/height instead of the drawable.",
+      "severity": "blocking"
+    },
+    {
+      "file": "backend/engine/session.go",
+      "line": 62,
+      "message": "Read uses ReadSlice on a 64 KiB bufio.Reader, but WarpField.Valid accepts grids up to 257×257 (about 1.5 MB of JSON). Any worker that sends a warp grid much over roughly 50×50 gets ErrBufferFull and its session is killed. Either cap the grid at what the reader can hold or read the header line with an unbounded reader.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/callback.go",
+      "line": 10,
+      "message": "goPresetResult now takes four extra warp parameters that it never uses. render.go still declares it with four arguments, and the C side calls it through the 4-argument v1z_preset_cb. The Go and C signatures disagree, which is undefined behaviour for no gain. Restore the original signature.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/show.go",
+      "line": 398,
+      "message": "failureKey reads the engine selected when the result arrives, not the engine that produced it. If the user switches engines while a load is in flight, the failure is recorded against the wrong engine. A preset that only fails on one engine can then be skipped on another, or keep failing on the one that really broke.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/render.cpp",
+      "line": 758,
+      "message": "The default (non-engine) artwork path changed for everyone: the cue-driven flow, rotation, zoom, pulse and sphere motion is gone, replaced by the preset mesh warp. The native renderer also no longer calls projectm_set_frame_time. Neither change sits behind -engine-workers, and the commit message doesn't mention them, so users will see different artwork motion after upgrading.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/engine_config.go",
+      "line": 13,
+      "message": "engineSpecs (override merging, duplicate and missing-command rejection, marking specs unavailable when the executable is missing) has no tests. Neither do GET /api/engines, POST /api/engine or Manager.Select. These changes decide what users can pick from the remote and are easy to cover with table tests.",
+      "severity": "advice"
+    },
+    {
+      "file": "c00970a",
+      "line": 0,
+      "message": "The commit has an empty body, and its title doesn't tell users what changes. It bundles an engine protocol, a Node/Puppeteer worker, a projectM patch, a rewrite of the artwork shader, idle-silence audio, reference fixtures and a rendercheck tool. Split it into vertical slices, and state the user-visible effects: new experimental flags, different artwork warp, silence when idle.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds an experimental process-isolated engine layer (projectM subprocess, Butterchurn browser worker) behind flags. It also changes the default renderer: preset-mesh warp replaces the cue-driven artwork motion, and silence is pushed when idle. The flag-gated path has crash-recovery and sizing gaps, and the commit is too large and has no message body.",
+  "tree": "acc09b1e6c6f22374add8c0c76205392ccf75de0",
+  "version": 1
+}

@@ -1,0 +1,36 @@
+{
+  "base": "3ed985809f46baa5922b5f86aed0f4a5cb7d6197",
+  "commit": "85b1ca2491d135898ff952a2e41b267736613d82",
+  "cost_usd": 1.5819495,
+  "findings": [
+    {
+      "file": "backend/show.go",
+      "line": 175,
+      "message": "In sequential mode (shuffle off), a failed auto-load calls nextLocked. The failed preset is no longer in candidatesLocked, so IndexFunc returns -1 and rotation jumps back to list[0]. Each load failure restarts the family from the top. Advancing from the failed preset's position in the full library would avoid this. The existing 'failed preset' test only checks that the preset changed.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/show.go",
+      "line": 230,
+      "message": "beatInBar is a level, not an edge. It stays 1 for the whole first beat, and Tick runs every 50 ms. When the interval expires partway through beat 1, the switch happens off the downbeat, up to a beat late, so presets don't change on the downbeat as the commit message says. Tracking the beatAt timestamp, or the transition into beat 1, would fire on the actual downbeat.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/render.cpp",
+      "line": 870,
+      "message": "Each track change decodes the artwork JPEG twice on the render thread: once for the palette here and again in Overlay::applyPending (line 242). Artwork can be up to 8 MB, so this can drop frames on the projector. Decoding once, or before handing off to the render thread, would avoid the hitch.",
+      "severity": "advice"
+    },
+    {
+      "file": "README.md",
+      "line": 12,
+      "message": "The README describes a Mac V1Z.app remote and says projectM is 'built once as a static library for both', but this commit contains only the backend. The .gitignore and Makefile excludes for .swiftpm and .xcodeproj point the same way. Readers will look for a frontend that doesn't exist yet.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This commit adds the v1z backend: a projectM, SDL and GL renderer behind cgo, with onair and dbserver track following, PCM or synthesized audio, preset rotation, and an HTTP control API, plus CI and god tooling. Locking across the Go/C boundary looks safe and I found no blocking bugs, but there are a few behavior and docs issues worth fixing.",
+  "tree": "a53abbbf8ee32d440148a12a29e1ac7edbafc69a",
+  "version": 1
+}

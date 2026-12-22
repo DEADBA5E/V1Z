@@ -1,0 +1,48 @@
+{
+  "base": "3ed985809f46baa5922b5f86aed0f4a5cb7d6197",
+  "commit": "9cd3d091c886f7932d6e73c5a9e5e19f02e949f1",
+  "cost_usd": 1.6483206000000001,
+  "findings": [
+    {
+      "file": "backend/show.go",
+      "line": 262,
+      "message": "When a manual take fails, the code reverts `current` by popping `history`. That is wrong in two cases. If the take came from Prev, the entry was already popped, so a second, unrelated preset becomes `current` while projectM shows something else. If history is empty (for example, the saved preset fails at Start), `current` stays on the failed preset and the screen is black until auto-advance runs, or for good if auto is off.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/library.go",
+      "line": 42,
+      "message": "Family() returns the file name for a preset at the library root (the test even expects \"top.milk\"), so such files show up in Families. InScope only matches `scope+\"/\"`, so picking one of these families from the remote leaves zero candidates and rotation silently stops.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/onair.go",
+      "line": 324,
+      "message": "load caches the Track even when the dbserver lookup timed out or failed and no artwork came back. The cache is never invalidated, so a track that hit a transient player or network error shows no artwork or grade for the rest of the session. Consider caching only successful lookups, or giving failed ones a short expiry.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/api.go",
+      "line": 116,
+      "message": "The API listens on :8790 with no authentication, and the Content-Type check only stops simple cross-site POSTs. A DNS-rebinding page becomes same-origin and can send JSON freely, so the comment overstates the protection. Rejecting requests whose Host header isn't an expected name or IP would close that gap.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/api_test.go",
+      "line": 45,
+      "message": "The \"snapshot width\" cases only check that the stub renderer returns 503. They would pass with no width clamping at all, so the min/max bounds in the handler are untested despite the test names.",
+      "severity": "advice"
+    },
+    {
+      "file": "README.md",
+      "line": 12,
+      "message": "The README describes a Mac V1Z.app client: the diagram, \"built once ... for both\", and the remote's browse/cue/monitor features. .gitignore and the deploy rule also exclude .swiftpm. None of that app is in this commit, so readers are pointed at a component that doesn't exist yet.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This commit adds the v1z projectM renderer for the nuc projector, with track metadata from onair and the players, preset rotation and an HTTP control API. The core flows look sound. What's left are edge cases: failed-take bookkeeping, root-level families that select nothing, failed artwork lookups cached for good, and a CSRF guard that doesn't stop DNS rebinding.",
+  "tree": "72c70d904fcd111f93318c0aaf8aa53f33edc951",
+  "version": 1
+}

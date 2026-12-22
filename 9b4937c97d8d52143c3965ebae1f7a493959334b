@@ -1,0 +1,24 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "472963291186d65a6311fe73e80559c32f85f3f5",
+  "cost_usd": 2.3940879999999995,
+  "findings": [
+    {
+      "file": "backend/engine_config.go",
+      "line": 21,
+      "message": "The MilkDrop 2.25c and MilkDrop3 specs say \"configure the Wine worker in -engines\", but the MilkDrop commit runs these renderers natively through dxvk-native and Direct3D 9, with no Wine. The remote shows this text as the disabled button's tooltip, so it sends developers looking for a Wine setup that does not exist.",
+      "severity": "advice"
+    },
+    {
+      "file": "engines/browser/config.json",
+      "line": 5,
+      "message": "The Butterchurn command uses the path `engines/browser/worker.mjs`, which is resolved against v1z's working directory. engineSpecs only runs LookPath on `node`, so the engine shows as available everywhere but fails at runtime unless v1z starts from the repository root. Resolve the path against the config file's directory or the executable, or check that the script exists.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The range adds process-isolated rendering engines (projectM, Butterchurn and MilkDrop renderers), a framed stdin/stdout protocol with warp fields, and a developer engine switch in the remote. The head commit raises the event-header limit so 257x257 warp meshes are accepted. The Go changes look sound: locking order, generation checks and crash recovery hold up. Two minor advice items.",
+  "tree": "9b4937c97d8d52143c3965ebae1f7a493959334b",
+  "version": 1
+}
