@@ -1,9 +1,29 @@
-205,208c205,207
-<         unsafe {
-<             acquire_drm_display_instance
-<                 .acquire_drm_display(physical_device, fd, display)
-<                 .expect("Failed to acquire drm display")
----
->         if let Err(e) = unsafe { acquire_drm_display_instance.acquire_drm_display(physical_device, fd, display) } {
->             log::warn!("vkAcquireDrmDisplayEXT failed ({e:?}); continuing with plain VK_KHR_display");
->             eprintln!("wgpu-hal(patched): vkAcquireDrmDisplayEXT failed ({e:?}); continuing with plain VK_KHR_display");
+diff -ru a/src/metal/adapter.rs b/src/metal/adapter.rs
+--- a/src/metal/adapter.rs
++++ b/src/metal/adapter.rs
+@@ -46,7 +46,7 @@
+ ) -> bool {
+     let tier1_mac =
+         os_type == super::OsType::Macos && argument_buffers == Some(MTLArgumentBuffersTier::Tier1);
+-    !is_virtual && !tier1_mac
++    !is_virtual && !tier1_mac && !cfg!(target_abi = "sim")
+ }
+ 
+ /// Maximum number of command buffers for `MTLCommandQueue`s that we create.
+diff -ru a/src/vulkan/drm.rs b/src/vulkan/drm.rs
+--- a/src/vulkan/drm.rs
++++ b/src/vulkan/drm.rs
+@@ -202,10 +202,9 @@
+                 .expect("Failed to get drm display")
+         };
+ 
+-        unsafe {
+-            acquire_drm_display_instance
+-                .acquire_drm_display(physical_device, fd, display)
+-                .expect("Failed to acquire drm display")
++        if let Err(e) = unsafe { acquire_drm_display_instance.acquire_drm_display(physical_device, fd, display) } {
++            log::warn!("vkAcquireDrmDisplayEXT failed ({e:?}); continuing with plain VK_KHR_display");
++            eprintln!("wgpu-hal(patched): vkAcquireDrmDisplayEXT failed ({e:?}); continuing with plain VK_KHR_display");
+         }
+ 
+         let display_instance = khr::display::Instance::new(&self.shared.entry, &self.shared.raw);
