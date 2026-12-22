@@ -81,7 +81,12 @@ fn main() {
     let third = root.join("../../third_party");
     let md2 = third.join("milkdrop2/vis_milk2");
     let eval = third.join("projectm-eval");
-    let vkd3d = if wasm { env_path("VKD3D_SRC", &format!("{}/src/V1Z-deps/vkd3d-dl/vkd3d-2.2", std::env::var("HOME").unwrap())).join("include") } else { vkd3d_include() };
+    let ios = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios");
+    let system = if wasm || ios { None } else { vkd3d_lib() };
+    let vkd3d = match &system {
+        Some(lib) => vkd3d_include(lib),
+        None => env_path("VKD3D_SRC", &format!("{}/src/V1Z-deps/vkd3d-dl/vkd3d-2.2", std::env::var("HOME").unwrap())).join("include"),
+    };
     let tc = Toolchain { wasm, vkd3d: vkd3d.clone() };
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../third_party/milkdrop2");
@@ -127,15 +132,16 @@ fn main() {
     }
     c.compile("projectm-eval");
 
+    match &system {
+        Some(lib) => link_vkd3d(lib),
+        None => build_vkd3d(&tc, &cpp),
+    }
     if wasm {
-        build_vkd3d_wasm(&tc, &cpp);
         link_wasi();
-    } else {
-        link_vkd3d();
     }
 }
 
-fn build_vkd3d_wasm(tc: &Toolchain, cpp: &Path) {
+fn build_vkd3d(tc: &Toolchain, cpp: &Path) {
     let src = tc.vkd3d.parent().unwrap().to_path_buf();
     let spirv = env_path("SPIRV_INCLUDE", &format!("{}/src/V1Z-deps/web-spike/include", std::env::var("HOME").unwrap()));
     let mut b = tc.build(false);
@@ -170,7 +176,7 @@ fn link_wasi() {
     }
 }
 
-fn vkd3d_lib() -> pkg_config::Library {
+fn vkd3d_lib() -> Option<pkg_config::Library> {
     if let Ok(prefix) = std::env::var("VKD3D_PREFIX") {
         let pc = Path::new(&prefix).join("lib/pkgconfig");
         let path = std::env::var("PKG_CONFIG_PATH").map(|p| format!("{}:{p}", pc.display())).unwrap_or_else(|_| pc.display().to_string());
@@ -179,16 +185,14 @@ fn vkd3d_lib() -> pkg_config::Library {
     pkg_config::Config::new()
         .cargo_metadata(false)
         .probe("libvkd3d-shader")
-        .expect("vkd3d-shader not found: set VKD3D_PREFIX to a vkd3d 2.2 install prefix")
+        .ok()
 }
 
-fn vkd3d_include() -> PathBuf {
-    let lib = vkd3d_lib();
+fn vkd3d_include(lib: &pkg_config::Library) -> PathBuf {
     lib.include_paths.iter().find(|p| p.join("vkd3d_shader.h").exists()).cloned().unwrap_or_else(|| lib.include_paths[0].clone())
 }
 
-fn link_vkd3d() {
-    let lib = vkd3d_lib();
+fn link_vkd3d(lib: &pkg_config::Library) {
     for p in &lib.link_paths {
         println!("cargo:rustc-link-search=native={}", p.display());
         println!("cargo:libdir={}", p.display());
