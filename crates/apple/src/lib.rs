@@ -57,7 +57,7 @@ fn create(layer: *mut c_void, size: (u32, u32), root: PathBuf) -> anyhow::Result
     let instance = render::instance();
     let surface = unsafe { instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer)) }?;
     let target = Target::Window { instance, surface, refresh_mhz: 60_000 };
-    let comp = Compositor::new(Options { target, size, scene_size: SCENE, frame_latency: 1 })?;
+    let comp = Compositor::new(Options { target, size, scene_size: SCENE, frame_latency: 2 })?;
     let gpu = comp.gpu();
     let info = gpu.adapter.get_info();
     let adapter = CString::new(format!("{} ({:?})", info.name, info.backend))?;

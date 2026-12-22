@@ -90,6 +90,8 @@ final class Viz {
         if linkedScreen !== screen {
             link?.invalidate()
             link = screen.displayLink(withTarget: self, selector: #selector(tick))
+            let hz = Float(screen.maximumFramesPerSecond)
+            link?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, hz), maximum: hz, preferred: hz)
             link?.add(to: .main, forMode: .common)
             linkedScreen = screen
             NSLog("v1z: rendering to %@ %.0fx%.0f @%.0fx", screen == UIScreen.main ? "phone" : "external", screen.bounds.width, screen.bounds.height, screen.scale)
