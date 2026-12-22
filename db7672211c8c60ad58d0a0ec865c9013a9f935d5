@@ -1,0 +1,36 @@
+{
+  "base": "9c5f6a18c7734b4aca8ff6598f79ac052aa19351",
+  "commit": "1149a772211d87ff1607714786902842e5420e26",
+  "cost_usd": 0.8813917,
+  "findings": [
+    {
+      "file": "apple/ios/V1Z/PhoneViewController.swift",
+      "line": 47,
+      "message": "viewDidLoad always calls `Viz.shared.show(on: stage, external: false)`. iOS does not guarantee that the phone scene connects before the external one. If the app launches with AirPlay or HDMI already connected and the external scene connects first, this call pulls the shared VizView back to the phone. The external display then stays black, the banner stays hidden, and nothing moves the view back until the screen reconnects. Only show it on the phone when no external scene is attached.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/apple/src/lib.rs",
+      "line": 59,
+      "message": "`refresh_mhz` is hardcoded to 60_000, but the compositor uses it to count missed frames. On 50 Hz TVs, 30 Hz AirPlay streams or a 120 Hz panel, the `missed` and fps stats the spike exists to measure will be wrong. Pass the screen's `maximumFramesPerSecond` through `v1z_create`/`v1z_resize`.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/milkdrop/build.rs",
+      "line": 188,
+      "message": "Any pkg-config failure now silently falls back to the source build, including a mistyped VKD3D_PREFIX. A desktop user who set VKD3D_PREFIX then gets a misleading panic about the VKD3D_SRC source tree instead of the old \"set VKD3D_PREFIX\" error. Keep failing loudly when VKD3D_PREFIX is set and the probe fails.",
+      "severity": "advice"
+    },
+    {
+      "file": "apple/ios/V1Z/Viz.swift",
+      "line": 83,
+      "message": "If `v1z_create` fails after `Milkdrop::new` has set its one-instance-per-process flag, every later `layoutSubviews` retries creation. Each retry fails with \"only one MilkDrop instance\" and overwrites the stats label, so the first error is lost. Remember the failure and stop retrying.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds a spike iOS app that drives the shared Rust MilkDrop engine through a small C staticlib and moves the visuals to an external display. It also lets milkdrop build vkd3d from source for iOS and when no system install is found, and patches wgpu-hal so it doesn't crash in the Simulator. The Rust, FFI and build changes look sound; scene ordering at launch can leave the external display black.",
+  "tree": "db7672211c8c60ad58d0a0ec865c9013a9f935d5",
+  "version": 1
+}
