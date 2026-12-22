@@ -361,6 +361,14 @@ impl Compositor {
         self.art.show(&self.gpu.device, &self.gpu.queue, path)
     }
 
+    pub fn present_artwork(&mut self, img: &art::Image) {
+        self.art.present(&self.gpu.device, &self.gpu.queue, img);
+    }
+
+    pub fn release_artwork(&mut self) {
+        self.art.release(&self.gpu.device, &self.gpu.queue);
+    }
+
     pub fn artwork(&self) -> (Option<&Path>, usize) {
         (self.art.current(), self.art.count())
     }

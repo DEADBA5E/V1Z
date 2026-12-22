@@ -137,6 +137,12 @@ pub struct Image {
     pub palette: Palette,
 }
 
+impl Image {
+    pub fn aspect(&self) -> f32 {
+        self.width as f32 / self.height.max(1) as f32
+    }
+}
+
 pub fn load(path: &Path) -> anyhow::Result<Image> {
     decode(&std::fs::read(path)?, path)
 }
@@ -338,6 +344,7 @@ pub struct ArtLayer {
     empty: wgpu::Texture,
     images: Vec<Image>,
     idx: Option<usize>,
+    external: Option<(PathBuf, u32)>,
     art_tex: Option<wgpu::Texture>,
     prev_tex: Option<wgpu::Texture>,
     pub bind: wgpu::BindGroup,
@@ -502,6 +509,7 @@ impl ArtLayer {
             empty,
             images: vec![],
             idx: None,
+            external: None,
             art_tex: None,
             prev_tex: None,
             bind,
@@ -556,35 +564,66 @@ impl ArtLayer {
     }
 
     pub fn current(&self) -> Option<&Path> {
-        self.idx.map(|i| self.images[i].path.as_path())
+        match &self.external {
+            Some((path, _)) => Some(path),
+            None => self.idx.map(|i| self.images[i].path.as_path()),
+        }
     }
 
     pub fn next(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if self.images.is_empty() {
             return;
         }
-        self.select(device, queue, self.idx.map_or(0, |i| (i + 1) % self.images.len()));
+        let i = match (&self.external, self.idx) {
+            (Some(_), Some(i)) => i,
+            (_, i) => i.map_or(0, |i| (i + 1) % self.images.len()),
+        };
+        self.select(device, queue, i);
     }
 
     pub fn show(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, path: &Path) -> bool {
         let Some(i) = self.images.iter().position(|img| img.path == path) else { return false };
-        if self.idx != Some(i) {
+        if self.idx != Some(i) || self.external.is_some() {
             self.select(device, queue, i);
         }
         true
     }
 
+    pub fn present(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, img: &Image) {
+        self.external = Some((img.path.clone(), img.height));
+        self.swap(device, art_texture(device, queue, img), img.palette, img.aspect());
+    }
+
+    pub fn release(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if self.external.take().is_none() {
+            return;
+        }
+        match self.idx {
+            Some(i) => self.select(device, queue, i),
+            None => {
+                self.art_tex = None;
+                self.prev_tex = None;
+                self.rebind(device);
+            }
+        }
+    }
+
     fn select(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, i: usize) {
         self.idx = Some(i);
+        self.external = None;
         let img = &self.images[i];
-        let tex = art_texture(device, queue, img);
+        let (tex, palette, aspect) = (art_texture(device, queue, img), img.palette, img.aspect());
+        self.swap(device, tex, palette, aspect);
+    }
+
+    fn swap(&mut self, device: &wgpu::Device, tex: wgpu::Texture, palette: Palette, aspect: f32) {
         if self.prev_tex.is_some() && self.state.image_blend < 0.5 {
             self.art_tex = Some(tex);
         } else {
             self.prev_tex = self.art_tex.replace(tex);
         }
         let had_prev = self.prev_tex.is_some();
-        self.state.set_artwork(img.palette, img.width as f32 / img.height.max(1) as f32, had_prev);
+        self.state.set_artwork(palette, aspect, had_prev);
         self.rebind(device);
     }
 
@@ -649,7 +688,10 @@ impl ArtLayer {
             self.prev_tex = None;
             self.rebind(device);
         }
-        let img_h = self.idx.map(|i| self.images[i].height as f32).unwrap_or(1.0);
+        let img_h = match &self.external {
+            Some((_, h)) => *h as f32,
+            None => self.idx.map(|i| self.images[i].height as f32).unwrap_or(1.0),
+        };
         let on_screen = (0.38 + (1.25 - 0.38) * look.scale.clamp(0.0, 1.0)) * h;
         let lod = (img_h / on_screen.max(1.0)).log2().max(0.0);
         let u = self.state.uniforms(look, w, h, time, lod, false);
