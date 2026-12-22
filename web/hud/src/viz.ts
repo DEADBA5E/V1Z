@@ -136,7 +136,7 @@ export async function startViz(canvas: HTMLCanvasElement, conn: Connection) {
           if (!name) return;
           try {
             if (!art.has(name)) {
-              viz.add_artwork(name, await bytes(`/art/${encodeURIComponent(name)}`));
+              viz.add_artwork(name, await bytes(`/art/${name.split("/").map(encodeURIComponent).join("/")}`));
               art.add(name);
             }
             viz.show_artwork(name);

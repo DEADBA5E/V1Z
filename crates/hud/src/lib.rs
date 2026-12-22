@@ -1,12 +1,17 @@
+mod art;
 mod files;
 mod hub;
+pub mod link;
+pub mod mdns;
 pub mod protocol;
 mod server;
 #[cfg(all(feature = "wpe", target_os = "linux"))]
 pub mod webview;
 
 pub use files::Files;
+pub use art::ArtCache;
 pub use hub::{Hub, LOG_LINES};
+pub use mdns::Mdns;
 pub use protocol::{Action, HudMode, Level, State, Telemetry};
 pub use server::{downsample, router, spawn};
 

@@ -1,7 +1,7 @@
 use crate::hub::Hub;
 use crate::protocol::{Action, LogPost, PROTOCOL_VERSION, ServerMessage, Subscribe, Telemetry, decode_action, encode};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State as Ext};
+use axum::extract::{Path, Query, State as Ext};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -25,6 +25,7 @@ pub fn router(hub: Arc<Hub>, files: crate::Files) -> Router {
         .route("/api/log", post(log))
         .route("/api/action", post(action))
         .route("/api/qr.svg", get(qr))
+        .route("/art/now/{hash}", get(followed_art))
         .fallback(static_file)
         .with_state(hub)
         .merge(crate::files::router(files))
@@ -78,6 +79,13 @@ async fn qr(Ext(hub): Ext<Arc<Hub>>) -> Response {
     }
 }
 
+async fn followed_art(Ext(hub): Ext<Arc<Hub>>, Path(hash): Path<String>) -> Response {
+    match hub.art().get(&hash) {
+        Some(bytes) => ([(header::CONTENT_TYPE, crate::art::mime(&bytes)), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], bytes.to_vec()).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 async fn static_file(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
@@ -108,6 +116,7 @@ fn apply(hub: &Hub, action: Action) {
         Action::HudMode(mode) => hub.update(|s| s.mode = mode),
         Action::ArtEnabled(on) => hub.update(|s| s.art = on),
         Action::ArtEffect(e) => hub.update(|s| s.art_effect = e),
+        Action::ArtFollow(on) => hub.update(|s| s.art_follow = on),
         Action::VizOpacity(v) => hub.update(|s| s.viz_opacity = v.clamp(0.0, 1.0)),
         Action::ArtOpacity(v) => hub.update(|s| s.art_opacity = v.clamp(0.0, 1.0)),
         Action::ArtWarp(v) => hub.update(|s| s.art_warp = v.clamp(0.0, 1.0)),

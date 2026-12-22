@@ -1,0 +1,15 @@
+event: snapshot
+data: {"decks":[{"address":"192.168.1.21","art":"9f86d081884c7d659a2feaa0c55ad015","audible":1,"bpm":126.04,"beat":1234,"beatInBar":3,"master":true,"model":"OMNIS-DUO","onAir":true,"onAirFlag":true,"onAirSource":"mixer","origin":"duo","pitch":0.03,"player":1,"playing":true,"since":"2026-12-21T22:04:05Z","slot":3,"source":1,"sync":true,"track":{"album":"Selected Works","artFrom":"file","artist":"Floating Points","bpm":122.37,"duration":412,"file":"/Music/Silhouettes.flac","genre":"Electronic","key":"8A","title":"Silhouettes (I, II \u0026 III)","via":"rekordbox"},"trackBpm":122.37,"trackId":42},{"address":"192.168.1.21","audible":0.25,"bpm":124,"master":false,"model":"OMNIS-DUO","onAir":false,"onAirFlag":false,"onAirSource":"inferred","origin":"duo","pitch":0,"player":2,"playing":false,"slot":3,"source":2,"sync":false,"track":{"artist":"Four Tet","bpm":124,"title":"Baby"},"trackBpm":124,"trackId":7}],"focus":1,"name":"duo"}
+
+event: deck
+data: {"deck":{"address":"192.168.1.21","art":"0123456789abcdef0123456789abcdef","audible":1,"bpm":124,"master":false,"model":"OMNIS-DUO","onAir":true,"onAirFlag":false,"onAirSource":"inferred","origin":"duo","pitch":0,"player":2,"playing":true,"since":"2026-12-21T22:05:05Z","slot":3,"source":2,"sync":false,"track":{"artist":"Four Tet","bpm":124,"title":"Baby"},"trackBpm":124,"trackId":7},"focus":1,"player":2,"type":"deck"}
+
+event: deck
+data: {"deck":{"address":"192.168.1.21","art":"9f86d081884c7d659a2feaa0c55ad015","audible":0,"bpm":126.04,"beat":1234,"beatInBar":3,"master":false,"model":"OMNIS-DUO","onAir":false,"onAirFlag":true,"onAirSource":"mixer","origin":"duo","pitch":0.03,"player":1,"playing":false,"since":"2026-12-21T22:04:05Z","slot":3,"source":1,"sync":true,"track":{"album":"Selected Works","artFrom":"file","artist":"Floating Points","bpm":122.37,"duration":412,"file":"/Music/Silhouettes.flac","genre":"Electronic","key":"8A","title":"Silhouettes (I, II \u0026 III)","via":"rekordbox"},"trackBpm":122.37,"trackId":42},"focus":1,"player":1,"type":"deck"}
+
+event: focus
+data: {"focus":2,"player":2,"type":"focus"}
+
+event: gone
+data: {"focus":2,"player":1,"type":"gone"}
+

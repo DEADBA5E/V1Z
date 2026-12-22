@@ -72,6 +72,24 @@ struct Args {
     art: Vec<PathBuf>,
     #[arg(long, help = "Fixed seed for the preset order (default: random)")]
     preset_seed: Option<u64>,
+    #[arg(long, help = "L1NK now-playing watcher as host:port (default: the first one found over mDNS)")]
+    link: Option<String>,
+    #[arg(long, conflicts_with = "link", help = "Don't follow a L1NK now-playing watcher")]
+    no_link: bool,
+    #[arg(long, help = "Don't advertise the hub over mDNS")]
+    no_mdns: bool,
+    #[arg(long, default_value_os_t = default_art_cache(), help = "Where to keep cover art fetched from L1NK")]
+    art_cache: PathBuf,
+}
+
+impl Output {
+    fn role(self) -> &'static str {
+        match self {
+            Output::Kms => "projector",
+            Output::Window => "window",
+            Output::Headless => "headless",
+        }
+    }
 }
 
 fn home() -> PathBuf {
@@ -83,6 +101,16 @@ fn default_presets() -> PathBuf {
     home().join(base).join("CreamOfTheCrop/Presets")
 }
 
+fn default_art_cache() -> PathBuf {
+    let base = if cfg!(target_os = "macos") { home().join("Library/Caches") } else { std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".cache")) };
+    base.join("v1z/art")
+}
+
+fn hostname() -> Option<String> {
+    let name = std::fs::read_to_string("/etc/hostname").ok().or_else(|| String::from_utf8(std::process::Command::new("hostname").arg("-s").output().ok()?.stdout).ok())?;
+    Some(name.trim().to_string()).filter(|n| !n.is_empty())
+}
+
 fn size(s: &str) -> Result<(u32, u32), String> {
     let (w, h) = s.split_once('x').ok_or("expected WxH")?;
     Ok((w.parse().map_err(|_| "bad width")?, h.parse().map_err(|_| "bad height")?))
@@ -91,10 +119,11 @@ fn size(s: &str) -> Result<(u32, u32), String> {
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     let ip = hud::lan_ip().map(|ip| ip.to_string()).unwrap_or_else(|| "localhost".into());
-    let host = std::fs::read_to_string("/etc/hostname").map(|h| h.trim().to_string()).unwrap_or_else(|_| ip.clone());
+    let host = hostname().unwrap_or_else(|| ip.clone());
+    let url = args.url.clone().unwrap_or_else(|| format!("http://{ip}:{}/", args.port));
     let (hub, actions) = Hub::new(State {
-        url: args.url.clone().unwrap_or_else(|| format!("http://{ip}:{}/", args.port)),
-        host,
+        url: url.clone(),
+        host: host.clone(),
         scene: "placeholder".into(),
         engine: "placeholder".into(),
         audio: "none".into(),
@@ -103,8 +132,10 @@ fn main() -> anyhow::Result<()> {
         art_warp: 0.8,
         art_grade: 0.72,
         hud_opacity: 1.0,
+        art_follow: true,
         ..Default::default()
     });
+    hub.art().set_dir(args.art_cache.clone());
     let files = hud::Files {
         milkdrop_data: PathBuf::from(milkdrop::DATA_DIR).join("data"),
         milkdrop_textures: textures(&args),
@@ -113,6 +144,24 @@ fn main() -> anyhow::Result<()> {
     };
     hud::spawn(hub.clone(), SocketAddr::from(([0, 0, 0, 0], args.port)), files)?;
     hub.log("v1z", Level::Info, format!("HUD at http://{ip}:{}/", args.port));
+    let mdns = (!args.no_mdns || (args.link.is_none() && !args.no_link)).then(hud::Mdns::new).transpose().unwrap_or_else(|e| {
+        hub.log("mdns", Level::Warn, format!("{e:#}"));
+        None
+    });
+    if let Some(m) = mdns.as_ref().filter(|_| !args.no_mdns) {
+        match m.announce(&host, args.output.role(), args.port, &url) {
+            Ok(()) => hub.log("mdns", Level::Info, format!("advertising {host} as {}", hud::mdns::HUB_SERVICE)),
+            Err(e) => hub.log("mdns", Level::Warn, format!("{e:#}")),
+        }
+    }
+    let link = match (&args.link, args.no_link, mdns) {
+        (Some(addr), _, _) => Some(hud::link::Target::Fixed(addr.clone())),
+        (None, false, Some(m)) => Some(hud::link::Target::Discover(m)),
+        _ => None,
+    };
+    if let Some(target) = link {
+        hud::link::spawn(hub.clone(), target)?;
+    }
 
     let quit = Arc::new(AtomicBool::new(false));
     let webview = cfg!(all(feature = "wpe", target_os = "linux")) && !args.no_webview && matches!(args.output, Output::Kms);
@@ -313,6 +362,7 @@ fn run(
     }
     let mut meter = telemetry::Meter::default();
     let mut warp_source = "";
+    let mut followed: Option<PathBuf> = None;
     let headless = matches!(args.output, Output::Headless);
     let mut deadline = Instant::now();
     while !quit.load(Ordering::Relaxed) && args.frames.is_none_or(|n| meter.frames() < n) {
@@ -326,7 +376,11 @@ fn run(
                 }
                 (Action::ArtNext, _) => {
                     let name = comp.next_artwork().map(art_name).unwrap_or_default();
-                    hub.update(|s| s.art_image = name);
+                    followed = None;
+                    hub.update(|s| {
+                        s.art_image = name;
+                        s.art_follow = false;
+                    });
                 }
                 (Action::PresetNext, Engine::Milkdrop(m)) => m.switch(false, m.blend),
                 (Action::PresetRandom, Engine::Milkdrop(m)) => m.switch(true, m.blend),
@@ -348,7 +402,21 @@ fn run(
         if let Some((w, h)) = resize.lock().unwrap().take() {
             comp.resize(w, h);
         }
-        comp.set_look(look(&hub.state()));
+        let state = hub.state();
+        let want = state.art_follow.then(|| hub.followed()).flatten();
+        if want.as_ref().map(|i| &i.path) != followed.as_ref() {
+            match &want {
+                Some(img) => comp.present_artwork(img),
+                None => comp.release_artwork(),
+            }
+            followed = want.map(|i| i.path.clone());
+            let name = match &followed {
+                Some(p) => p.to_string_lossy().into_owned(),
+                None => comp.artwork().0.map(art_name).unwrap_or_default(),
+            };
+            hub.update(|s| s.art_image = name);
+        }
+        comp.set_look(look(&state));
         let (cursor, alpha) = pointer.cursor();
         comp.set_cursor(cursor, alpha);
         let stats = comp.frame(&mut scene)?;

@@ -12,8 +12,10 @@ wpe = []
 anyhow.workspace = true
 axum.workspace = true
 futures-util = "0.3"
+mdns-sd = "0.23"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 render = { path = "../render" }
+reqwest = { version = "0.13", default-features = false }
 rmp-serde = "1"
 serde.workspace = true
 serde_bytes = "0.11"
@@ -25,3 +27,6 @@ typeshare = "1"
 [build-dependencies]
 cc.workspace = true
 pkg-config = "0.3"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }

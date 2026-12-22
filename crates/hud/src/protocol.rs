@@ -39,6 +39,45 @@ pub struct State {
     pub art_warp: f32,
     pub art_grade: f32,
     pub hud_opacity: f32,
+    pub art_follow: bool,
+    pub link: String,
+    pub decks: Vec<Deck>,
+    pub focus: u32,
+    pub now: NowPlaying,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Deck {
+    pub player: u32,
+    pub model: String,
+    pub playing: bool,
+    pub master: bool,
+    pub sync: bool,
+    pub on_air: bool,
+    pub audible: f32,
+    pub bpm: f32,
+    pub pitch: f32,
+    pub beat_in_bar: u32,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub key: String,
+    pub art: String,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NowPlaying {
+    pub player: u32,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub key: String,
+    pub bpm: f32,
+    pub art: String,
 }
 
 #[typeshare]
@@ -114,6 +153,7 @@ pub struct AudioWindow {
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "lowercase")]
+#[allow(clippy::large_enum_variant)]
 pub enum ServerMessage {
     Hello { version: u32 },
     State(State),
@@ -158,6 +198,8 @@ pub enum Action {
     ArtNext,
     #[serde(rename = "art.enabled")]
     ArtEnabled(bool),
+    #[serde(rename = "art.follow")]
+    ArtFollow(bool),
     #[serde(rename = "art.effect")]
     ArtEffect(ArtEffect),
     #[serde(rename = "viz.opacity")]
@@ -231,7 +273,16 @@ mod tests {
     pub fn fixture() -> Vec<ServerMessage> {
         vec![
             ServerMessage::Hello { version: PROTOCOL_VERSION },
-            ServerMessage::State(State { mode: HudMode::Compact, preset: "Geiss - Cosmic Dust".into(), presets: 12, ..Default::default() }),
+            ServerMessage::State(State {
+                mode: HudMode::Compact,
+                preset: "Geiss - Cosmic Dust".into(),
+                presets: 12,
+                link: "duo".into(),
+                decks: vec![Deck { player: 1, playing: true, on_air: true, bpm: 126.0, title: "Silhouettes".into(), ..Default::default() }],
+                focus: 1,
+                now: NowPlaying { player: 1, title: "Silhouettes".into(), artist: "Floating Points".into(), bpm: 126.0, art: "9f86d081884c7d659a2feaa0c55ad015".into(), ..Default::default() },
+                ..Default::default()
+            }),
             ServerMessage::Patch(serde_json::json!({"preset": "x", "auto_switch": true})),
             ServerMessage::Log(LogLine { seq: 3, time: 2.5, source: "agent".into(), level: Level::Warn, text: "hi".into() }),
             ServerMessage::Telemetry(Telemetry {
