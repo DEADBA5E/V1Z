@@ -40,7 +40,7 @@ pub struct Draw {
     pub input_location: [u32; 4],
     pub decl_count: u32,
     pub matrix: [f32; 16],
-    pub stages: [Stage; 8],
+    pub stages: [Stage; 16],
     pub vertices: *const u8,
     pub indices: *const u32,
     pub constants: *const f32,

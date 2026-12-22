@@ -18,7 +18,7 @@ struct GpuDraw {
     uint32_t inputLocation[4];
     uint32_t declCount;
     float matrix[16];
-    GpuStage stages[8];
+    GpuStage stages[16];
     const uint8_t *vertices;
     const uint32_t *indices;
     const float *constants;

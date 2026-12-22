@@ -219,7 +219,7 @@ public:
             memcpy(d.inputLocation, program->inputLocation, sizeof d.inputLocation);
         }
 
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 16; i++) {
             GpuStage &st = d.stages[i];
             if (IDirect3DBaseTexture9 *t = s.textures[i]) {
                 ensureTexture(t);
@@ -231,6 +231,8 @@ public:
             st.sampler[3] = s.ss[i][D3DSAMP_MAGFILTER];
             st.sampler[4] = s.ss[i][D3DSAMP_MINFILTER];
             st.sampler[5] = s.ss[i][D3DSAMP_MIPFILTER];
+            if (i >= 8)
+                continue;
             st.colorOp = s.tss[i][D3DTSS_COLOROP];
             st.colorArg1 = s.tss[i][D3DTSS_COLORARG1];
             st.colorArg2 = s.tss[i][D3DTSS_COLORARG2];
