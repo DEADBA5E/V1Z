@@ -91,8 +91,8 @@ func (l *Library) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimPrefix(r.URL.Path, "/")
-	w.Header().Set("Cache-Control", cacheControl)
 	if name == "index.json" {
+		w.Header().Set("Cache-Control", cacheControl)
 		p.serveIndex(w, r)
 		return
 	}
@@ -107,6 +107,7 @@ func (l *Library) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unreadable library entry", http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Cache-Control", cacheControl)
 	http.ServeContent(w, r, path.Base(name), f.Modified, bytes.NewReader(data))
 }
 

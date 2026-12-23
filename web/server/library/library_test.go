@@ -110,8 +110,8 @@ func TestLibrary(t *testing.T) {
 				if tc.body != "" && rec.Body.String() != tc.body {
 					t.Fatalf("body = %q; want %q", rec.Body.String(), tc.body)
 				}
-				if tc.want == http.StatusOK && rec.Header().Get("Cache-Control") == "" {
-					t.Fatal("no Cache-Control")
+				if cached := rec.Header().Get("Cache-Control") != ""; cached != (tc.want == http.StatusOK) {
+					t.Fatalf("Cache-Control = %q for status %d", rec.Header().Get("Cache-Control"), rec.Code)
 				}
 			})
 		}
