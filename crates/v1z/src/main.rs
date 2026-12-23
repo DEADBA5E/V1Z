@@ -3,7 +3,7 @@ mod engine;
 mod pointer;
 mod presets;
 mod telemetry;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod window;
 
 type Resize = Arc<std::sync::Mutex<Option<(u32, u32)>>>;
@@ -62,8 +62,14 @@ struct Args {
     presets: PathBuf,
     #[arg(long, help = "MilkDrop textures (default: Textures next to the presets)")]
     textures: Option<PathBuf>,
+    #[cfg(unix)]
     #[arg(long, default_value_os_t = home().join("Music/DEADCA7/onair/pcm.sock"))]
     pcm: PathBuf,
+    #[cfg(windows)]
+    #[arg(long, help = "Capture this input device (name substring) instead of looping back the default output")]
+    audio_device: Option<String>,
+    #[arg(long, value_name = "MONITOR", help = "Window output: borderless fullscreen, on the primary monitor or the given index")]
+    fullscreen: Option<Option<usize>>,
     #[arg(long, default_value_t = 30.0)]
     switch_seconds: f32,
     #[arg(long, default_value_t = 2.7)]
@@ -93,21 +99,41 @@ impl Output {
 }
 
 fn home() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+    PathBuf::from(std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default())
+}
+
+fn env_dir(var: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| home().join(fallback))
 }
 
 fn default_presets() -> PathBuf {
-    let base = if cfg!(target_os = "macos") { "Library/Application Support/DEADCA7" } else { ".local/share/deadca7/visualizer" };
-    home().join(base).join("CreamOfTheCrop/Presets")
+    let base = if cfg!(target_os = "macos") {
+        home().join("Library/Application Support/DEADCA7")
+    } else if cfg!(windows) {
+        env_dir("APPDATA", "AppData/Roaming").join("DEADCA7")
+    } else {
+        home().join(".local/share/deadca7/visualizer")
+    };
+    base.join("CreamOfTheCrop/Presets")
 }
 
 fn default_art_cache() -> PathBuf {
-    let base = if cfg!(target_os = "macos") { home().join("Library/Caches") } else { std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".cache")) };
+    let base = if cfg!(target_os = "macos") {
+        home().join("Library/Caches")
+    } else if cfg!(windows) {
+        env_dir("LOCALAPPDATA", "AppData/Local")
+    } else {
+        env_dir("XDG_CACHE_HOME", ".cache")
+    };
     base.join("v1z/art")
 }
 
 fn hostname() -> Option<String> {
-    let name = std::fs::read_to_string("/etc/hostname").ok().or_else(|| String::from_utf8(std::process::Command::new("hostname").arg("-s").output().ok()?.stdout).ok())?;
+    let name = if cfg!(windows) {
+        std::env::var("COMPUTERNAME").ok()?.to_lowercase()
+    } else {
+        std::fs::read_to_string("/etc/hostname").ok().or_else(|| String::from_utf8(std::process::Command::new("hostname").arg("-s").output().ok()?.stdout).ok())?
+    };
     Some(name.trim().to_string()).filter(|n| !n.is_empty())
 }
 
@@ -118,6 +144,9 @@ fn size(s: &str) -> Result<(u32, u32), String> {
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    if args.fullscreen.is_some() && !matches!(args.output, Output::Window) {
+        anyhow::bail!("--fullscreen needs --output window");
+    }
     let ip = hud::lan_ip().map(|ip| ip.to_string()).unwrap_or_else(|| "localhost".into());
     let host = hostname().unwrap_or_else(|| ip.clone());
     let url = args.url.clone().unwrap_or_else(|| format!("http://{ip}:{}/", args.port));
@@ -196,10 +225,10 @@ fn main() -> anyhow::Result<()> {
     let render = match args.output {
         Output::Kms => start(Target::Kms { connector: args.connector.clone() }, args.size),
         Output::Headless => start(Target::Headless, args.size),
-        #[cfg(target_os = "macos")]
-        Output::Window => return window::run(quit, resize, start),
-        #[cfg(not(target_os = "macos"))]
-        Output::Window => anyhow::bail!("--output window is only available on macOS"),
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        Output::Window => return window::run(quit, resize, args.fullscreen, start),
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        Output::Window => anyhow::bail!("--output window is only available on macOS and Windows"),
     };
 
     #[cfg(all(feature = "wpe", target_os = "linux"))]
@@ -295,13 +324,7 @@ fn forward_pointer(e: pointer::Event, scale: f32) {
 fn forward_pointer(_: pointer::Event, _: f32) {}
 
 fn signals(stop: impl Fn() + Send + 'static) -> anyhow::Result<()> {
-    use signal_hook::consts::{SIGINT, SIGTERM};
-    let mut s = signal_hook::iterator::Signals::new([SIGINT, SIGTERM])?;
-    std::thread::spawn(move || {
-        if s.forever().next().is_some() {
-            stop();
-        }
-    });
+    ctrlc::set_handler(stop)?;
     Ok(())
 }
 
@@ -342,7 +365,10 @@ fn run(
         Visual::Placeholder => Engine::Placeholder(Placeholder::new()),
         Visual::Milkdrop => {
             let log_hub = hub.clone();
-            let pcm = audio::Pcm::spawn(args.pcm.clone(), move |m| log_hub.log("audio", Level::Info, m));
+            #[cfg(unix)]
+            let pcm = audio::Pcm::listen(args.pcm.clone(), move |m| log_hub.log("audio", Level::Info, m));
+            #[cfg(windows)]
+            let pcm = audio::Pcm::capture(args.audio_device.clone(), move |m| log_hub.log("audio", Level::Info, m));
             let root = engine::milkdrop_root(&std::env::current_dir()?, &textures(args))?;
             hub.update(|s| s.audio = "test pulse".into());
             Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed)?))

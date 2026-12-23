@@ -8,13 +8,15 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::window::{Window, WindowId};
+use winit::monitor::MonitorHandle;
+use winit::window::{Fullscreen, Window, WindowId};
 
 type Start = Box<dyn FnOnce(Target, (u32, u32)) -> JoinHandle<()>>;
 
 struct App {
     quit: Arc<AtomicBool>,
     resize: Resize,
+    fullscreen: Option<Option<usize>>,
     start: Option<Start>,
     window: Option<Arc<Window>>,
     render: Option<JoinHandle<()>>,
@@ -26,9 +28,15 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
-        let attrs = Window::default_attributes().with_title("V1Z").with_inner_size(LogicalSize::new(1280.0, 720.0));
         let started = (|| -> anyhow::Result<()> {
+            let mut attrs = Window::default_attributes().with_title("V1Z").with_inner_size(LogicalSize::new(1280.0, 720.0));
+            if let Some(index) = self.fullscreen {
+                attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(Some(monitor(event_loop, index)?))));
+            }
             let window = Arc::new(event_loop.create_window(attrs)?);
+            if self.fullscreen.is_some() {
+                window.set_cursor_visible(false);
+            }
             let instance = render::instance();
             let surface = instance.create_surface(window.clone())?;
             let size = window.inner_size();
@@ -63,9 +71,21 @@ impl ApplicationHandler for App {
     }
 }
 
-pub fn run(quit: Arc<AtomicBool>, resize: Resize, start: impl FnOnce(Target, (u32, u32)) -> JoinHandle<()> + 'static) -> anyhow::Result<()> {
+fn monitor(event_loop: &ActiveEventLoop, index: Option<usize>) -> anyhow::Result<MonitorHandle> {
+    let primary = event_loop.primary_monitor().or_else(|| event_loop.available_monitors().next());
+    match index {
+        None => primary.ok_or_else(|| anyhow::anyhow!("no monitor")),
+        Some(i) => {
+            let all: Vec<MonitorHandle> = event_loop.available_monitors().collect();
+            let names: Vec<String> = all.iter().enumerate().map(|(n, m)| format!("{n}: {}", m.name().unwrap_or_default())).collect();
+            all.get(i).cloned().ok_or_else(|| anyhow::anyhow!("no monitor {i} (have {})", names.join(", ")))
+        }
+    }
+}
+
+pub fn run(quit: Arc<AtomicBool>, resize: Resize, fullscreen: Option<Option<usize>>, start: impl FnOnce(Target, (u32, u32)) -> JoinHandle<()> + 'static) -> anyhow::Result<()> {
     let event_loop = EventLoop::new()?;
-    let mut app = App { quit, resize, start: Some(Box::new(start)), window: None, render: None, error: None };
+    let mut app = App { quit, resize, fullscreen, start: Some(Box::new(start)), window: None, render: None, error: None };
     event_loop.run_app(&mut app)?;
     app.quit.store(true, Ordering::Relaxed);
     if let Some(r) = app.render.take() {

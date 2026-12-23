@@ -73,7 +73,7 @@ impl Gpu {
 }
 
 pub fn instance() -> wgpu::Instance {
-    let backends = if cfg!(target_os = "linux") { wgpu::Backends::VULKAN } else { wgpu::Backends::PRIMARY };
+    let backends = if cfg!(any(target_os = "linux", target_os = "windows")) { wgpu::Backends::VULKAN } else { wgpu::Backends::PRIMARY };
     wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
         ..wgpu::InstanceDescriptor::new_without_display_handle()

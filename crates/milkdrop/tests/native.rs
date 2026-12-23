@@ -31,6 +31,8 @@ fn make_root(dir: &Path) -> PathBuf {
     if !textures.exists() && textures_dir().exists() {
         #[cfg(unix)]
         std::os::unix::fs::symlink(textures_dir(), &textures).unwrap();
+        #[cfg(windows)]
+        junction::create(textures_dir(), &textures).unwrap();
     }
     root
 }
