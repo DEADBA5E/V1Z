@@ -1,0 +1,36 @@
+{
+  "base": "921ad1cf04ec47ddd4bb731f0744ce03f4072e9d",
+  "commit": "3adc995d09140939591f94f8c1eec8f575322cf8",
+  "cost_usd": 0.3301034,
+  "findings": [
+    {
+      "file": "crates/milkdrop/examples/md-stages.rs",
+      "line": 107,
+      "message": "`Stages::find` requires at least one pass smaller than the screen (`small.first()?`). MilkDrop only renders blur passes when a preset's shaders sample a blur texture, so any preset without blur fails on its first captured frame with \"unexpected passes\". That contradicts the commit message's claim that md-stages \"can capture any preset\". Treat blur as optional and find the warp and draw passes some other way.",
+      "severity": "blocking"
+    },
+    {
+      "file": "README.md",
+      "line": 1,
+      "message": "The rewrite removes all documentation for `backend/` (the Go renderer, its control API, the systemd rollback steps) and `frontend/` (V1Z.app), but both directories still exist. It also drops the god workflow (`god hooks install`, `god vet`, `god review`, `god push`) that AGENTS.md requires, so anyone working on the Go code now has no instructions. Keep a short section for these, or delete the code if it is retired.",
+      "severity": "advice"
+    },
+    {
+      "file": "README.md",
+      "line": 3,
+      "message": "The tagline promises \"Web / Mac / Linux / Windows apps\", but the diagram further down marks Windows as `Vulkan TODO`. Readers will expect a Windows build that doesn't exist yet.",
+      "severity": "advice"
+    },
+    {
+      "file": "docs/pipeline.gif",
+      "line": 0,
+      "message": "A 12 MB binary is committed straight into git history, and every `make pipeline-gif` run that gets committed adds another 12 MB that never goes away. Use fewer frames, a smaller scale or fewer colours, or host the movie elsewhere (Git LFS or deadv1z.com) and link to it.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "These commits rewrite the README around the portable MilkDrop 2 renderer, add a GPU pass-capture hook and an md-stages example, and commit a 12 MB GIF made with them. The capture hook only runs when switched on, so normal rendering is unchanged. The example fails on presets that don't use blur, and the README now misdescribes the repository.",
+  "tree": "0894f1bd4bc3975e68396ee41335eedee838a5c8",
+  "version": 1
+}

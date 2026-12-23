@@ -1,0 +1,42 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "dd4994ec05ea2972c8eaa1304c68a601d15d417d",
+  "cost_usd": 2.1425394,
+  "findings": [
+    {
+      "file": "backend/engine/session.go",
+      "line": 62,
+      "message": "The session reads each event header with a 64 KiB bufio.Reader, and Read uses ReadSlice('\\n'). WarpField.Valid accepts meshes up to 257x257, whose JSON header is over a megabyte. Any warp field larger than about 50x50 returns ErrBufferFull, which kills a valid worker session. Either cap Width/Height in Valid to what fits, or read the header line without the buffer limit (bufio.Reader.ReadBytes with an explicit size cap).",
+      "severity": "blocking"
+    },
+    {
+      "file": "Makefile",
+      "line": 43,
+      "message": "The $(PM_LIB) recipe copies third_party/projectm over the existing build/projectm-source and then runs patch again, without removing the old copy first. When patches/projectm-warp.patch changes, which is exactly what triggers this rule, patch finds the hunks already applied. It then fails or asks 'Assume -R?' on the tty, so `make projectm` breaks on rebuild. Run `rm -rf $(PM_PATCHED)` first, as engines/projectm/Makefile already does.",
+      "severity": "blocking"
+    },
+    {
+      "file": "engines/browser/config.json",
+      "line": 5,
+      "message": "The Butterchurn worker command runs `node engines/browser/worker.mjs` with a path relative to v1z's working directory. If v1z is started from anywhere other than the repository root, the worker fails at startup with a module-not-found error, and the remote only shows it as an engine crash. Resolve the path against the config file's directory, or document that v1z must run from the repository root.",
+      "severity": "advice"
+    },
+    {
+      "file": "engines/milkdrop/Makefile",
+      "line": 1,
+      "message": "DEPS and the EVAL fallback default to /Users/noah/src/..., and TEXTURES defaults to a personal Application Support path; engines/projectm/Makefile has the same DEPS and TEXTURES defaults. Anyone else who runs `make mac win` gets confusing missing-file errors instead of a clear message that DEPS must be set.",
+      "severity": "advice"
+    },
+    {
+      "file": "engines/browser/shader.mjs",
+      "line": 219,
+      "message": "convertShader does many regex rewrites of hlslparser output: array initializers, renamed template identifiers, uniform shadowing and the frag_* replacements. None of these has a test. The commit's headline claim (99.6% of shaders compile) rests on this code, so a small fixture test (one preset in, expected GLSL out) would catch regressions when hlslparser or Butterchurn changes.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This change adds process-isolated rendering engines (projectM, Butterchurn, and MilkDrop 2/3 harnesses) behind a frame and warp protocol, a developer engine switcher in the remote, and the hlslparser-based Butterchurn shader translation. It is mostly sound, but a frame-protocol limit and the top-level projectM rebuild are broken.",
+  "tree": "0605f64168dd8c6c76e12499389fff4467f6c38a",
+  "version": 1
+}
