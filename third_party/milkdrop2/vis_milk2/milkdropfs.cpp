@@ -861,7 +861,8 @@ void CPlugin::RenderFrame(int bRedraw)
 
     if (!bRedraw)
     {
-        m_rand_frame = D3DXVECTOR4(FRAND, FRAND, FRAND, FRAND);
+        float rx = FRAND, ry = FRAND, rz = FRAND, rw = FRAND;
+        m_rand_frame = D3DXVECTOR4(rx, ry, rz, rw);
 
 	    // randomly change the preset, if it's time
 	    if (m_fNextPresetTime < GetTime())
@@ -4039,7 +4040,8 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
             pMatrixRotationX(&mx, FRAND * 6.28f);
             pMatrixRotationY(&my, FRAND * 6.28f);
             pMatrixRotationZ(&mz, FRAND * 6.28f);
-            pMatrixTranslation(&mxlate, FRAND, FRAND, FRAND);
+            float tx = FRAND, ty = FRAND, tz = FRAND;
+            pMatrixTranslation(&mxlate, tx, ty, tz);
 
             pMatrixMultiply(&temp, &mx, &mxlate);
             pMatrixMultiply(&temp, &temp, &mz);

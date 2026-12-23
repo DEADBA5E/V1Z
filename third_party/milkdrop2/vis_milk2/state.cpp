@@ -1877,7 +1877,8 @@ void CState::RecompileExpressions(int flags, int bReInit)
 
 void CState::RandomizePresetVars()
 {
-    m_rand_preset = D3DXVECTOR4(FRAND, FRAND, FRAND, FRAND);
+    float rx = FRAND, ry = FRAND, rz = FRAND, rw = FRAND;
+    m_rand_preset = D3DXVECTOR4(rx, ry, rz, rw);
 
     int k = 0;
     do

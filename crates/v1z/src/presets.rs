@@ -66,6 +66,7 @@ impl Library {
     }
 
     pub fn name(&self, p: &Path) -> String {
-        p.strip_prefix(&self.root).unwrap_or(p).with_extension("").display().to_string()
+        let rel = p.strip_prefix(&self.root).unwrap_or(p).with_extension("");
+        rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
     }
 }
