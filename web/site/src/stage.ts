@@ -1,3 +1,5 @@
+import { BASE, bytes, encodePath, type Frame, loadRenderer, type Module, seed, type Viz } from "./viz";
+
 export const Effect = { None: 0, Vinyl: 1, Vhs: 2, Bounce: 3, Pixel: 4, Ascii: 5 } as const;
 
 export interface Look {
@@ -21,46 +23,12 @@ export interface Levels {
   warp: string;
 }
 
-interface Frame {
-  bass: number;
-  mid: number;
-  treb: number;
-  free(): void;
-}
-
-interface Viz {
-  load(path: string, blendSeconds: number): void;
-  resize(width: number, height: number): void;
-  set_audio(left?: Uint8Array, right?: Uint8Array): void;
-  set_look(viz: number, art: number, warp: number, grade: number, effect: number): void;
-  add_artwork(name: string, bytes: Uint8Array): void;
-  show_artwork(name: string): boolean;
-  warp_source(): string;
-  messages(): string[];
-  frame(): Frame;
-}
-
-interface Module {
-  default(): Promise<unknown>;
-  add_file(path: string, data: Uint8Array): void;
-  has_file(path: string): boolean;
-  window_size(): number;
-  Viz: { create(canvas: HTMLCanvasElement, width: number, height: number, seed: number): Promise<Viz> };
-}
-
-const BASE = import.meta.env.BASE_URL;
 const BLEND_SECONDS = 2.2;
 const EASE_SECONDS = 0.45;
 const MAX_DPR = 1.5;
 const WARM_MS = 600;
 const WARM_ART_MS = 1600;
 const CALM: Look = { viz: 1, art: 0, warp: 0, grade: 0, effect: Effect.None };
-
-async function bytes(url: string): Promise<Uint8Array> {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  return new Uint8Array(await r.arrayBuffer());
-}
 
 export function supported(): boolean {
   return window.isSecureContext && "gpu" in navigator && !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -101,13 +69,9 @@ export class Stage {
   }
 
   async start() {
-    const wasm: Module = await import(/* @vite-ignore */ new URL(`${BASE}viz/web.js`, location.href).href);
-    await wasm.default();
-    const manifest: { data: string[]; textures: string[] } = await (await fetch(`${BASE}milkdrop/manifest.json`)).json();
-    const files = [...manifest.data.map((n) => `data/${n}`), ...manifest.textures.map((n) => `textures/${n}`)];
-    await Promise.all(files.map(async (f) => wasm.add_file(`/milkdrop/${f}`, await bytes(`${BASE}milkdrop/${f}`))));
+    const wasm = await loadRenderer();
     this.fit();
-    this.viz = await wasm.Viz.create(this.canvas, this.scene[0], this.scene[1], (Math.random() * 2 ** 32) >>> 0);
+    this.viz = await wasm.Viz.create(this.canvas, this.scene[0], this.scene[1], seed());
     this.wasm = wasm;
     this.schedule();
   }
@@ -156,7 +120,7 @@ export class Stage {
   private async loadPreset(name: string, cut = false) {
     if (!this.viz || !this.wasm || name === this.loaded) return;
     const path = `/presets/${name}`;
-    if (!this.wasm.has_file(path)) this.wasm.add_file(path, await bytes(`${BASE}presets/${name.split("/").map(encodeURIComponent).join("/")}`));
+    if (!this.wasm.has_file(path)) this.wasm.add_file(path, await bytes(`${BASE}presets/${encodePath(name)}`));
     this.viz.load(path, this.loaded && !cut ? BLEND_SECONDS : 0);
     this.loaded = name;
   }

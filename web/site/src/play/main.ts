@@ -1,0 +1,160 @@
+import "@fontsource-variable/inter";
+import "./play.css";
+import { type Library, folderOf, loadLibrary, nameOf } from "./library";
+import { Picker } from "./picker";
+import { Renderer, supported } from "./renderer";
+
+const IDLE_MS = 3000;
+const NOW_MS = 4000;
+const SWIPE_PX = 50;
+
+const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+const play = $("[data-slot=play]");
+const canvas = $<HTMLCanvasElement>("[data-slot=screen]");
+const statusLine = $("[data-slot=status]");
+const now = $("[data-slot=now]");
+
+const setStatus = (s: string) => {
+  statusLine.textContent = s;
+  statusLine.hidden = !s;
+};
+
+const fromHash = () => {
+  try {
+    return decodeURIComponent(location.hash.slice(1));
+  } catch {
+    return "";
+  }
+};
+
+function wake() {
+  play.classList.remove("is-idle");
+  clearTimeout(wake.timer);
+  wake.timer = setTimeout(() => play.classList.add("is-idle"), IDLE_MS);
+}
+wake.timer = 0 as ReturnType<typeof setTimeout> | number;
+
+function announce(preset: string) {
+  $("[data-slot=now-folder]").textContent = folderOf(preset);
+  $("[data-slot=now-name]").textContent = nameOf(preset);
+  now.classList.add("is-shown");
+  clearTimeout(announce.timer);
+  announce.timer = setTimeout(() => now.classList.remove("is-shown"), NOW_MS);
+}
+announce.timer = 0 as ReturnType<typeof setTimeout> | number;
+
+async function start() {
+  const unsupported = supported();
+  if (unsupported) {
+    setStatus(unsupported);
+    return;
+  }
+  const library = loadLibrary();
+  const [lib, renderer] = await Promise.all([library, Renderer.create(canvas, library, setStatus)]);
+  setStatus("");
+  wire(lib, renderer);
+}
+
+function wire(lib: Library, renderer: Renderer) {
+  const known = new Set(lib.presets);
+  const picker = new Picker($("[data-slot=picker]"), lib);
+  const leafIndex = new Map(lib.leaves.map((f, i) => [f.path, i]));
+
+  const go = async (preset: string) => {
+    if (!known.has(preset)) return;
+    picker.setCurrent(preset);
+    announce(preset);
+    history.replaceState(null, "", `#${preset.split("/").map(encodeURIComponent).join("/")}`);
+    await renderer.load(preset);
+  };
+  const random = () => go(lib.presets[Math.floor(Math.random() * lib.presets.length)]);
+  const step = (by: number) => {
+    const current = renderer.preset;
+    if (!current) return random();
+    const folder = lib.folders.get(folderOf(current))!;
+    const i = folder.presets.indexOf(current);
+    return go(folder.presets[(i + by + folder.presets.length) % folder.presets.length]);
+  };
+  const jump = (by: number) => {
+    const at = leafIndex.get(folderOf(renderer.preset)) ?? -1;
+    const next = lib.leaves[(at + by + lib.leaves.length) % lib.leaves.length];
+    return go(next.presets[0]);
+  };
+  const fullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void play.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
+  };
+
+  picker.onPick = (p) => {
+    void go(p);
+    if (matchMedia("(max-width: 720px)").matches) picker.close();
+  };
+  renderer.onError = (preset, message) => {
+    console.warn(`${preset}: ${message}`);
+    picker.markBroken(preset);
+    if (preset === renderer.preset) setStatus(`This preset didn't compile: ${nameOf(preset)}`);
+    setTimeout(() => setStatus(""), NOW_MS);
+  };
+
+  const actions: Record<string, () => unknown> = {
+    prev: () => step(-1),
+    next: () => step(1),
+    random,
+    presets: () => picker.toggle(),
+    fullscreen,
+  };
+  $("[data-slot=controls]").addEventListener("click", (e) => {
+    const action = (e.target as HTMLElement).closest<HTMLElement>("[data-action]")?.dataset.action;
+    if (action) void actions[action]?.();
+  });
+
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const typing = e.target instanceof HTMLInputElement;
+    if (e.key === "Escape") {
+      if (picker.isOpen) picker.close();
+      return;
+    }
+    if (typing) return;
+    const keys: Record<string, () => unknown> = {
+      ArrowLeft: () => step(-1),
+      ArrowRight: () => step(1),
+      ArrowUp: () => jump(-1),
+      ArrowDown: () => jump(1),
+      " ": random,
+      p: () => picker.toggle(),
+      "/": () => picker.open(true),
+    };
+    const run = keys[e.key];
+    if (!run) return;
+    e.preventDefault();
+    void run();
+  });
+
+  let down: { x: number; y: number; id: number } | undefined;
+  canvas.addEventListener("pointerdown", (e) => {
+    down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    if (!down || down.id !== e.pointerId) return;
+    const dx = e.clientX - down.x;
+    const dy = e.clientY - down.y;
+    down = undefined;
+    if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) void step(dx < 0 ? 1 : -1);
+    else if (-dy > SWIPE_PX) picker.open();
+    else if (picker.isOpen) picker.close();
+    else if (e.pointerType !== "mouse") play.classList.toggle("is-idle");
+  });
+  canvas.addEventListener("dblclick", fullscreen);
+  for (const type of ["pointermove", "keydown"]) addEventListener(type, wake, { passive: true });
+  addEventListener("hashchange", () => void go(fromHash()));
+  wake();
+
+  const initial = fromHash();
+  void (known.has(initial) ? go(initial) : random());
+}
+
+start().catch((e) => {
+  console.error(e);
+  setStatus(`Couldn't start the visuals: ${e instanceof Error ? e.message : e}`);
+});
