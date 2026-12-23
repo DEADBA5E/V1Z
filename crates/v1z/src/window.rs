@@ -13,6 +13,11 @@ use winit::window::{Fullscreen, Window, WindowId};
 
 type Start = Box<dyn FnOnce(Target, (u32, u32)) -> JoinHandle<()>>;
 
+#[cfg(feature = "cef")]
+pub type WebHost = Box<dyn FnOnce() -> anyhow::Result<weblayer::Host>>;
+#[cfg(not(feature = "cef"))]
+pub type WebHost = Box<dyn FnOnce() -> anyhow::Result<()>>;
+
 struct App {
     quit: Arc<AtomicBool>,
     resize: Resize,
@@ -21,6 +26,8 @@ struct App {
     window: Option<Arc<Window>>,
     render: Option<JoinHandle<()>>,
     error: Option<anyhow::Error>,
+    #[cfg(feature = "cef")]
+    web: Option<weblayer::Host>,
 }
 
 impl ApplicationHandler for App {
@@ -67,6 +74,12 @@ impl ApplicationHandler for App {
         if self.quit.load(Ordering::Relaxed) {
             event_loop.exit();
         }
+        #[cfg(feature = "cef")]
+        if let Some(web) = &self.web {
+            web.pump();
+            event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(4)));
+            return;
+        }
         event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100)));
     }
 }
@@ -83,13 +96,31 @@ fn monitor(event_loop: &ActiveEventLoop, index: Option<usize>) -> anyhow::Result
     }
 }
 
-pub fn run(quit: Arc<AtomicBool>, resize: Resize, fullscreen: Option<Option<usize>>, start: impl FnOnce(Target, (u32, u32)) -> JoinHandle<()> + 'static) -> anyhow::Result<()> {
+pub fn run(quit: Arc<AtomicBool>, resize: Resize, fullscreen: Option<Option<usize>>, web: Option<WebHost>, start: impl FnOnce(Target, (u32, u32)) -> JoinHandle<()> + 'static) -> anyhow::Result<()> {
     let event_loop = EventLoop::new()?;
-    let mut app = App { quit, resize, fullscreen, start: Some(Box::new(start)), window: None, render: None, error: None };
+    #[cfg(feature = "cef")]
+    let web = web.map(|init| init()).transpose()?;
+    #[cfg(not(feature = "cef"))]
+    let _ = web;
+    let mut app = App {
+        quit,
+        resize,
+        fullscreen,
+        start: Some(Box::new(start)),
+        window: None,
+        render: None,
+        error: None,
+        #[cfg(feature = "cef")]
+        web,
+    };
     event_loop.run_app(&mut app)?;
     app.quit.store(true, Ordering::Relaxed);
     if let Some(r) = app.render.take() {
         let _ = r.join();
+    }
+    #[cfg(feature = "cef")]
+    if let Some(web) = app.web.take() {
+        web.shutdown();
     }
     app.error.map_or(Ok(()), Err)
 }
