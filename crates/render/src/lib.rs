@@ -1,11 +1,13 @@
 pub mod art;
 #[cfg(target_os = "linux")]
 mod kms;
+mod layer;
 mod overlay;
 mod pass;
 mod placeholder;
 mod timer;
 
+pub use layer::LayerSlot;
 pub use overlay::{Frame, Mailbox, OverlaySink, Pixels};
 pub use pass::fullscreen_pipeline;
 pub use placeholder::Placeholder;
@@ -73,7 +75,7 @@ impl Gpu {
 }
 
 pub fn instance() -> wgpu::Instance {
-    let backends = if cfg!(target_os = "linux") { wgpu::Backends::VULKAN } else { wgpu::Backends::PRIMARY };
+    let backends = if cfg!(any(target_os = "linux", target_os = "windows")) { wgpu::Backends::VULKAN } else { wgpu::Backends::PRIMARY };
     wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -150,6 +152,11 @@ struct Overlay {
 
 const CPU_OVERLAY: usize = usize::MAX;
 
+struct Layer {
+    bound: Option<(wgpu::Texture, wgpu::BindGroup)>,
+    slot: Arc<LayerSlot>,
+}
+
 pub struct Compositor {
     gpu: Gpu,
     surface: Option<wgpu::Surface<'static>>,
@@ -170,6 +177,8 @@ pub struct Compositor {
     linear: wgpu::Sampler,
     overlay: Option<Overlay>,
     overlay_visible: bool,
+    layers: Vec<Layer>,
+    layers_visible: bool,
     timer: Option<Timer>,
     start: Instant,
     index: u64,
@@ -284,6 +293,8 @@ impl Compositor {
             linear,
             overlay: None,
             overlay_visible: true,
+            layers: vec![],
+            layers_visible: true,
             timer,
             start: Instant::now(),
             index: 0,
@@ -321,6 +332,27 @@ impl Compositor {
 
     pub fn dmabuf_modifiers(&self) -> &[u64] {
         &self.modifiers
+    }
+
+    pub fn add_layer(&mut self, slot: Arc<LayerSlot>) {
+        self.layers.push(Layer { bound: None, slot });
+    }
+
+    pub fn set_layers_visible(&mut self, visible: bool) {
+        self.layers_visible = visible;
+    }
+
+    fn bind_layers(&mut self) {
+        for layer in &mut self.layers {
+            let Some(tex) = layer.slot.current() else {
+                layer.bound = None;
+                continue;
+            };
+            if layer.bound.as_ref().is_none_or(|(t, _)| *t != tex) {
+                let bind = pass::texture_bind(&self.gpu.device, &self.layout, &tex, &self.linear);
+                layer.bound = Some((tex, bind));
+            }
+        }
     }
 
     pub fn attach_overlay(&mut self, mailbox: Arc<Mailbox>, sink: Arc<dyn OverlaySink>) {
@@ -416,6 +448,7 @@ impl Compositor {
         self.track_missed(interval_ms);
 
         let latched = self.latch_overlay();
+        self.bind_layers();
         let info = FrameInfo {
             index: self.index,
             time: self.start.elapsed().as_secs_f64(),
@@ -487,7 +520,11 @@ impl Compositor {
                 end_of_pass_write_index: Some(s * 2 + 1),
             })
         };
-        pass::draw(enc, view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), &self.art.pipeline, &self.art.bind, ts(hud.is_none()));
+        let layers: Vec<&wgpu::BindGroup> = self.layers.iter().filter(|_| self.layers_visible).filter_map(|l| l.bound.as_ref().map(|(_, b)| b)).collect();
+        pass::draw(enc, view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), &self.art.pipeline, &self.art.bind, ts(hud.is_none() && layers.is_empty()));
+        for (i, bind) in layers.iter().enumerate() {
+            pass::draw(enc, view, wgpu::LoadOp::Load, &self.over, bind, ts(hud.is_none() && i + 1 == layers.len()));
+        }
         if let Some(t) = hud {
             pass::draw(enc, view, wgpu::LoadOp::Load, &self.over, &t.bind, ts(true));
         }

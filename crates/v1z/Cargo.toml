@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+cef = ["dep:weblayer"]
 wpe = ["hud/wpe"]
 
 [dependencies]
@@ -14,12 +15,17 @@ hud = { path = "../hud" }
 milkdrop = { path = "../milkdrop" }
 render = { path = "../render" }
 serde_bytes = "0.11"
-signal-hook = "0.3"
+weblayer = { path = "../weblayer", optional = true }
+ctrlc = { version = "3", features = ["termination"] }
 wgpu.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 input = "0.9"
 libc = "0.2"
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 winit = "0.30"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+cpal = "0.18"
+junction = "2"

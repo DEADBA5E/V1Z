@@ -40,6 +40,8 @@ pub struct State {
     pub art_grade: f32,
     pub hud_opacity: f32,
     pub art_follow: bool,
+    pub web: bool,
+    pub web_layers: u32,
     pub link: String,
     pub decks: Vec<Deck>,
     pub focus: u32,
@@ -198,6 +200,8 @@ pub enum Action {
     ArtNext,
     #[serde(rename = "art.enabled")]
     ArtEnabled(bool),
+    #[serde(rename = "web.enabled")]
+    WebEnabled(bool),
     #[serde(rename = "art.follow")]
     ArtFollow(bool),
     #[serde(rename = "art.effect")]

@@ -27,6 +27,7 @@ const FLOAT: &[&str] = &["-ffp-contract=off", "-fno-fast-math"];
 
 struct Toolchain {
     wasm: bool,
+    windows: bool,
     vkd3d: PathBuf,
 }
 
@@ -48,6 +49,8 @@ impl Toolchain {
                 b.flag(format!("-isystem{}", wasi_runtimes().join("include/wasm32-wasip1/c++/v1").display()));
                 b.flag(format!("-isystem{}", wasi_runtimes().join("include/c++/v1").display()));
             }
+        } else if self.windows {
+            b.compiler(windows_clang()).define("_CRT_SECURE_NO_WARNINGS", None).define("NOMINMAX", None).define("YY_NO_UNISTD_H", None).define("WINBOOL", "BOOL").define("__MSABI_LONG(x)", "x##l").define("_USE_MATH_DEFINES", None);
         } else {
             b.compiler(if cxx { "clang++" } else { "clang" });
         }
@@ -66,6 +69,17 @@ fn env_path(var: &str, default: &str) -> PathBuf {
     std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(default))
 }
 
+fn windows_clang() -> PathBuf {
+    println!("cargo:rerun-if-env-changed=CLANG");
+    if let Some(clang) = std::env::var_os("CLANG") {
+        return clang.into();
+    }
+    let vswhere = PathBuf::from(std::env::var_os("ProgramFiles(x86)").unwrap_or_default()).join("Microsoft Visual Studio/Installer/vswhere.exe");
+    let vs = std::process::Command::new(vswhere).args(["-latest", "-products", "*", "-property", "installationPath"]).output();
+    let bundled = vs.ok().map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()).join("VC/Tools/Llvm/x64/bin/clang.exe"));
+    bundled.filter(|p| p.exists()).unwrap_or_else(|| "clang".into())
+}
+
 fn wasi_sysroot() -> PathBuf {
     env_path("WASI_SYSROOT", "/opt/homebrew/opt/wasi-libc/share/wasi-sysroot")
 }
@@ -74,25 +88,34 @@ fn wasi_runtimes() -> PathBuf {
     env_path("WASI_RUNTIMES", "/opt/homebrew/opt/wasi-runtimes/share/wasi-sysroot")
 }
 
+fn home() -> String {
+    std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default()
+}
+
 fn main() {
     let wasm = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32");
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let cpp = root.join("cpp");
     let third = root.join("../../third_party");
     let md2 = third.join("milkdrop2/vis_milk2");
     let eval = third.join("projectm-eval");
     let ios = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios");
-    let system = if wasm || ios { None } else { vkd3d_lib() };
+    let system = if wasm || ios || windows { None } else { vkd3d_lib() };
     let vkd3d = match &system {
         Some(lib) => vkd3d_include(lib),
-        None => env_path("VKD3D_SRC", &format!("{}/src/V1Z-deps/vkd3d-dl/vkd3d-2.2", std::env::var("HOME").unwrap())).join("include"),
+        None => env_path("VKD3D_SRC", &format!("{}/src/V1Z-deps/vkd3d-dl/vkd3d-2.2", home())).join("include"),
     };
-    let tc = Toolchain { wasm, vkd3d: vkd3d.clone() };
+    let tc = Toolchain { wasm, windows, vkd3d: vkd3d.clone() };
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../third_party/milkdrop2");
     println!("cargo:rerun-if-env-changed=VKD3D_PREFIX");
 
-    let windows_includes = [cpp.join("compat/win32"), third.join("dxvk-native/windows"), third.join("dxvk-native/directx"), vkd3d.clone()];
+    let windows_includes = if windows {
+        vec![third.join("dxvk-native/directx"), vkd3d.clone()]
+    } else {
+        vec![cpp.join("compat/win32"), third.join("dxvk-native/windows"), third.join("dxvk-native/directx"), vkd3d.clone()]
+    };
     let base = |cxx: bool| tc.build(cxx);
 
     let mut md = base(true);
@@ -108,6 +131,9 @@ fn main() {
     {
         md.include(dir);
     }
+    if windows {
+        md.define("LIBVKD3D_SHADER_SOURCE", None);
+    }
     let mut shader = md.clone();
     for f in MILKDROP {
         md.file(md2.join(format!("{f}.cpp")));
@@ -119,11 +145,13 @@ fn main() {
 
     shader.define("D3DXCompileShader", "d3dx_compile_shader").file(cpp.join("d3dx/shader.cpp")).compile("d3dxshader");
 
-    let mut win32 = base(true);
-    for dir in &windows_includes {
-        win32.include(dir);
+    if !windows {
+        let mut win32 = base(true);
+        for dir in &windows_includes {
+            win32.include(dir);
+        }
+        win32.file(cpp.join("compat/win32/win32.cpp")).compile("win32shim");
     }
-    win32.file(cpp.join("compat/win32/win32.cpp")).compile("win32shim");
 
     let mut c = base(false);
     c.define("PRJM_F_SIZE", "8").define("EEL_F_SIZE", "8").include(&eval).include(eval.join("projectm-eval")).include(eval.join("projectm-eval/api"));
@@ -139,17 +167,24 @@ fn main() {
     if wasm {
         link_wasi();
     }
+    if windows {
+        for lib in ["user32", "gdi32", "shell32", "ole32", "winmm", "advapi32", "shlwapi", "oldnames"] {
+            println!("cargo:rustc-link-lib={lib}");
+        }
+    }
 }
 
 fn build_vkd3d(tc: &Toolchain, cpp: &Path) {
     let src = tc.vkd3d.parent().unwrap().to_path_buf();
-    let spirv = env_path("SPIRV_INCLUDE", &format!("{}/src/V1Z-deps/web-spike/include", std::env::var("HOME").unwrap()));
+    let headers = if tc.windows { "spirv-headers/include" } else { "web-spike/include" };
+    let spirv = env_path("SPIRV_INCLUDE", &format!("{}/src/V1Z-deps/{headers}", home()));
     let mut b = tc.build(false);
     b.std("gnu99")
         .define("HAVE_CONFIG_H", None)
         .define("LIBVKD3D_SHADER_SOURCE", None)
         .define("VKD3D_DEBUG_ENV", "VKD3D_SHADER_DEBUG")
         .include(cpp.join("wasm/vkd3d"))
+        .includes(tc.windows.then(|| cpp.join("msvc")))
         .include(src.join("include"))
         .include(src.join("include/private"))
         .include(src.join("libs/vkd3d-shader"))

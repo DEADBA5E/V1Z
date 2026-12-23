@@ -115,10 +115,20 @@ pub fn milkdrop_root(dir: &Path, textures: &Path) -> anyhow::Result<PathBuf> {
     std::fs::create_dir_all(&root)?;
     for (name, target) in [("data", Path::new(milkdrop::DATA_DIR).join("data")), ("textures", textures.to_path_buf())] {
         let link = root.join(name);
-        let _ = std::fs::remove_file(&link);
-        std::os::unix::fs::symlink(target, &link)?;
+        let _ = std::fs::remove_file(&link).or_else(|_| std::fs::remove_dir(&link));
+        link_dir(&std::path::absolute(target)?, &link)?;
     }
     Ok(root)
+}
+
+#[cfg(unix)]
+fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(windows)]
+fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
+    junction::create(target, link)
 }
 
 impl MilkScene {

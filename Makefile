@@ -2,6 +2,7 @@ UNAME     := $(shell uname -s)
 CONFIG    ?= release
 GO        ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/go/bin/go)
 NUC       ?= nuc
+NUC_WIN   ?= nuc-win
 
 PM_SRC    := third_party/projectm
 PM_BUILD  := build/projectm
@@ -20,12 +21,14 @@ endif
 
 V1Z_RS    := target/release/v1z
 V1Z_ARGS  ?= --connector HDMI-A-2 --art $$HOME/v1z-rust/assets/artwork --art $$HOME/hud-spike/src/assets/cover-angles.jpg
+WIN_ARGS  ?= --fullscreen
 
+COMMA := ,
 ifeq ($(UNAME),Darwin)
 RS_FEATURES :=
 VKD3D_PREFIX ?= $(HOME)/src/V1Z-deps/prefix
 else
-RS_FEATURES := --features wpe
+RS_FEATURES := --features wpe$(if $(filter 1,$(CEF)),$(COMMA)cef)
 VKD3D_PREFIX ?= $(HOME)/v1z-rust-deps/prefix
 endif
 export VKD3D_PREFIX
@@ -56,7 +59,7 @@ endif
 export VKD3D_SRC SPIRV_INCLUDE
 
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
-.PHONY: hud-web viz-web web-deps site site-dev site-server site-serve site-install site-deploy v1z-rs nuc-rs nuc-restore pipeline-gif
+.PHONY: hud-web viz-web web-deps site site-dev site-server site-serve site-install site-deploy v1z-rs v1z-app nuc-rs nuc-restore win-rs win-stop pipeline-gif
 
 all: $(ALL)
 
@@ -78,6 +81,8 @@ help:
 	@printf "  make v1z-rs       Build the Rust visualizer ($(V1Z_RS)) with the embedded HUD\n"
 	@printf "  make nuc-rs       Sync to $(NUC), build, take the projector and run the Rust visualizer\n"
 	@printf "  make nuc-restore  Stop the Rust visualizer on $(NUC) and restart the normal stack\n"
+	@printf "  make win-rs       Sync to $(NUC_WIN), build there and run the visualizer on its desktop\n"
+	@printf "  make win-stop     Stop the visualizer on $(NUC_WIN)\n"
 	@printf "  make pipeline-gif Render docs/pipeline.gif, the README's stage-by-stage MilkDrop movie\n"
 	@printf "  make clean        Remove app and backend builds (keeps projectM)\n"
 	@printf "  make distclean    Remove everything under build/ and .build/\n"
@@ -209,12 +214,24 @@ hud-web: web/hud/node_modules
 v1z-rs:
 	PKG_CONFIG_PATH=$(WPE_PREFIX)/lib/pkgconfig cargo build --release -p v1z $(RS_FEATURES)
 
+v1z-app:
+	cargo build --release -p v1z --features cef
+	crates/weblayer/bundle.sh target/release/v1z target/release/V1Z.app
+
 nuc-rs: viz-web hud-web
 	rsync -a --delete --exclude .git --exclude /target --exclude node_modules --exclude /build --exclude /run --exclude /third_party/projectm ./ $(NUC):v1z-rust/
-	ssh $(NUC) 'cd v1z-rust && PATH=$$HOME/.cargo/bin:$$PATH make v1z-rs WPE_PREFIX=$$HOME/hud-spike/deps/wpe-prefix && crates/v1z/nuc.sh start $(V1Z_ARGS)'
+	ssh $(NUC) 'cd v1z-rust && PATH=$$HOME/.cargo/bin:$$PATH make v1z-rs WPE_PREFIX=$$HOME/hud-spike/deps/wpe-prefix CEF=$(CEF) && crates/v1z/nuc.sh start $(V1Z_ARGS)'
 
 nuc-restore:
 	ssh $(NUC) 'v1z-rust/crates/v1z/nuc.sh restore'
+
+win-rs: hud-web
+	COPYFILE_DISABLE=1 tar -czf - --exclude ./.git --exclude ./target --exclude node_modules --exclude ./build --exclude ./run --exclude ./third_party/projectm . | \
+		ssh $(NUC_WIN) 'New-Item -Force -ItemType Directory V1Z | Out-Null; tar -xzf - -C V1Z'
+	ssh $(NUC_WIN) 'cd V1Z; cargo build --release -p v1z; if ($$LASTEXITCODE) { exit 1 }; powershell -ExecutionPolicy Bypass -File crates\v1z\win.ps1 start $(WIN_ARGS)'
+
+win-stop:
+	ssh $(NUC_WIN) 'powershell -ExecutionPolicy Bypass -File V1Z\crates\v1z\win.ps1 stop'
 
 PRESETS         ?= $(HOME)/Library/Application Support/DEADCA7/CreamOfTheCrop/Presets
 PIPELINE        := build/pipeline

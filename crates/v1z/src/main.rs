@@ -3,7 +3,7 @@ mod engine;
 mod pointer;
 mod presets;
 mod telemetry;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod window;
 
 type Resize = Arc<std::sync::Mutex<Option<(u32, u32)>>>;
@@ -62,8 +62,14 @@ struct Args {
     presets: PathBuf,
     #[arg(long, help = "MilkDrop textures (default: Textures next to the presets)")]
     textures: Option<PathBuf>,
+    #[cfg(unix)]
     #[arg(long, default_value_os_t = home().join("Music/DEADCA7/onair/pcm.sock"))]
     pcm: PathBuf,
+    #[cfg(windows)]
+    #[arg(long, help = "Capture this input device (name substring) instead of looping back the default output")]
+    audio_device: Option<String>,
+    #[arg(long, value_name = "MONITOR", help = "Window output: borderless fullscreen, on the primary monitor or the given index")]
+    fullscreen: Option<Option<usize>>,
     #[arg(long, default_value_t = 30.0)]
     switch_seconds: f32,
     #[arg(long, default_value_t = 2.7)]
@@ -80,6 +86,8 @@ struct Args {
     no_mdns: bool,
     #[arg(long, default_value_os_t = default_art_cache(), help = "Where to keep cover art fetched from L1NK")]
     art_cache: PathBuf,
+    #[arg(long = "layer", value_name = "URL", help = "Web page to draw over the visuals, such as https://deadv1z.com/play/?embed&layers=rings (repeatable; needs the cef feature)")]
+    layers: Vec<String>,
 }
 
 impl Output {
@@ -93,21 +101,41 @@ impl Output {
 }
 
 fn home() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+    PathBuf::from(std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default())
+}
+
+fn env_dir(var: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| home().join(fallback))
 }
 
 fn default_presets() -> PathBuf {
-    let base = if cfg!(target_os = "macos") { "Library/Application Support/DEADCA7" } else { ".local/share/deadca7/visualizer" };
-    home().join(base).join("CreamOfTheCrop/Presets")
+    let base = if cfg!(target_os = "macos") {
+        home().join("Library/Application Support/DEADCA7")
+    } else if cfg!(windows) {
+        env_dir("APPDATA", "AppData/Roaming").join("DEADCA7")
+    } else {
+        home().join(".local/share/deadca7/visualizer")
+    };
+    base.join("CreamOfTheCrop/Presets")
 }
 
 fn default_art_cache() -> PathBuf {
-    let base = if cfg!(target_os = "macos") { home().join("Library/Caches") } else { std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".cache")) };
+    let base = if cfg!(target_os = "macos") {
+        home().join("Library/Caches")
+    } else if cfg!(windows) {
+        env_dir("LOCALAPPDATA", "AppData/Local")
+    } else {
+        env_dir("XDG_CACHE_HOME", ".cache")
+    };
     base.join("v1z/art")
 }
 
 fn hostname() -> Option<String> {
-    let name = std::fs::read_to_string("/etc/hostname").ok().or_else(|| String::from_utf8(std::process::Command::new("hostname").arg("-s").output().ok()?.stdout).ok())?;
+    let name = if cfg!(windows) {
+        std::env::var("COMPUTERNAME").ok()?.to_lowercase()
+    } else {
+        std::fs::read_to_string("/etc/hostname").ok().or_else(|| String::from_utf8(std::process::Command::new("hostname").arg("-s").output().ok()?.stdout).ok())?
+    };
     Some(name.trim().to_string()).filter(|n| !n.is_empty())
 }
 
@@ -117,7 +145,19 @@ fn size(s: &str) -> Result<(u32, u32), String> {
 }
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(feature = "cef")]
+    if let Some(code) = weblayer::subprocess() {
+        std::process::exit(code);
+    }
     let args = Args::parse();
+    if !args.layers.is_empty() && !cfg!(feature = "cef") {
+        anyhow::bail!("--layer needs v1z built with the cef feature");
+    }
+    if args.fullscreen.is_some() && !matches!(args.output, Output::Window) {
+        anyhow::bail!("--fullscreen needs --output window");
+    }
+    #[cfg(feature = "cef")]
+    let display = if args.layers.is_empty() { weblayer::Display::default() } else { weblayer::prepare()? };
     let ip = hud::lan_ip().map(|ip| ip.to_string()).unwrap_or_else(|| "localhost".into());
     let host = hostname().unwrap_or_else(|| ip.clone());
     let url = args.url.clone().unwrap_or_else(|| format!("http://{ip}:{}/", args.port));
@@ -133,6 +173,8 @@ fn main() -> anyhow::Result<()> {
         art_grade: 0.72,
         hud_opacity: 1.0,
         art_follow: true,
+        web: true,
+        web_layers: args.layers.len() as u32,
         ..Default::default()
     });
     hub.art().set_dir(args.art_cache.clone());
@@ -144,6 +186,10 @@ fn main() -> anyhow::Result<()> {
     };
     hud::spawn(hub.clone(), SocketAddr::from(([0, 0, 0, 0], args.port)), files)?;
     hub.log("v1z", Level::Info, format!("HUD at http://{ip}:{}/", args.port));
+    #[cfg(feature = "cef")]
+    if let Some(name) = display.started() {
+        hub.log("web", Level::Info, format!("started Xwayland on {name} for web layers"));
+    }
     let mdns = (!args.no_mdns || (args.link.is_none() && !args.no_link)).then(hud::Mdns::new).transpose().unwrap_or_else(|e| {
         hub.log("mdns", Level::Warn, format!("{e:#}"));
         None
@@ -176,6 +222,8 @@ fn main() -> anyhow::Result<()> {
     }
 
     let overlay = overlay(webview, &mailbox);
+    #[cfg(feature = "cef")]
+    let web = (!args.layers.is_empty() && !matches!(args.output, Output::Window)).then(|| weblayer::Host::init(&web_log(&hub))).transpose()?;
     let resize: Resize = Arc::default();
     let start = {
         let (args, hub, quit, resize) = (args.clone(), hub.clone(), quit.clone(), resize.clone());
@@ -196,10 +244,10 @@ fn main() -> anyhow::Result<()> {
     let render = match args.output {
         Output::Kms => start(Target::Kms { connector: args.connector.clone() }, args.size),
         Output::Headless => start(Target::Headless, args.size),
-        #[cfg(target_os = "macos")]
-        Output::Window => return window::run(quit, resize, start),
-        #[cfg(not(target_os = "macos"))]
-        Output::Window => anyhow::bail!("--output window is only available on macOS"),
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        Output::Window => return window::run(quit, resize, args.fullscreen, web_host(&args, &hub), start),
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        Output::Window => anyhow::bail!("--output window is only available on macOS and Windows"),
     };
 
     #[cfg(all(feature = "wpe", target_os = "linux"))]
@@ -214,8 +262,36 @@ fn main() -> anyhow::Result<()> {
         }
     }
     drop(ready_rx);
+    #[cfg(feature = "cef")]
+    if let Some(web) = &web {
+        while !render.is_finished() {
+            web.pump();
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+    }
     let _ = render.join();
+    #[cfg(feature = "cef")]
+    if let Some(web) = web {
+        web.shutdown();
+    }
     Ok(())
+}
+
+#[cfg(feature = "cef")]
+fn web_log(hub: &Arc<Hub>) -> weblayer::Log {
+    let hub = hub.clone();
+    Arc::new(move |m| hub.log("web", Level::Info, m))
+}
+
+#[cfg(all(feature = "cef", any(target_os = "macos", target_os = "windows")))]
+fn web_host(args: &Args, hub: &Arc<Hub>) -> Option<window::WebHost> {
+    let log = web_log(hub);
+    (!args.layers.is_empty()).then(|| Box::new(move || weblayer::Host::init(&log)) as window::WebHost)
+}
+
+#[cfg(all(not(feature = "cef"), any(target_os = "macos", target_os = "windows")))]
+fn web_host(_: &Args, _: &Arc<Hub>) -> Option<window::WebHost> {
+    None
 }
 
 #[cfg(all(feature = "wpe", target_os = "linux"))]
@@ -295,13 +371,7 @@ fn forward_pointer(e: pointer::Event, scale: f32) {
 fn forward_pointer(_: pointer::Event, _: f32) {}
 
 fn signals(stop: impl Fn() + Send + 'static) -> anyhow::Result<()> {
-    use signal_hook::consts::{SIGINT, SIGTERM};
-    let mut s = signal_hook::iterator::Signals::new([SIGINT, SIGTERM])?;
-    std::thread::spawn(move || {
-        if s.forever().next().is_some() {
-            stop();
-        }
-    });
+    ctrlc::set_handler(stop)?;
     Ok(())
 }
 
@@ -342,13 +412,29 @@ fn run(
         Visual::Placeholder => Engine::Placeholder(Placeholder::new()),
         Visual::Milkdrop => {
             let log_hub = hub.clone();
-            let pcm = audio::Pcm::spawn(args.pcm.clone(), move |m| log_hub.log("audio", Level::Info, m));
+            #[cfg(unix)]
+            let pcm = audio::Pcm::listen(args.pcm.clone(), move |m| log_hub.log("audio", Level::Info, m));
+            #[cfg(windows)]
+            let pcm = audio::Pcm::capture(args.audio_device.clone(), move |m| log_hub.log("audio", Level::Info, m));
             let root = engine::milkdrop_root(&std::env::current_dir()?, &textures(args))?;
             hub.update(|s| s.audio = "test pulse".into());
             Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed)?))
         }
     };
     load_artwork(&mut comp, &args.art, hub);
+    #[cfg(feature = "cef")]
+    let layers: Vec<weblayer::Layer> = args
+        .layers
+        .iter()
+        .map(|url| {
+            let slot = render::LayerSlot::new();
+            comp.add_layer(slot.clone());
+            let spec = weblayer::Spec { log: web_log(hub), scale: args.hud_scale as f32, size: comp.size(), url: url.clone() };
+            weblayer::Layer::open(spec, comp.gpu().device.clone(), comp.gpu().queue.clone(), slot)
+        })
+        .collect();
+    #[cfg(feature = "cef")]
+    let mut levels = [1.0f32; 3];
     let pointer = pointer::Pointer::new((w, h));
     #[cfg(target_os = "linux")]
     if !matches!(args.output, Output::Headless) {
@@ -401,6 +487,10 @@ fn run(
         }
         if let Some((w, h)) = resize.lock().unwrap().take() {
             comp.resize(w, h);
+            #[cfg(feature = "cef")]
+            for layer in &layers {
+                layer.resize(comp.size());
+            }
         }
         let state = hub.state();
         let want = state.art_follow.then(|| hub.followed()).flatten();
@@ -416,6 +506,11 @@ fn run(
             };
             hub.update(|s| s.art_image = name);
         }
+        #[cfg(feature = "cef")]
+        for layer in layers.iter().filter(|_| state.web) {
+            layer.frame(levels[0], levels[1], levels[2]);
+        }
+        comp.set_layers_visible(state.web);
         comp.set_look(look(&state));
         let (cursor, alpha) = pointer.cursor();
         comp.set_cursor(cursor, alpha);
@@ -429,6 +524,10 @@ fn run(
             m.observe(stats.missed);
         }
         let sound = scene.sound(time);
+        #[cfg(feature = "cef")]
+        {
+            levels = sound.levels;
+        }
         comp.set_bass(sound.levels[0]);
         hub.publish(meter.sample(&stats, sound));
         if headless {

@@ -33,7 +33,8 @@ renderer's logic is untouched.
 
 MilkDrop still believes it's running on Windows with a Direct3D 9 graphics
 card. Each of the four pieces is swapped for a stand-in that speaks the same
-language on the outside:
+language on the outside. On Windows itself, the real Win32 stands in for its
+shims, and the other three are swapped the same way:
 
 | MilkDrop asks for | V1Z gives it |
 | --- | --- |
@@ -57,7 +58,7 @@ flowchart LR
   WG --> MAC["Mac (Metal)"]
   WG --> LIN["Linux (Vulkan)"]
   WG --> WEB["Browser (WebGPU WASM)"]
-  WG -.-> WIN["Windows (Vulkan TODO)"]
+  WG --> WIN["Windows (Vulkan)"]
 ```
 
 ## Audio/Visual Pipeline
@@ -97,6 +98,8 @@ one through a random wipe, radial or plasma pattern, mixed per grid point.
 
 ## Development
 
+### macOS
+
 macOS with [Homebrew](https://brew.sh) and [Rust](https://rustup.rs):
 
 ```sh
@@ -127,3 +130,38 @@ make site-deploy         # deadv1z.exe.xyz fetches the pushed branch, builds and
 make pipeline-gif        # regenerate docs/pipeline.gif
 make nuc-rs              # sync to the Linux projector box, build there and run
 ```
+
+### Windows
+
+Windows 11 with [Git](https://git-scm.com), [Node](https://nodejs.org),
+[Rust](https://rustup.rs) and
+[Visual Studio Build Tools](https://aka.ms/vs/17/release/vs_BuildTools.exe),
+with the "Desktop development with C++" workload and "C++ Clang tools for
+Windows". The build finds that clang on its own; set `CLANG` to use another.
+Vulkan comes with the GPU driver.
+
+Fetch flex/bison, the SPIR-V headers and the patched vkd3d 2.2 source into
+`%USERPROFILE%\src\V1Z-deps`, once:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File crates\milkdrop\deps.ps1
+```
+
+Then, from the repo:
+
+```powershell
+cd web\hud; npm ci; npm run build; cd ..\..   # the HUD, embedded in the app
+cargo build --release -p v1z
+target\release\v1z.exe --fullscreen          # presets from %APPDATA%\DEADCA7\CreamOfTheCrop\Presets
+$env:MILKDROP_PRESETS = "$env:APPDATA\DEADCA7\CreamOfTheCrop\Presets"; cargo test --release -p milkdrop
+```
+
+`--fullscreen` takes a monitor index, for a projector on a second output.
+Audio comes from a loopback of whatever the PC is playing. `--audio-device DJM`
+captures from the first input whose name contains "DJM". For the phone remote,
+allow V1Z through Windows Firewall on private networks; Windows asks on the
+first run.
+
+From the Mac, `make win-rs` syncs to `nuc-win`, builds there and starts V1Z on
+its desktop. SSH sessions can't open windows, so it starts V1Z through a
+scheduled task in the signed-in session. `make win-stop` closes it.

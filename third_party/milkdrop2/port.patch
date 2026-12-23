@@ -58,7 +58,7 @@ index 82ca391..7923808 100644
  			if (i >= nStart && i < nStart+nLines)
  			{
 diff --git a/vis_milk2/milkdropfs.cpp b/vis_milk2/milkdropfs.cpp
-index f596810..ccdf6fc 100644
+index f596810..8677a51 100644
 --- a/vis_milk2/milkdropfs.cpp
 +++ b/vis_milk2/milkdropfs.cpp
 @@ -86,17 +86,19 @@ static void MungeFPCW( WORD *pwOldCW )
@@ -82,7 +82,17 @@ index f596810..ccdf6fc 100644
  
  int GetNumToSpawn(float fTime, float fDeltaT, float fRate, float fRegularity, int iNumSpawnedSoFar)
  {
-@@ -1667,7 +1669,7 @@ void CPlugin::BlurPasses()
+@@ -859,7 +861,8 @@ void CPlugin::RenderFrame(int bRedraw)
+ 
+     if (!bRedraw)
+     {
+-        m_rand_frame = D3DXVECTOR4(FRAND, FRAND, FRAND, FRAND);
++        float rx = FRAND, ry = FRAND, rz = FRAND, rw = FRAND;
++        m_rand_frame = D3DXVECTOR4(rx, ry, rz, rw);
+ 
+ 	    // randomly change the preset, if it's time
+ 	    if (m_fNextPresetTime < GetTime())
+@@ -1667,7 +1670,7 @@ void CPlugin::BlurPasses()
          fbias [2] = -temp_min * fscale[2];
  
          // note: warped blit just rendered from VS0 to VS1.
@@ -91,7 +101,7 @@ index f596810..ccdf6fc 100644
          {
              // hook up correct render target
              if (m_lpBlur[i]->GetSurfaceLevel(0, &pNewTarget) != D3D_OK) 
-@@ -2418,7 +2420,7 @@ void CPlugin::DrawCustomShapes()
+@@ -2418,7 +2421,7 @@ void CPlugin::DrawCustomShapes()
                      else
                      {
                          // no texture
@@ -100,7 +110,7 @@ index f596810..ccdf6fc 100644
                          {
                              v2[j].x       = v[j].x;
                              v2[j].y       = v[j].y;
-@@ -2443,7 +2445,7 @@ void CPlugin::DrawCustomShapes()
+@@ -2443,7 +2446,7 @@ void CPlugin::DrawCustomShapes()
                              ((((int)(*pState->m_shape[i].var_pf_border_r * 255)) & 0xFF) << 16) |
                              ((((int)(*pState->m_shape[i].var_pf_border_g * 255)) & 0xFF) <<  8) |
                              ((((int)(*pState->m_shape[i].var_pf_border_b * 255)) & 0xFF)      );
@@ -109,7 +119,7 @@ index f596810..ccdf6fc 100644
                          {
                              v2[j].x = v[j].x;
                              v2[j].y = v[j].y;
-@@ -2459,9 +2461,9 @@ void CPlugin::DrawCustomShapes()
+@@ -2459,9 +2462,9 @@ void CPlugin::DrawCustomShapes()
  			                switch(it)
  			                {
  			                case 0: break;
@@ -122,7 +132,7 @@ index f596810..ccdf6fc 100644
  			                }
                              lpDevice->DrawPrimitiveUP(D3DPT_LINESTRIP, sides, (void*)&v2[1], sizeof(WFVERTEX));
                          }
-@@ -2494,7 +2496,7 @@ void CPlugin::LoadCustomShapePerFrameEvallibVars(CState* pState, int i, int inst
+@@ -2494,7 +2497,7 @@ void CPlugin::LoadCustomShapePerFrameEvallibVars(CState* pState, int i, int inst
  	*pState->m_shape[i].var_pf_treb_att	= (double)mysound.avg_rel[2];
      for (int vi=0; vi<NUM_Q_VAR; vi++)
          *pState->m_shape[i].var_pf_q[vi] = *pState->var_pf_q[vi];
@@ -131,7 +141,7 @@ index f596810..ccdf6fc 100644
  	    *pState->m_shape[i].var_pf_t[vi] = pState->m_shape[i].t_values_after_init_code[vi];
  	*pState->m_shape[i].var_pf_x        = pState->m_shape[i].x;
  	*pState->m_shape[i].var_pf_y        = pState->m_shape[i].y;
-@@ -2536,7 +2538,7 @@ void CPlugin::LoadCustomWavePerFrameEvallibVars(CState* pState, int i)
+@@ -2536,7 +2539,7 @@ void CPlugin::LoadCustomWavePerFrameEvallibVars(CState* pState, int i)
  	*pState->m_wave[i].var_pf_treb_att	= (double)mysound.avg_rel[2];
      for (int vi=0; vi<NUM_Q_VAR; vi++)
  	    *pState->m_wave[i].var_pf_q[vi] = *pState->var_pf_q[vi];
@@ -140,7 +150,7 @@ index f596810..ccdf6fc 100644
  	    *pState->m_wave[i].var_pf_t[vi] = pState->m_wave[i].t_values_after_init_code[vi];
  	*pState->m_wave[i].var_pf_r         = pState->m_wave[i].r;
  	*pState->m_wave[i].var_pf_g         = pState->m_wave[i].g;
-@@ -2625,7 +2627,7 @@ void CPlugin::DrawCustomWaves()
+@@ -2625,7 +2628,7 @@ void CPlugin::DrawCustomWaves()
  
                  for (int vi=0; vi<NUM_Q_VAR; vi++)
                      *pState->m_wave[i].var_pp_q[vi] = *pState->m_wave[i].var_pf_q[vi];
@@ -149,7 +159,7 @@ index f596810..ccdf6fc 100644
                      *pState->m_wave[i].var_pp_t[vi] = *pState->m_wave[i].var_pf_t[vi];
  
                  nSamples = (int)*pState->m_wave[i].var_pf_samples;
-@@ -3317,7 +3319,8 @@ void CPlugin::DrawWave(float *fL, float *fR)
+@@ -3317,7 +3320,8 @@ void CPlugin::DrawWave(float *fL, float *fR)
          goto SKIP_DRAW_WAVE;
  
      // TESSELLATE - smooth the wave, one time.
@@ -159,7 +169,7 @@ index f596810..ccdf6fc 100644
      WFVERTEX vTess[(576+3)*2];
      if (1)
      {
-@@ -3890,7 +3893,7 @@ void CPlugin::RestoreShaderParams()
+@@ -3890,7 +3894,7 @@ void CPlugin::RestoreShaderParams()
          lpDevice->SetSamplerState(i, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
      }
  
@@ -168,7 +178,7 @@ index f596810..ccdf6fc 100644
          lpDevice->SetTexture( i, NULL );
  
      lpDevice->SetVertexShader(NULL);
-@@ -3937,7 +3940,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
+@@ -3937,7 +3941,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
  
      // bind "texsize_XYZ" params
      int N = p->texsize_params.size();
@@ -177,7 +187,7 @@ index f596810..ccdf6fc 100644
      {
          TexSizeParamInfo* q = &(p->texsize_params[i]);
          pCT->SetVector( lpDevice, q->texsize_param, &D3DXVECTOR4((float)q->w,(float)q->h,1.0f/q->w,1.0f/q->h));
-@@ -3997,7 +4000,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
+@@ -3997,7 +4001,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
  
      // write q vars
      int num_q_float4s = sizeof(p->q_const_handles)/sizeof(p->q_const_handles[0]);
@@ -186,7 +196,7 @@ index f596810..ccdf6fc 100644
      {
          if (p->q_const_handles[i]) 
              pCT->SetVector( lpDevice, p->q_const_handles[i], &D3DXVECTOR4( 
-@@ -4008,7 +4011,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
+@@ -4008,7 +4012,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
      }
  
      // write matrices
@@ -195,7 +205,7 @@ index f596810..ccdf6fc 100644
      {
          if (p->rot_mat[i]) 
          {
-@@ -4027,7 +4030,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
+@@ -4027,7 +4031,7 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
          }
      }
      // the last 4 are totally random, each frame
@@ -204,7 +214,17 @@ index f596810..ccdf6fc 100644
      {
          if (p->rot_mat[i]) 
          {
-@@ -4136,7 +4139,7 @@ void CPlugin::ShowToUser_NoShaders()//int bRedraw, int nPassOverride)
+@@ -4036,7 +4040,8 @@ void CPlugin::ApplyShaderParams(CShaderParams* p, LPD3DXCONSTANTTABLE pCT, CStat
+             pMatrixRotationX(&mx, FRAND * 6.28f);
+             pMatrixRotationY(&my, FRAND * 6.28f);
+             pMatrixRotationZ(&mz, FRAND * 6.28f);
+-            pMatrixTranslation(&mxlate, FRAND, FRAND, FRAND);
++            float tx = FRAND, ty = FRAND, tz = FRAND;
++            pMatrixTranslation(&mxlate, tx, ty, tz);
+ 
+             pMatrixMultiply(&temp, &mx, &mxlate);
+             pMatrixMultiply(&temp, &temp, &mz);
+@@ -4136,7 +4141,7 @@ void CPlugin::ShowToUser_NoShaders()//int bRedraw, int nPassOverride)
  					shade[i][k] /= max;
  					shade[i][k] = 0.5f + 0.5f*shade[i][k];
  				}
@@ -437,10 +457,10 @@ index 6679869..79893a2 100644
  
  class CShaderParams
 diff --git a/vis_milk2/pluginshell.cpp b/vis_milk2/pluginshell.cpp
-index b7df139..558b09f 100644
+index a3ab899..f7eabc2 100644
 --- a/vis_milk2/pluginshell.cpp
 +++ b/vis_milk2/pluginshell.cpp
-@@ -605,7 +605,7 @@ int CPluginShell::AllocateFonts(IDirect3DDevice9* pDevice)
+@@ -607,7 +607,7 @@ int CPluginShell::AllocateFonts(IDirect3DDevice9* pDevice)
  		}
  
  	// get actual font heights
@@ -449,7 +469,7 @@ index b7df139..558b09f 100644
  	{
  		RECT r;
  		SetRect(&r, 0, 0, 1024, 1024);
-@@ -1130,6 +1130,7 @@ int CPluginShell::PluginPreInitialize(HWND hWinampWnd, HINSTANCE hWinampInstance
+@@ -1132,6 +1132,7 @@ int CPluginShell::PluginPreInitialize(HWND hWinampWnd, HINSTANCE hWinampInstance
  	m_frame = 0;
  	m_time = 0;
  	m_fps = 30;
@@ -457,7 +477,7 @@ index b7df139..558b09f 100644
  	m_hWndWinamp = hWinampWnd;
  	m_hInstance = hWinampInstance;
  	m_lpDX = NULL;
-@@ -1227,13 +1228,13 @@ int CPluginShell::PluginPreInitialize(HWND hWinampWnd, HINSTANCE hWinampInstance
+@@ -1229,13 +1230,13 @@ int CPluginShell::PluginPreInitialize(HWND hWinampWnd, HINSTANCE hWinampInstance
  	// PRIVATE - GDI STUFF
  	m_main_menu     = NULL;
  	m_context_menu  = NULL;
@@ -473,7 +493,7 @@ index b7df139..558b09f 100644
  		m_desktop_icons_texture[i] = NULL;
  	FindDesktopWindows(&m_hWndProgMan, &m_hWndDesktop, &m_hWndDesktopListView);
  	GetDesktopFolder(m_szDesktopFolder);
-@@ -1788,7 +1789,7 @@ void CPluginShell::EnforceMaxFPS()
+@@ -1790,7 +1791,7 @@ void CPluginShell::EnforceMaxFPS()
  	case DESKTOP:         max_fps = m_max_fps_dm; break;
  	}
  
@@ -482,7 +502,7 @@ index b7df139..558b09f 100644
  		return;
  
  	float fps_lo = (float)max_fps;
-@@ -1901,6 +1902,13 @@ void CPluginShell::DoTime()
+@@ -1903,6 +1904,13 @@ void CPluginShell::DoTime()
  		m_time_hist_pos = 0;
  	}
  
@@ -496,7 +516,7 @@ index b7df139..558b09f 100644
  	double new_raw_time;
  	float elapsed;
  
-@@ -2111,7 +2119,7 @@ void CPluginShell::AnalyzeNewSound(unsigned char *pWaveL, unsigned char *pWaveR)
+@@ -2113,7 +2121,7 @@ void CPluginShell::AnalyzeNewSound(unsigned char *pWaveL, unsigned char *pWaveR)
  	// multiply by long-term, empirically-determined inverse averages:
  	// (for a trial of 244 songs, 10 seconds each, somewhere in the 2nd or 3rd minute,
  	//  the average levels were: 0.326781557	0.38087377	0.199888934
@@ -505,7 +525,7 @@ index b7df139..558b09f 100644
  	{
  		m_sound.imm[ch][0] /= 0.326781557f;//0.270f;
  		m_sound.imm[ch][1] /= 0.380873770f;//0.343f;
-@@ -2119,7 +2127,7 @@ void CPluginShell::AnalyzeNewSound(unsigned char *pWaveL, unsigned char *pWaveR)
+@@ -2121,7 +2129,7 @@ void CPluginShell::AnalyzeNewSound(unsigned char *pWaveL, unsigned char *pWaveR)
  	}
  
  	// do temporal blending to create attenuated and super-attenuated versions
@@ -514,7 +534,7 @@ index b7df139..558b09f 100644
  	{
  		for (i=0; i<3; i++)
  		{
-@@ -3400,10 +3408,11 @@ void CPluginShell::AlignWaves()
+@@ -3402,10 +3410,11 @@ void CPluginShell::AlignWaves()
  		if (!m_align_weights_ready)
  		{
  			m_align_weights_ready = 1;
@@ -528,7 +548,7 @@ index b7df139..558b09f 100644
  				{
  					// start with pyramid-shaped pdf, from 0..1..0
  					if (n < compare_samples/2)
-@@ -3433,7 +3442,7 @@ void CPluginShell::AlignWaves()
+@@ -3435,7 +3444,7 @@ void CPluginShell::AlignWaves()
  
  		int n1 = 0;
  		int n2 = space[octaves-1];
@@ -537,7 +557,7 @@ index b7df139..558b09f 100644
  		{
  			// for example:
  			//  space[octave] == 4
-@@ -3489,7 +3498,7 @@ void CPluginShell::AlignWaves()
+@@ -3491,7 +3500,7 @@ void CPluginShell::AlignWaves()
  
  	// finally, apply the results: modify m_sound.fWaveform[2][0..576]
  	// by scooting the aligned samples so that they start at m_sound.fWaveform[2][0].
@@ -560,7 +580,7 @@ index 2e89186..d972e9d 100644
      void TogglePlaylist();
  
 diff --git a/vis_milk2/state.cpp b/vis_milk2/state.cpp
-index 0731612..de32854 100644
+index 0731612..beab69e 100644
 --- a/vis_milk2/state.cpp
 +++ b/vis_milk2/state.cpp
 @@ -143,7 +143,8 @@ bool _GetLineByName(FILE* f, const char* szVarName, char* szRet, int nMaxRetChar
@@ -705,6 +725,16 @@ index 0731612..de32854 100644
  				                m_shape[i].t_values_after_init_code[vi] = 0;
  			            }
  			            else
+@@ -1875,7 +1877,8 @@ void CState::RecompileExpressions(int flags, int bReInit)
+ 
+ void CState::RandomizePresetVars()
+ {
+-    m_rand_preset = D3DXVECTOR4(FRAND, FRAND, FRAND, FRAND);
++    float rx = FRAND, ry = FRAND, rz = FRAND, rw = FRAND;
++    m_rand_preset = D3DXVECTOR4(rx, ry, rz, rw);
+ 
+     int k = 0;
+     do
 diff --git a/vis_milk2/textmgr.h b/vis_milk2/textmgr.h
 index 284100d..c0c0241 100644
 --- a/vis_milk2/textmgr.h

@@ -1,0 +1,32 @@
+[package]
+name = "cef-layer"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+cef = "=158.1.1"
+milkdrop = { path = "../../crates/milkdrop" }
+png = "0.17"
+pollster = "0.4"
+render = { path = "../../crates/render" }
+wgpu = "31"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "31", features = ["drm"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.3"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-io-surface = "0.3.2"
+objc2-metal = { version = "0.3.2", features = ["objc2-io-surface"] }
+
+[patch.crates-io]
+wgpu-hal = { path = "../../third_party/wgpu-hal" }
+
+[profile.release]
+debug = 1

@@ -17,6 +17,9 @@ web-time = "1"
 [dev-dependencies]
 png = "0.17"
 
+[target.'cfg(windows)'.dev-dependencies]
+junction = "2"
+
 [build-dependencies]
 cc.workspace = true
 pkg-config = "0.3"
