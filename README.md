@@ -1,120 +1,225 @@
-# V1Z
+# V1Z: how a MilkDrop frame is made
 
-projectM visuals for DJ sets: a portable renderer backend (Linux and macOS) that
-drives the projector, and a Mac app frontend that VJs it.
+V1Z puts MilkDrop visuals on a projector for DJ sets. It runs the original
+MilkDrop 2 renderer (`vis_milk2`, open-sourced by Nullsoft) unchanged in
+spirit, on wgpu instead of Direct3D 9. This page explains what that renderer
+does every frame.
 
-| Directory | What |
-| --- | --- |
-| `backend/` | `v1z`: Go + C++ (cgo) renderer and control API. Fullscreen on the nuc, windowed for development on a Mac. |
-| `frontend/` | `V1Z.app`: SwiftUI remote with a local projectM cue monitor. |
-| `third_party/projectm` | projectM, pinned submodule, built once as a static library for both. |
+![One MilkDrop frame, stage by stage](docs/pipeline.gif)
 
-```
-Mac: V1Z.app ──HTTP :8790──▶ nuc: v1z ──▶ projector (HDMI-A-2, weston)
-  browse families/presets          projectM + artwork colour grading
-  cue a preset locally             now-playing card + REC light
-  program monitor (live frames)    auto-advance on the downbeat
-                                   ▲            ▲             ▲
-                    DEADCA7 onair (Pro DJ Link) │   recorder PCM (DJM-V10)
-                                     L1NK/CDJ dbserver (artwork, title, artist)
-```
+*The six tiles are the six stages below, captured from the GPU as one frame is
+drawn. The preset is "cope - the drain to heaven" from Cream of the Crop. The
+audio is The Rapture, "Sister Saviour (Blackstrobe Remix)", from
+[The WIRED CD](https://archive.org/details/The_WIRED_CD_Rip_Sample_Mash_Share-2769)
+([CC Sampling Plus NC 1.0](http://creativecommons.org/licenses/nc-sampling+/1.0/)).
+`make pipeline-gif` regenerates the GIF.*
 
-## Backend (`backend/`)
+## The one idea: feedback
 
-One Go binary with a C++ renderer linked in via cgo:
+MilkDrop never draws a frame from scratch. Each frame it takes **the previous
+frame**, moves it slightly (zoom, rotate, swirl), fades it a little, draws new
+lines and shapes on top, and keeps the result for next time. Small per-frame
+motions compound into the tunnels, smears and trails that make MilkDrop look
+like MilkDrop.
 
-- `render.cpp`: SDL2 + OpenGL 3.3 + projectM, fullscreen on the largest display.
-  projectM renders into an FBO (at `-render-scale` of the display), then a
-  grading pass pulls the frame toward a nine-colour palette extracted from the
-  current track's artwork (ported from deadviz / DEADCA7), then the HUD.
-- `onair.go`: follows DEADCA7 onair (`/api/events` SSE, plus a slow poll),
-  fetches metadata and artwork from the source player's dbserver using
-  [L1NK](https://github.com/DEADBA5E/L1NK)'s client, which works for L1NK,
-  rekordbox and CDJ media alike.
-- `audio.go`: reads the recorder's PCM fan-out (`pcm.sock`, s16le 48 kHz). With
-  no V10 audio it synthesises a kick locked to the master tempo.
-- `show.go`: rotation (scope, shuffle, interval, downbeat sync), history,
-  favourites, and skipping presets the preset profiler flagged.
-- `api.go`: the control API.
+Two full-size textures carry the loop. **VS0** holds last frame and **VS1**
+receives this one; at the end of the frame they swap.
 
-Dependencies: CMake, Ninja, Go, pkg-config, SDL2, SDL2_ttf, SDL2_image
-(`brew install sdl2 sdl2_ttf sdl2_image` on a Mac; `libsdl2-dev libsdl2-ttf-dev
-libsdl2-image-dev` on Ubuntu).
+```mermaid
+flowchart TD
+  PCM([Audio PCM]) --> SND["1 · Sound analysis<br/>576-sample waveform · 512-bin spectrum<br/>bass · mid · treb, plus smoothed _att"]
+  SND --> PF["Per-frame equations<br/>run once: zoom rot warp cx cy dx dy sx sy decay,<br/>wave colours, q1…q32"]
+  PF --> PV["Per-vertex equations<br/>run at every point of a 48×36 mesh"]
 
-```sh
-make backend       # build/v1z for this OS
-make run-backend   # run it in a window (macOS or a Linux desktop)
-make deploy        # rsync to the nuc, build, install the user unit, restart
+  VS0[("VS0<br/>last frame")] --> WARP
+  PV -->|"where each mesh point<br/>samples VS0"| WARP["3 · Warp pass<br/>draw the mesh, warp shader or fixed decay"]
+  WARP --> VS1[("VS1")]
+  VS1 --> BLUR["4 · Blur passes<br/>blur1 → blur2 → blur3, each smaller and softer"]
+  VS1 --> DRAW["5 · Draw on top, into VS1<br/>custom shapes → custom waves → main wave → sprites"]
+  DRAW --> COMP["6 · Composite pass<br/>comp shader or fixed gamma / echo / invert"]
+  BLUR --> COMP
+  COMP --> SCREEN([Screen])
+
+  DRAW -. "swap: VS1 becomes next frame's VS0" .-> VS0
+  BLUR -. "next frame's warp shader samples these" .-> WARP
 ```
 
-The renderer (`render.go`, `render.cpp`) builds only with `-tags projectm`, which
-`make backend` passes. Without the tag a stub renderer compiles instead, so
-`god vet` and `god test` run anywhere without SDL or projectM.
+The dashed arrows are the feedback. Everything the composite pass does goes to
+the screen and is thrown away; it never comes back around.
 
-On a Mac the defaults point at the Cream of the Crop pack in
-`~/Library/Application Support/DEADCA7`; without onair or the recorder socket it
-renders with no audio. `-help` lists every flag.
+## The frame, stage by stage
 
-`backend/v1z.service` conflicts with `deadca7-visualizer-hdmi-a-2` and
-`deadca7-kiosk-hdmi-a-2`, which it replaces. To roll back:
+The numbers match the tiles in the GIF. The code is
+`CPlugin::RenderFrame` in
+[`milkdropfs.cpp`](third_party/milkdrop2/vis_milk2/milkdropfs.cpp).
 
-```sh
-systemctl --user disable --now v1z
-systemctl --user enable --now deadca7-visualizer-hdmi-a-2 deadca7-kiosk-hdmi-a-2
+### 1 · Sound analysis
+
+Each frame MilkDrop takes the latest 576 samples of audio per channel, runs an
+FFT, and boils it down to three bands: **`bass`**, **`mid`** and **`treb`**.
+Each is relative to its own recent average, so `1.0` means "normal for this
+song", `>1` is louder than usual. The bars in tile 1 show them against that
+1.0 line. `bass_att`, `mid_att` and `treb_att` are slower, smoothed versions.
+The raw waveform and spectrum are also kept for drawing waves.
+
+### 2 · Equations, and the warp mesh
+
+A preset is mostly small programs in MilkDrop's expression language (EEL):
+
+- **Per-frame equations** run once per frame. They read the audio bands,
+  `time`, `frame` and `fps`, and set the frame's motion: `zoom`, `rot`, `warp`,
+  centre `cx`/`cy`, translation `dx`/`dy`, stretch `sx`/`sy`, `decay`, wave
+  colours and more. They can also set `q1`…`q32`, which pass values on to
+  everything that runs later: per-vertex code, shapes, waves and shaders.
+- **Per-vertex equations** (called "per-pixel" in presets, though they aren't)
+  run at each point of a 48×36 grid laid over the screen. Each point gets its
+  position (`x`, `y`, `rad`, `ang`) and can override the motion variables just
+  for itself, for example zooming more near the edges.
+
+From those values MilkDrop works out, for every mesh point, **where in last
+frame's image that point should sample from**. Tile 2 draws this field: a red
+dot at each mesh point, and a white line (exaggerated) toward where it reads
+from. This preset's field is just a slow rotation (`rot=0.02`, `zoom=0.9998`)
+with no per-vertex code; most of its motion comes from the warp shader in
+stage 3.
+
+The GPU interpolates between mesh points, which is why the motion is smooth
+even though the code ran at only ~1,800 points.
+
+### 3 · Warp pass: last frame → this frame
+
+The mesh is drawn into VS1 as a set of triangles textured with VS0, using
+the moved coordinates. The result is last frame, pushed along the field.
+
+- **Without a warp shader**, the colour is multiplied by `decay` (e.g. `0.98`)
+  so old content fades out instead of saturating.
+- **With a warp shader** (MilkDrop 2 presets, written in HLSL), the shader
+  decides each pixel's colour. It gets `uv` (the warped coordinate),
+  `uv_orig`, `sampler_main` (VS0), the blur textures, noise textures and the
+  `q` variables, and does its own fading.
+
+This preset's warp shader reads each pixel plus its blur, and uses that
+brightness to zoom and shift where the pixel samples from. Bright areas
+stretch away faster than dark ones, which gives the feathered streaks in the
+GIF:
+
+```hlsl
+float3 rc = GetPixel(uv) + GetBlur1(uv);
+uv = uv - float2(0, 1);
+float2 ruv = 0.5 + (uv - 0.5) * (1 + (rc.y * 0.03));
+ruv = frac(float2(ruv.x + pow(rc.x, 0), ruv.y + pow(rc.x, 0.005)));
+ret = tex2D(sampler_main, float2(ruv.x, ruv.y)).xyz;
 ```
 
-### API
+This is the only stage whose output comes back next frame. Anything a preset
+wants to accumulate (trails, smears, colour drift) has to happen here, or be
+drawn into VS1 in stage 5.
 
-| Method | Path | Body / result |
+### 4 · Blur passes
+
+VS1 is blurred into three smaller textures: **blur1** (¼ size), **blur2** (⅛)
+and **blur3** (1/16). Each level is a horizontal pass into a scratch texture
+and then a vertical pass. MilkDrop only runs as many levels as the preset's
+shaders use; this preset uses two.
+
+Two details matter:
+
+- The blurs are taken **before** stage 5, so they don't contain this frame's
+  waves and shapes.
+- The composite pass sees this frame's blurs. A warp shader runs before the
+  blur, so it sees **last frame's** blurs.
+
+### 5 · Shapes and waves, drawn into VS1
+
+New content goes on top of the warped image, in this order:
+
+1. **Custom shapes**: up to four polygons, each with its own per-frame code and
+   optionally many instances. They can be textured with last frame.
+2. **Custom waves**: up to four, with per-point code that turns audio samples
+   into lines or dots anywhere on screen.
+3. **The main wave**: one of the built-in waveform styles (`nWaveMode`).
+4. **Sprites and the song title**, when shown.
+
+Because this is drawn into VS1, it all feeds back. The waveform along the top
+of tile 5 shows up in next frame's tile 2 and gets carried down the drain.
+
+### 6 · Composite pass: this frame → screen
+
+Finally VS1 is drawn to the screen.
+
+- **Without a comp shader**: fixed effects. Gamma, "video echo" (a second
+  zoomed or flipped copy blended in), and brighten, darken, solarize or
+  invert.
+- **With a comp shader**: arbitrary HLSL with `sampler_main` (VS1) and the
+  blurs. This preset just adds a glow:
+
+  ```hlsl
+  ret = tex2D(sampler_main, uv).xyz;
+  ret += GetBlur2(uv);
+  ```
+
+Tile 6 is brighter than tile 5 for exactly that reason. Since nothing here
+feeds back, comp shaders are where presets do things that would blow up if
+compounded every frame: heavy colour grading, edge detection, kaleidoscopes.
+
+Then VS0 and VS1 swap and the next frame starts.
+
+## Switching presets: blending
+
+During a transition MilkDrop runs **both** presets' equations every frame.
+
+- **Simple values** like `decay`, wave colours and border colours are
+  crossfaded.
+- **Warp coordinates** are mixed per mesh point. Each point gets an alpha from
+  a pattern picked at random when the blend starts: a directional wipe, a
+  radial wipe (inside-out or outside-in) or a plasma cloud.
+- **Warp and composite passes** are drawn twice, old preset then new, with
+  that per-vertex alpha. The new preset spreads across the screen in the
+  pattern's shape instead of fading in evenly.
+- **If neither preset uses shaders**, the blended coordinates and values alone
+  are enough, so there's only one pass.
+
+## Anatomy of a `.milk` file
+
+A preset is an INI-style text file. Each key feeds a stage:
+
+| Keys | Stage | Runs |
 | --- | --- | --- |
-| GET | `/api/state` | settings, current preset, track, palette, fps, audio |
-| GET | `/api/presets` | every preset with profiling flags, p95 and rating |
-| GET | `/api/snapshot.jpg?w=960` | the composited projector frame |
-| GET | `/api/artwork` | current track artwork |
-| POST | `/api/preset` | `{"path": "Reaction/Feedback/x.milk"}` |
-| POST | `/api/next`, `/api/prev`, `/api/random` | |
-| POST | `/api/settings` | any of `auto interval shuffle beatSync scope transition blackout hud skipProblems beatSensitivity grade gradeMode` (`"luma"` or `"hue"`) |
-| POST | `/api/favorite` | `{"path": "...", "on": true}` |
+| `zoom=`, `rot=`, `warp=`, `fDecay=`, `nWaveMode=`, … | starting values | once, on load |
+| `per_frame_init_N=` | 2 | once, on load |
+| `per_frame_N=` | 2 | once per frame |
+| `per_pixel_N=` | 2 | once per mesh point per frame |
+| `warp_N=` (HLSL) | 3 | once per pixel |
+| `shapecode_N_*`, `shape_N_per_frame*` | 5 | per shape, per instance |
+| `wavecode_N_*`, `wave_N_per_point*` | 5 | per wave, per point |
+| `comp_N=` (HLSL) | 6 | once per pixel |
 
-POSTs must send `Content-Type: application/json` (with a body of `{}` when
-there's nothing to send), which keeps other web pages from driving the
-projector with simple cross-site requests.
+## How V1Z runs it
 
-`scope` is a family path (`"Reaction"`, `"Reaction/Feedback"`), `""` for
-everything, or `"@favorites"`.
+MilkDrop 2 was written against Direct3D 9 on Windows. V1Z compiles its source
+largely as-is and replaces what's underneath:
 
-## Frontend (`frontend/`)
-
-```sh
-make run           # builds projectM (once), the app, and opens build/V1Z.app
+```mermaid
+flowchart LR
+  MD["vis_milk2 C++<br/>RenderFrame, presets"] -->|"IDirect3DDevice9 calls"| DEV["Fake D3D9 device<br/>crates/milkdrop/cpp/d3d9"]
+  DEV -->|"md_gpu_draw / md_gpu_texture"| GPU["Draw replay on wgpu<br/>crates/milkdrop/src/gpu.rs"]
+  GPU --> OUT([Metal · Vulkan · WebGPU])
+  HLSL["Preset HLSL"] -->|"vkd3d"| BC["D3D9 bytecode"] -->|"vkd3d"| SPV["SPIR-V"] -->|"naga"| WGSL["WGSL<br/>src/wgsl.rs"]
+  WGSL --> GPU
+  EEL["EEL equations"] --> PE["projectm-eval"] --> MD
 ```
 
-Sidebar families (▶ cycles a family on the projector), a searchable preset list
-with the nuc profiling flags, a **Cue** monitor that renders the selected preset
-locally, and a **Program** monitor mirroring the projector. Double-click or
-Return takes a preset live.
-
-Keys: ←/→ preset · Space random · ↑/↓ family · Return take cue · B blackout ·
-A auto-advance · H HUD · F favourite.
-
-The cue monitor reads presets from
-`~/Library/Application Support/DEADCA7/presets-cream-of-the-crop` (the same
-Cream of the Crop pack the nuc uses); change it from the cue panel.
-
-projectM is pinned as a submodule in `third_party/projectm` (master, for
-`projectm_opengl_render_frame_fbo` and `projectm_set_frame_time`).
-
-## Development
-
-The Go code is checked with [god](https://github.com/DEADBA5E/C0DE), pinned as a
-tool in `backend/go.mod`:
+| Path | What |
+| --- | --- |
+| [`third_party/milkdrop2/vis_milk2`](third_party/milkdrop2/vis_milk2) | The original renderer; `RenderFrame` is in `milkdropfs.cpp` |
+| [`crates/milkdrop/cpp/d3d9`](crates/milkdrop/cpp/d3d9) | Records each D3D9 draw (render target, blend state, shaders, vertices) and hands it to Rust |
+| [`crates/milkdrop/cpp/d3dx`](crates/milkdrop/cpp/d3dx) | `D3DXCompileShader` and friends, backed by vkd3d |
+| [`crates/milkdrop/src/gpu.rs`](crates/milkdrop/src/gpu.rs) | Turns those draws into wgpu render passes and pipelines |
+| [`crates/milkdrop/src/wgsl.rs`](crates/milkdrop/src/wgsl.rs) | SPIR-V → WGSL, plus fixed-function stages as generated WGSL |
+| [`crates/milkdrop/examples/md-stages.rs`](crates/milkdrop/examples/md-stages.rs) | Taps every render target as it finishes, which is how the GIF is made |
 
 ```sh
-go install tool        # from the repo root; installs god
-god hooks install      # git hooks; Claude Code and Codex pick up theirs from the repo
-god fix && god vet     # analyzers and gofmt
-god test -short        # fast tests; god test runs them all
-god contract generate  # refresh backend/contract/tests.txt after adding tests
-god review             # agent review of HEAD, required before pushing
-god push               # push reviews, then the branch
+make pipeline-gif   # render docs/pipeline.gif (needs ffmpeg and the Cream of the Crop presets)
+make v1z-rs         # build the visualizer
+make help           # everything else
 ```

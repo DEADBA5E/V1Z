@@ -65,6 +65,13 @@ pub struct Texture {
     serial: u64,
 }
 
+pub struct Tap {
+    pub target: u32,
+    pub width: u32,
+    pub height: u32,
+    pub tex: wgpu::Texture,
+}
+
 struct Dummy {
     view: wgpu::TextureView,
     serial: u64,
@@ -181,6 +188,7 @@ pub struct D3d9Gpu {
     bound: Bound,
     mips: HashMap<wgpu::TextureFormat, (wgpu::RenderPipeline, wgpu::Sampler)>,
     uniform_align: usize,
+    pub taps: Option<Vec<Tap>>,
     pub log: Box<dyn FnMut(String) + Send>,
 }
 
@@ -293,6 +301,7 @@ impl D3d9Gpu {
             bound: Bound::default(),
             mips: HashMap::new(),
             uniform_align,
+            taps: None,
             log: Box::new(|s| eprintln!("milkdrop: {s}")),
         }
     }
@@ -344,10 +353,30 @@ impl D3d9Gpu {
     }
 
     fn end_pass(&mut self) {
-        self.pass = None;
+        if self.pass.take().is_some() && self.taps.is_some() {
+            self.tap(self.pass_target);
+        }
         self.pass_target = 0;
         self.pass_pipeline = None;
         self.pass_group = None;
+    }
+
+    fn tap(&mut self, id: u32) {
+        let Some(t) = self.textures.get(&id) else { return };
+        let size = wgpu::Extent3d { depth_or_array_layers: 1, ..t.tex.size() };
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d3d9-tap"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: t.tex.format(),
+            usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        self.encoder.as_mut().unwrap().copy_texture_to_texture(t.tex.as_image_copy(), tex.as_image_copy(), size);
+        self.taps.as_mut().unwrap().push(Tap { target: id, width: size.width, height: size.height, tex });
     }
 
     #[allow(clippy::too_many_arguments)]
