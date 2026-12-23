@@ -1,0 +1,24 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "b45a555b18be1abbb9ded95a79f61ab6cd8307fe",
+  "cost_usd": 0.7287863,
+  "findings": [
+    {
+      "file": "web/site/src/play/renderer.ts",
+      "line": 92,
+      "message": "The scene size is worked out once in init from the first canvas size, and resize only changes the output size. After a phone rotates or a desktop window changes shape, presets keep rendering at the old aspect ratio and are stretched. Recompute sceneSize on resize, or document why it stays fixed.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/renderer.ts",
+      "line": 85,
+      "message": "A preset download that fails after the user has already moved to a newer preset still calls onError. The status line then says \"Couldn't load X\" for a preset the user skipped. Only report the error while that preset is still the pending one.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds the Go deadv1z server, which serves the site and the Cream of the Crop library from the zip, plus the /play browser app with a layer stack and Linux/VM build and deploy targets. The server side looks sound and is well tested; the only issues are two minor ones in the /play renderer.",
+  "tree": "44dabee1810a61cee733ebe11c5eaeea1938f68d",
+  "version": 1
+}
