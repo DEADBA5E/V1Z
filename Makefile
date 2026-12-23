@@ -36,7 +36,7 @@ SPIRV_INCLUDE ?= $(shell brew --prefix 2>/dev/null)/include
 export VKD3D_SRC SPIRV_INCLUDE
 
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
-.PHONY: hud-web viz-web web-deps site site-dev v1z-rs nuc-rs nuc-restore
+.PHONY: hud-web viz-web web-deps site site-dev v1z-rs nuc-rs nuc-restore pipeline-gif
 
 all: $(ALL)
 
@@ -55,6 +55,7 @@ help:
 	@printf "  make v1z-rs       Build the Rust visualizer ($(V1Z_RS)) with the embedded HUD\n"
 	@printf "  make nuc-rs       Sync to $(NUC), build, take the projector and run the Rust visualizer\n"
 	@printf "  make nuc-restore  Stop the Rust visualizer on $(NUC) and restart the normal stack\n"
+	@printf "  make pipeline-gif Render docs/pipeline.gif, the README's stage-by-stage MilkDrop movie\n"
 	@printf "  make clean        Remove app and backend builds (keeps projectM)\n"
 	@printf "  make distclean    Remove everything under build/ and .build/\n"
 
@@ -160,3 +161,20 @@ nuc-rs: viz-web hud-web
 
 nuc-restore:
 	ssh $(NUC) 'v1z-rust/crates/v1z/nuc.sh restore'
+
+PRESETS         ?= $(HOME)/Library/Application Support/DEADCA7/CreamOfTheCrop/Presets
+PIPELINE        := build/pipeline
+PIPELINE_PRESET := Reaction/Mountains/cope - the drain to heaven.milk
+PIPELINE_TRACK  := https://archive.org/download/The_WIRED_CD_Rip_Sample_Mash_Share-2769/The_Rapture_-_12_-_Sister_Saviour_Blackstrobe_Remix.mp3
+
+$(PIPELINE)/track.s16:
+	mkdir -p $(PIPELINE)
+	curl -fsSL -o $(PIPELINE)/track.mp3 "$(PIPELINE_TRACK)"
+	ffmpeg -loglevel error -y -i $(PIPELINE)/track.mp3 -f s16le -ac 2 -ar 48000 $@
+
+pipeline-gif: $(PIPELINE)/track.s16
+	rm -rf $(PIPELINE)/frames && mkdir -p $(PIPELINE)/frames docs
+	cargo run --release -p milkdrop --example md-stages -- -preset "$(PRESETS)/$(PIPELINE_PRESET)" \
+		-audio $< -start 90 -frames 90 -fps 15 -out $(PIPELINE)/frames
+	ffmpeg -loglevel error -y -framerate 15 -i $(PIPELINE)/frames/%04d.png -vf \
+		"scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=192:stats_mode=full[p];[b][p]paletteuse=dither=none" docs/pipeline.gif

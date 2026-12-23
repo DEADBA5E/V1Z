@@ -2,7 +2,7 @@ mod gpu;
 mod pipeline;
 mod wgsl;
 
-pub use gpu::Stats;
+pub use gpu::{Stats, Tap};
 
 use anyhow::{Context, bail};
 use gpu::{D3d9Gpu, Draw};
@@ -192,6 +192,14 @@ impl Milkdrop {
         let mut buf = vec![0u8; n as usize + 1];
         unsafe { md_state(buf.as_mut_ptr() as *mut c_char, buf.len() as c_int) };
         String::from_utf8_lossy(&buf[..n as usize]).into_owned()
+    }
+
+    pub fn tap(&mut self, on: bool) {
+        self.gpu.taps = on.then(Vec::new);
+    }
+
+    pub fn taps(&mut self) -> Vec<Tap> {
+        self.gpu.taps.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
     pub fn stats(&self) -> Stats {
