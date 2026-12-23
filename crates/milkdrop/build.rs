@@ -89,7 +89,7 @@ fn wasi_runtimes() -> PathBuf {
 }
 
 fn home() -> String {
-    std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default()
+    std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default()
 }
 
 fn main() {

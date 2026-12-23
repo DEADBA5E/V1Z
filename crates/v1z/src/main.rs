@@ -144,6 +144,9 @@ fn size(s: &str) -> Result<(u32, u32), String> {
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    if args.fullscreen.is_some() && !matches!(args.output, Output::Window) {
+        anyhow::bail!("--fullscreen needs --output window");
+    }
     let ip = hud::lan_ip().map(|ip| ip.to_string()).unwrap_or_else(|| "localhost".into());
     let host = hostname().unwrap_or_else(|| ip.clone());
     let url = args.url.clone().unwrap_or_else(|| format!("http://{ip}:{}/", args.port));
