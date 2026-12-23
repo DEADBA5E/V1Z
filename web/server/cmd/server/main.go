@@ -112,8 +112,12 @@ func (p pages) Open(name string) (fs.File, error) {
 		return nil, err
 	}
 	info, err := f.Stat()
-	if err != nil || !info.IsDir() {
-		return f, err
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !info.IsDir() {
+		return f, nil
 	}
 	if _, err := fs.Stat(p.FS, path.Join(name, "index.html")); err != nil {
 		f.Close()

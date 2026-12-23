@@ -178,10 +178,12 @@ export class Stack {
     entry.canvas.style.opacity = String(opacity);
     entry.canvas.style.display = visible ? "" : "none";
     Object.assign(entry.stats, { blend, opacity, visible });
+    if (visible) this.fit();
   }
 
   private fit() {
     for (const e of this.entries) {
+      if (!e.placement.visible) continue;
       const [w, h] = size(e.canvas);
       if (w === e.canvas.width && h === e.canvas.height) continue;
       e.canvas.width = w;
