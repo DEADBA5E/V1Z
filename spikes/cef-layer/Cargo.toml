@@ -19,6 +19,12 @@ wgpu = "31"
 [target.'cfg(target_os = "linux")'.dependencies]
 wgpu = { version = "31", features = ["drm"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.3"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-io-surface = "0.3.2"
+objc2-metal = { version = "0.3.2", features = ["objc2-io-surface"] }
+
 [patch.crates-io]
 wgpu-hal = { path = "../../third_party/wgpu-hal" }
 

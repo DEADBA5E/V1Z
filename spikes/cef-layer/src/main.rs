@@ -79,10 +79,14 @@ impl Handler {
 
     fn copy(&self, info: &AcceleratedPaintInfo) -> anyhow::Result<wgpu::Texture> {
         let shared = import(&self.device, info)?;
-        let size = shared.size();
+        let coded = shared.size();
+        let v = &info.extra.visible_rect;
+        let (x, y, w, h) = if v.width > 0 && v.height > 0 { (v.x as u32, v.y as u32, v.width as u32, v.height as u32) } else { (0, 0, coded.width, coded.height) };
+        anyhow::ensure!(x + w <= coded.width && y + h <= coded.height, "visible rect {x},{y} {w}x{h} outside {}x{}", coded.width, coded.height);
+        let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
         let owned = {
             let paint = self.paint.borrow();
-            paint.texture.clone().filter(|t| t.size() == size)
+            paint.texture.clone().filter(|t| t.size() == size && t.format() == shared.format())
         };
         let owned = owned.unwrap_or_else(|| {
             self.device.create_texture(&wgpu::TextureDescriptor {
@@ -98,7 +102,8 @@ impl Handler {
             })
         });
         let mut enc = self.device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_texture(shared.as_image_copy(), owned.as_image_copy(), size);
+        let origin = wgpu::Origin3d { x, y, z: 0 };
+        enc.copy_texture_to_texture(wgpu::TexelCopyTextureInfo { origin, ..shared.as_image_copy() }, owned.as_image_copy(), size);
         let index = self.queue.submit([enc.finish()]);
         self.device.poll(wgpu::PollType::Wait { submission_index: index, timeout: Some(Duration::from_secs(1)) })?;
         Ok(owned)
@@ -155,7 +160,53 @@ fn import(device: &wgpu::Device, info: &AcceleratedPaintInfo) -> anyhow::Result<
     })
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn import(device: &wgpu::Device, info: &AcceleratedPaintInfo) -> anyhow::Result<wgpu::Texture> {
+    use objc2_io_surface::IOSurfaceRef;
+    use objc2_metal::{MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage};
+    use wgpu::hal::api::Metal;
+    let surface = std::ptr::NonNull::new(info.shared_texture_io_surface.cast::<IOSurfaceRef>()).ok_or_else(|| anyhow::anyhow!("no IOSurface"))?;
+    let (format, pixel) = match *info.format.as_ref() {
+        sys::cef_color_type_t::CEF_COLOR_TYPE_BGRA_8888 => (wgpu::TextureFormat::Bgra8Unorm, MTLPixelFormat::BGRA8Unorm),
+        sys::cef_color_type_t::CEF_COLOR_TYPE_RGBA_8888 => (wgpu::TextureFormat::Rgba8Unorm, MTLPixelFormat::RGBA8Unorm),
+        other => anyhow::bail!("color type {other:?}"),
+    };
+    let (width, height) = (info.extra.coded_size.width as u32, info.extra.coded_size.height as u32);
+    let desc = MTLTextureDescriptor::new();
+    unsafe {
+        desc.setWidth(width as _);
+        desc.setHeight(height as _);
+        desc.setTextureType(MTLTextureType::Type2D);
+        desc.setPixelFormat(pixel);
+        desc.setUsage(MTLTextureUsage::ShaderRead);
+        desc.setStorageMode(MTLStorageMode::Managed);
+    }
+    let hal = unsafe {
+        let dev = device.as_hal::<Metal>().ok_or_else(|| anyhow::anyhow!("not a Metal device"))?;
+        let raw = dev.raw_device().newTextureWithDescriptor_iosurface_plane(&desc, surface.as_ref(), 0).ok_or_else(|| anyhow::anyhow!("IOSurface texture"))?;
+        <Metal as wgpu::hal::Api>::Device::texture_from_raw(raw, format, MTLTextureType::Type2D, 1, 1, wgpu::hal::CopyExtent { width, height, depth: 1 }, None)
+    };
+    Ok(unsafe {
+        device.create_texture_from_hal::<Metal>(
+            hal,
+            &wgpu::TextureDescriptor {
+                label: Some("cef-shared"),
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            },
+            wgpu::TextureUses::RESOURCE,
+            true,
+        )
+    })
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn import(_device: &wgpu::Device, _info: &AcceleratedPaintInfo) -> anyhow::Result<wgpu::Texture> {
     anyhow::bail!("shared texture import isn't implemented on this platform yet")
 }
@@ -264,11 +315,12 @@ wrap_app! {
             for switch in ["enable-unsafe-webgpu", "ignore-gpu-blocklist", "no-first-run", "disable-gpu-vsync"] {
                 cl.append_switch(Some(&switch.into()));
             }
-            if std::env::var("LAYER_VULKAN").map_or(true, |v| v == "1") {
+            if cfg!(target_os = "linux") && std::env::var("LAYER_VULKAN").map_or(true, |v| v == "1") {
                 cl.append_switch_with_value(Some(&"enable-features".into()), Some(&"Vulkan,VulkanFromANGLE,DefaultANGLEVulkan".into()));
                 cl.append_switch_with_value(Some(&"use-angle".into()), Some(&"vulkan".into()));
             }
             cl.append_switch_with_value(Some(&"password-store".into()), Some(&"basic".into()));
+            cl.append_switch(Some(&"use-mock-keychain".into()));
         }
     }
 }
@@ -338,14 +390,66 @@ impl Composite {
     }
 }
 
+#[cfg(target_os = "macos")]
+mod mac {
+    use cef::application_mac::{CefAppProtocol, CrAppControlProtocol, CrAppProtocol};
+    use objc2::rc::Retained;
+    use objc2::runtime::Bool;
+    use objc2::{DefinedClass, define_class, extern_methods};
+    use objc2_app_kit::NSApplication;
+    use std::cell::Cell;
+
+    #[derive(Default)]
+    pub struct Ivars {
+        handling: Cell<Bool>,
+    }
+
+    define_class!(
+        #[unsafe(super(NSApplication))]
+        #[ivars = Ivars]
+        pub struct LayerApplication;
+
+        unsafe impl CrAppControlProtocol for LayerApplication {
+            #[unsafe(method(setHandlingSendEvent:))]
+            unsafe fn set_handling(&self, handling: Bool) {
+                self.ivars().handling.set(handling);
+            }
+        }
+
+        unsafe impl CrAppProtocol for LayerApplication {
+            #[unsafe(method(isHandlingSendEvent))]
+            unsafe fn handling(&self) -> Bool {
+                self.ivars().handling.get()
+            }
+        }
+
+        unsafe impl CefAppProtocol for LayerApplication {}
+    );
+
+    impl LayerApplication {
+        extern_methods! {
+            #[unsafe(method(sharedApplication))]
+            fn shared() -> Retained<Self>;
+        }
+    }
+
+    pub fn install() {
+        let _ = LayerApplication::shared();
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     let _loader = {
-        let loader = library_loader::LibraryLoader::new(&std::env::current_exe()?, false);
+        let exe = std::env::current_exe()?;
+        let helper = exe.file_name().is_some_and(|n| n.to_string_lossy().contains(" Helper"));
+        let loader = library_loader::LibraryLoader::new(&exe, helper);
         anyhow::ensure!(loader.load(), "couldn't load the CEF framework");
         loader
     };
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
+    #[cfg(target_os = "macos")]
+    mac::install();
     let args = Args::new();
     let cmd = args.as_cmd_line().ok_or_else(|| anyhow::anyhow!("no command line"))?;
     let browser_process = cmd.has_switch(Some(&CefString::from("type"))) != 1;
@@ -356,17 +460,17 @@ fn main() -> anyhow::Result<()> {
     }
     let opts = Opts::from_env()?;
     let _ = *START;
-    let cef_dir = std::env::current_exe()?.parent().map(PathBuf::from).unwrap_or_default();
-    let resources = std::env::var("CEF_RESOURCES").map(PathBuf::from).unwrap_or(cef_dir);
-    let settings = Settings {
+    let mut settings = Settings {
         windowless_rendering_enabled: 1,
         external_message_pump: 1,
         no_sandbox: 1,
         root_cache_path: CefString::from(std::env::temp_dir().join("cef-layer").to_string_lossy().as_ref()),
-        resources_dir_path: CefString::from(resources.to_string_lossy().as_ref()),
-        locales_dir_path: CefString::from(resources.join("locales").to_string_lossy().as_ref()),
         ..Default::default()
     };
+    if let Ok(resources) = std::env::var("CEF_RESOURCES").map(PathBuf::from) {
+        settings.resources_dir_path = CefString::from(resources.to_string_lossy().as_ref());
+        settings.locales_dir_path = CefString::from(resources.join("locales").to_string_lossy().as_ref());
+    }
     anyhow::ensure!(initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), std::ptr::null_mut()) == 1, "CEF didn't initialize");
     let result = run(&opts);
     shutdown();
@@ -417,8 +521,10 @@ fn run(opts: &Opts) -> anyhow::Result<()> {
     let mut frame_us = Vec::new();
     let mut late = 0u32;
     let mut measured_from = (0u32, 0u32);
+    let mut measuring = Instant::now();
     for i in 0..opts.warmup + opts.frames {
         if i == opts.warmup {
+            measuring = Instant::now();
             let p = paint.borrow();
             measured_from = (p.frames, p.software);
             drop(p);
@@ -460,7 +566,7 @@ fn run(opts: &Opts) -> anyhow::Result<()> {
             next = now;
         }
     }
-    let secs = opts.frames as f64 / 60.0;
+    let secs = measuring.elapsed().as_secs_f64();
     let p = paint.borrow();
     println!("size {w}x{h} url {} preset {}", opts.url, opts.preset.as_ref().map_or("none".into(), |p| p.display().to_string()));
     println!("cef frames {} ({:.1}/s) software frames {} error {:?}", p.frames - measured_from.0, (p.frames - measured_from.0) as f64 / secs, p.software - measured_from.1, p.error);
