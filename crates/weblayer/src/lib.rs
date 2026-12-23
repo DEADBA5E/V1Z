@@ -74,25 +74,26 @@ impl Host {
             let loader = library_loader::LibraryLoader::new(&std::env::current_exe()?, false);
             anyhow::ensure!(loader.load(), "couldn't load the Chromium Embedded Framework (run v1z from its .app bundle)");
             mac::adopt_app();
-            log("loaded the Chromium Embedded Framework".into());
             loader
         };
         let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
         let args = Args::new();
         let mut app = AppBuilder::new(LayerApp);
         let _ = execute_process(Some(args.as_main_args()), Some(&mut app), std::ptr::null_mut());
+        sweep_caches();
         let (resources_dir_path, locales_dir_path) = resource_dirs();
         let settings = Settings {
             windowless_rendering_enabled: 1,
             no_sandbox: 1,
             multi_threaded_message_loop: cfg!(target_os = "linux") as _,
             external_message_pump: cfg!(target_os = "macos") as _,
-            root_cache_path: CefString::from(std::env::temp_dir().join("v1z-web").to_string_lossy().as_ref()),
+            root_cache_path: CefString::from(cache_dir().to_string_lossy().as_ref()),
             resources_dir_path,
             locales_dir_path,
             ..Default::default()
         };
         anyhow::ensure!(initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), std::ptr::null_mut()) == 1, "CEF didn't initialize");
+        log("Chromium ready for web layers".into());
         Ok(Self {
             #[cfg(target_os = "macos")]
             _loader: loader,
@@ -135,6 +136,26 @@ impl Host {
     }
 }
 
+fn cache_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("v1z-web-{}", std::process::id()))
+}
+
+#[cfg(unix)]
+fn sweep_caches() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|n| n.strip_prefix("v1z-web-")).and_then(|p| p.parse::<i32>().ok()) else { continue };
+        let gone = unsafe { libc::kill(pid, 0) } != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        if gone && entry.path().is_dir() {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn sweep_caches() {}
+
 #[cfg(target_os = "linux")]
 fn resource_dirs() -> (CefString, CefString) {
     let resources = std::env::var("CEF_RESOURCES").unwrap_or_else(|_| env!("CEF_DIR").to_string());
@@ -155,6 +176,7 @@ pub struct Spec {
 
 pub struct Layer {
     id: u32,
+    pending: Arc<AtomicBool>,
     size: Arc<Mutex<(u32, u32)>>,
 }
 
@@ -183,7 +205,7 @@ impl Layer {
                 None => log(format!("web layer {id}: couldn't open {}", spec.url)),
             }
         });
-        Self { id, size }
+        Self { id, pending: Arc::default(), size }
     }
 
     pub fn resize(&self, size: (u32, u32)) {
@@ -201,8 +223,12 @@ impl Layer {
     }
 
     pub fn frame(&self, bass: f32, mid: f32, treb: f32) {
-        let id = self.id;
+        if self.pending.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (id, pending) = (self.id, self.pending.clone());
         post_ui(move || {
+            pending.store(false, Ordering::Release);
             BROWSERS.with_borrow(|b| {
                 let Some(browser) = b.get(&id) else { return };
                 if let Some(host) = browser.host() {

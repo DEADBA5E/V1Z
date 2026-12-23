@@ -4,7 +4,7 @@ bin=${1:?usage: bundle.sh BINARY APP}
 app=${2:?usage: bundle.sh BINARY APP}
 name=$(basename "$bin")
 root=${CEF_PATH:-$(dirname "$bin")/build}
-cef=$(find "$root" -maxdepth 5 -name "Chromium Embedded Framework.framework" -type d -prune | head -1)
+cef=$(find "$root" -maxdepth 5 -name "Chromium Embedded Framework.framework" -type d -prune -exec stat -f "%m %N" {} + | sort -rn | head -1 | cut -d" " -f2-)
 [ -n "$cef" ] || { echo "no Chromium Embedded Framework under $root (set CEF_PATH)" >&2; exit 1; }
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks"

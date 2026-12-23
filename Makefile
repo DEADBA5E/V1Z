@@ -23,11 +23,12 @@ V1Z_RS    := target/release/v1z
 V1Z_ARGS  ?= --connector HDMI-A-2 --art $$HOME/v1z-rust/assets/artwork --art $$HOME/hud-spike/src/assets/cover-angles.jpg
 WIN_ARGS  ?= --fullscreen
 
+COMMA := ,
 ifeq ($(UNAME),Darwin)
 RS_FEATURES :=
 VKD3D_PREFIX ?= $(HOME)/src/V1Z-deps/prefix
 else
-RS_FEATURES := --features wpe
+RS_FEATURES := --features wpe$(if $(CEF),$(COMMA)cef)
 VKD3D_PREFIX ?= $(HOME)/v1z-rust-deps/prefix
 endif
 export VKD3D_PREFIX
@@ -165,7 +166,7 @@ v1z-app:
 
 nuc-rs: viz-web hud-web
 	rsync -a --delete --exclude .git --exclude /target --exclude node_modules --exclude /build --exclude /run --exclude /third_party/projectm ./ $(NUC):v1z-rust/
-	ssh $(NUC) 'cd v1z-rust && PATH=$$HOME/.cargo/bin:$$PATH make v1z-rs WPE_PREFIX=$$HOME/hud-spike/deps/wpe-prefix && crates/v1z/nuc.sh start $(V1Z_ARGS)'
+	ssh $(NUC) 'cd v1z-rust && PATH=$$HOME/.cargo/bin:$$PATH make v1z-rs WPE_PREFIX=$$HOME/hud-spike/deps/wpe-prefix CEF=$(CEF) && crates/v1z/nuc.sh start $(V1Z_ARGS)'
 
 nuc-restore:
 	ssh $(NUC) 'v1z-rust/crates/v1z/nuc.sh restore'
