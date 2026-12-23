@@ -144,8 +144,7 @@ fn cache_dir() -> std::path::PathBuf {
 fn sweep_caches() {
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
     for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(pid) = name.to_str().and_then(|n| n.strip_prefix("v1z-web-")).and_then(|p| p.parse::<i32>().ok()) else { continue };
+        let Some(pid) = entry.file_name().to_str().and_then(cache_pid) else { continue };
         let gone = unsafe { libc::kill(pid, 0) } != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
         if gone && entry.path().is_dir() {
             let _ = std::fs::remove_dir_all(entry.path());
@@ -155,6 +154,29 @@ fn sweep_caches() {
 
 #[cfg(not(unix))]
 fn sweep_caches() {}
+
+fn cache_pid(name: &str) -> Option<i32> {
+    name.strip_prefix("v1z-web-")?.parse().ok().filter(|&pid| pid > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cache_pid;
+
+    #[test]
+    fn cache_names() {
+        for (name, want) in [
+            ("v1z-web-8426", Some(8426)),
+            ("v1z-web-8426.log", None),
+            ("v1z-web", None),
+            ("v1z-web-0", None),
+            ("v1z-web--1", None),
+            ("other-8426", None),
+        ] {
+            assert_eq!(cache_pid(name), want, "{name}");
+        }
+    }
+}
 
 #[cfg(target_os = "linux")]
 fn resource_dirs() -> (CefString, CefString) {

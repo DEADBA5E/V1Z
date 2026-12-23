@@ -28,7 +28,7 @@ ifeq ($(UNAME),Darwin)
 RS_FEATURES :=
 VKD3D_PREFIX ?= $(HOME)/src/V1Z-deps/prefix
 else
-RS_FEATURES := --features wpe$(if $(CEF),$(COMMA)cef)
+RS_FEATURES := --features wpe$(if $(filter 1,$(CEF)),$(COMMA)cef)
 VKD3D_PREFIX ?= $(HOME)/v1z-rust-deps/prefix
 endif
 export VKD3D_PREFIX
