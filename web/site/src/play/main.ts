@@ -2,7 +2,7 @@ import "@fontsource-variable/inter";
 import "./play.css";
 import { type Library, folderOf, loadLibrary, nameOf } from "./library";
 import { Picker } from "./picker";
-import { type Layer, parseLayers, Stack, type Stats } from "./layers";
+import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
 import { Renderer, supported } from "./renderer";
 import { Rings } from "./rings";
 
@@ -47,7 +47,7 @@ announce.timer = 0 as ReturnType<typeof setTimeout> | number;
 
 declare global {
   interface Window {
-    __play?: { adapter: string; preset: () => string; ready: boolean; stack: Stack; stats: Stats };
+    __play?: { adapter: string; feed: (bands: Partial<Bands>) => void; preset: () => string; ready: boolean; stack: Stack; stats: Stats };
   }
 }
 
@@ -66,7 +66,7 @@ async function start() {
     rings: () => new Rings(),
   };
   const stack = new Stack(screen);
-  const play = { adapter: "", preset: () => "", ready: false, stack, stats: stack.stats };
+  const play = { adapter: "", feed: (bands: Partial<Bands>) => stack.feed(bands), preset: () => "", ready: false, stack, stats: stack.stats };
   window.__play = play;
   for (const spec of specs) {
     const create = make[spec.id];

@@ -31,7 +31,7 @@ const WARM_ART_MS = 1600;
 const CALM: Look = { viz: 1, art: 0, warp: 0, grade: 0, effect: Effect.None };
 
 export function supported(): boolean {
-  return window.isSecureContext && "gpu" in navigator && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return window.isSecureContext && !!navigator.gpu && !matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 export class Stage {

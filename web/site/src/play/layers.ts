@@ -69,6 +69,7 @@ export interface Stats {
 }
 
 const MAX_DPR = 2;
+const FED_MS = 500;
 const SMOOTHING = 0.05;
 
 interface Entry {
@@ -83,6 +84,7 @@ export class Stack {
   readonly stats: Stats = { fps: 0, frames: 0, layers: {} };
 
   private bands: Bands = { bass: 1, mid: 1, treb: 1 };
+  private fedAt = -Infinity;
   private entries: Entry[] = [];
   private last = 0;
   private running = false;
@@ -132,6 +134,12 @@ export class Stack {
     const p = entry.layer.params.find((p) => p.id === param);
     if (!p) throw new Error(`${id} has no param ${param}`);
     entry.params[param] = Math.min(p.max, Math.max(p.min, value));
+  }
+
+  feed(bands: Partial<Bands>) {
+    const pick = (v: unknown, fallback: number) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+    this.bands = { bass: pick(bands.bass, this.bands.bass), mid: pick(bands.mid, this.bands.mid), treb: pick(bands.treb, this.bands.treb) };
+    this.fedAt = performance.now();
   }
 
   remove(id: string) {
@@ -192,7 +200,7 @@ export class Stack {
       const started = performance.now();
       try {
         const out = e.layer.frame({ ...this.bands, dt, time: (now - this.started) / 1000 }, e.params);
-        if (out?.bands) this.bands = out.bands;
+        if (out?.bands && now - this.fedAt > FED_MS) this.bands = out.bands;
         e.stats.cpu_ms = smooth(e.stats.cpu_ms, out?.cpu_ms ?? performance.now() - started);
         if (out?.gpu_ms) e.stats.gpu_ms = smooth(e.stats.gpu_ms, out.gpu_ms);
       } catch (err) {
