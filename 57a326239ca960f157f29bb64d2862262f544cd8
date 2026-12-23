@@ -1,0 +1,24 @@
+{
+  "base": "5fa722f89c8fa3bb88188aa6c2fd7aa37f719707",
+  "commit": "e4d2bd155fc27ef93bf0efed8750d422679995e1",
+  "cost_usd": 1.1841253,
+  "findings": [
+    {
+      "file": "crates/weblayer/src/lib.rs",
+      "line": 121,
+      "message": "`closed` is set as soon as `close_browser(1)` is queued, not when the browsers have actually closed (for example via a LifeSpanHandler `on_before_close`). So `shutdown()` really just waits a fixed 200 ms before calling CEF `shutdown()`. If a browser is slow to close, such as with a stalled GPU, CEF can assert or hang at exit.",
+      "severity": "advice"
+    },
+    {
+      "file": "Cargo.toml",
+      "line": 4,
+      "message": "`default-members` leaves out `crates/weblayer`, so a plain `cargo test` never runs the weblayer tests (`cache_names`, `listening_display`). The profile cleanup and Xwayland startup parsing changed in this series, and their tests now only run if someone remembers `-p weblayer`.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds CEF web layers that are composited between the visuals and the HUD, with a HUD on/off toggle, a Mac app bundle and a headless Xwayland display on Linux. The last commit makes `CEF=1` the only value that turns on the feature. The change looks sound: I found no blocking bugs, only two hardening and test-coverage gaps.",
+  "tree": "57a326239ca960f157f29bb64d2862262f544cd8",
+  "version": 1
+}
