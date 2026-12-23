@@ -1,0 +1,24 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "2615aac7c7bc1eeb7e88ba8878dc5603b21de8ed",
+  "cost_usd": 0.5760063,
+  "findings": [
+    {
+      "file": "web/site/src/play/library.ts",
+      "line": 28,
+      "message": "loadLibrary gives up after 20 retries 3 s apart (about 60 s) on 503, but on a fresh server the first pack download and SHA-256 check can take up to 10 minutes (loadTimeout). The first visitor after a deploy to a clean data dir sees \"Couldn't start the visuals: preset library: 503\" even though the server is still loading. Retry for as long as the server's load timeout allows, or honour Retry-After without a fixed attempt cap.",
+      "severity": "advice"
+    },
+    {
+      "file": "Makefile",
+      "line": 204,
+      "message": "site-deploy has the VM fetch origin/$(SITE_BRANCH) but never checks that the local branch has been pushed. Unpushed local commits are silently left out, and the deploy looks like it succeeded. Compare `git rev-parse HEAD` with `git rev-parse @{u}` (or `git ls-remote`) and refuse when they differ, as is already done for a detached HEAD.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This range adds the Go deadv1z server, which serves the site and the pinned preset library, plus the /play app with its layer stack, Linux/VM build and deploy targets, and the WebGPU-null fix. I found no blocking problems. The server and its tests look right; two edge cases deserve attention.",
+  "tree": "ed06afe5ebf97617c170b79eba08f696b670e02d",
+  "version": 1
+}
