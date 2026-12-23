@@ -153,13 +153,11 @@ fn main() -> anyhow::Result<()> {
     if !args.layers.is_empty() && !cfg!(feature = "cef") {
         anyhow::bail!("--layer needs v1z built with the cef feature");
     }
-    #[cfg(feature = "cef")]
-    if !args.layers.is_empty() {
-        weblayer::prepare()?;
-    }
     if args.fullscreen.is_some() && !matches!(args.output, Output::Window) {
         anyhow::bail!("--fullscreen needs --output window");
     }
+    #[cfg(feature = "cef")]
+    let display = if args.layers.is_empty() { weblayer::Display::default() } else { weblayer::prepare()? };
     let ip = hud::lan_ip().map(|ip| ip.to_string()).unwrap_or_else(|| "localhost".into());
     let host = hostname().unwrap_or_else(|| ip.clone());
     let url = args.url.clone().unwrap_or_else(|| format!("http://{ip}:{}/", args.port));
@@ -188,6 +186,10 @@ fn main() -> anyhow::Result<()> {
     };
     hud::spawn(hub.clone(), SocketAddr::from(([0, 0, 0, 0], args.port)), files)?;
     hub.log("v1z", Level::Info, format!("HUD at http://{ip}:{}/", args.port));
+    #[cfg(feature = "cef")]
+    if let Some(name) = display.started() {
+        hub.log("web", Level::Info, format!("started Xwayland on {name} for web layers"));
+    }
     let mdns = (!args.no_mdns || (args.link.is_none() && !args.no_link)).then(hud::Mdns::new).transpose().unwrap_or_else(|e| {
         hub.log("mdns", Level::Warn, format!("{e:#}"));
         None

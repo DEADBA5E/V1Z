@@ -32,9 +32,10 @@ plist "$app" "$name" "com.deadv1z.$name" ""
 for kind in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   helper="$app/Contents/Frameworks/$name Helper$kind.app"
   mkdir -p "$helper/Contents/MacOS"
-  ln "$app/Contents/MacOS/$name" "$helper/Contents/MacOS/$name Helper$kind" 2>/dev/null || cp "$app/Contents/MacOS/$name" "$helper/Contents/MacOS/$name Helper$kind"
+  cp "$app/Contents/MacOS/$name" "$helper/Contents/MacOS/$name Helper$kind"
   id=$(echo "helper$kind" | tr -d ' ()' | tr 'A-Z' 'a-z')
   plist "$helper" "$name Helper$kind" "com.deadv1z.$name.$id" "<key>LSUIElement</key><true/>"
 done
 codesign --force --deep --sign - "$app"
+codesign --verify --deep --strict "$app"
 echo "$app"

@@ -14,19 +14,32 @@ use std::time::Duration;
 
 pub type Log = Arc<dyn Fn(String) + Send + Sync>;
 
-#[cfg(target_os = "linux")]
-static DISPLAY: Mutex<Option<x11::Display>> = Mutex::new(None);
+#[derive(Default)]
+pub struct Display {
+    #[cfg(target_os = "linux")]
+    display: Option<x11::Display>,
+}
 
-pub fn prepare() -> anyhow::Result<Option<String>> {
+impl Display {
+    pub fn started(&self) -> Option<&str> {
+        #[cfg(target_os = "linux")]
+        return self.display.as_ref().map(|d| d.name.as_str());
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+}
+
+pub fn prepare() -> anyhow::Result<Display> {
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    anyhow::bail!("web layers only run on Linux and macOS");
     #[cfg(target_os = "linux")]
     if std::env::var_os("DISPLAY").is_none() {
         let d = x11::Display::spawn()?;
-        let name = d.name.clone();
-        unsafe { std::env::set_var("DISPLAY", &name) };
-        *DISPLAY.lock().unwrap() = Some(d);
-        return Ok(Some(name));
+        unsafe { std::env::set_var("DISPLAY", &d.name) };
+        return Ok(Display { display: Some(d) });
     }
-    Ok(None)
+    #[allow(unreachable_code)]
+    Ok(Display::default())
 }
 
 pub fn subprocess() -> Option<i32> {
@@ -48,8 +61,6 @@ pub fn subprocess() -> Option<i32> {
 }
 
 pub struct Host {
-    #[cfg(target_os = "linux")]
-    _display: Option<x11::Display>,
     #[cfg(target_os = "macos")]
     _loader: library_loader::LibraryLoader,
 }
@@ -57,13 +68,7 @@ pub struct Host {
 impl Host {
     pub fn init(log: &Log) -> anyhow::Result<Self> {
         #[cfg(target_os = "linux")]
-        let display = DISPLAY.lock().unwrap().take();
-        #[cfg(target_os = "linux")]
-        anyhow::ensure!(display.is_some() || std::env::var_os("DISPLAY").is_some(), "web layers need an X display: call weblayer::prepare before starting threads");
-        #[cfg(target_os = "linux")]
-        if let Some(d) = &display {
-            log(format!("started Xwayland on {} for web layers", d.name));
-        }
+        anyhow::ensure!(std::env::var_os("DISPLAY").is_some(), "web layers need an X display: call weblayer::prepare before starting threads");
         #[cfg(target_os = "macos")]
         let loader = {
             let loader = library_loader::LibraryLoader::new(&std::env::current_exe()?, false);
@@ -89,8 +94,6 @@ impl Host {
         };
         anyhow::ensure!(initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), std::ptr::null_mut()) == 1, "CEF didn't initialize");
         Ok(Self {
-            #[cfg(target_os = "linux")]
-            _display: display,
             #[cfg(target_os = "macos")]
             _loader: loader,
         })
