@@ -169,8 +169,8 @@ fn link_wasi() {
     let runtimes = wasi_runtimes();
     let cxx = env_path("WASI_CXX_LIBS", &runtimes.join("lib/wasm32-wasip1").display().to_string());
     let builtins = env_path("WASI_BUILTINS", &runtimes.join("../wasi-runtimes/lib/wasm32-unknown-wasip1").display().to_string());
-    println!("cargo:rustc-link-search=native={}", sysroot.join("lib/wasm32-wasip1").display());
     println!("cargo:rustc-link-search=native={}", cxx.display());
+    println!("cargo:rustc-link-search=native={}", sysroot.join("lib/wasm32-wasip1").display());
     println!("cargo:rustc-link-search=native={}", builtins.display());
     for lib in ["c++", "c++abi", "c", "wasi-emulated-signal", "wasi-emulated-mman", "wasi-emulated-process-clocks", "clang_rt.builtins"] {
         println!("cargo:rustc-link-lib=static={lib}");

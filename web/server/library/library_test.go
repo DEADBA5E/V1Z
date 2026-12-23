@@ -34,6 +34,8 @@ func testOrigin(t *testing.T) (*origin, *httptest.Server) {
 		"../escape.milk":                     "escape",
 		"Presets/! Transition/cut.milk":      "[preset00]\n",
 		"Presets/.DS_Store":                  "junk",
+		"Presets/Reaction/Feedback/Two.JPG":  "upper jpeg",
+		"Presets/Reaction/Feedback/Two.MILK": "upper",
 		"Presets/Reaction/Feedback/one.jpg":  "jpeg",
 		"Presets/Reaction/Feedback/one.milk": "[preset00]\nzoom=1.01\n",
 		"README.txt":                         "readme",
@@ -92,6 +94,8 @@ func TestLibrary(t *testing.T) {
 			{body: "[preset00]\nzoom=1.01\n", name: "preset", path: "/presets/Reaction/Feedback/one.milk", want: http.StatusOK},
 			{body: "jpeg", name: "thumbnail", path: "/thumbs/Reaction/Feedback/one.jpg", want: http.StatusOK},
 			{body: "texture", name: "texture", path: "/textures/noise.jpg", want: http.StatusOK},
+			{body: "upper", name: "uppercase preset extension", path: "/presets/Reaction/Feedback/Two.milk", want: http.StatusOK},
+			{body: "upper jpeg", name: "uppercase thumbnail extension", path: "/thumbs/Reaction/Feedback/Two.jpg", want: http.StatusOK},
 			{name: "nested texture", path: "/textures/nested/skip.jpg", want: http.StatusNotFound},
 			{name: "outside presets", path: "/presets/../README.txt", want: http.StatusNotFound},
 			{name: "missing", path: "/presets/Reaction/none.milk", want: http.StatusNotFound},
@@ -115,7 +119,7 @@ func TestLibrary(t *testing.T) {
 
 	t.Run("index", func(t *testing.T) {
 		lib := testLibrary(t, t.TempDir(), source)
-		want := Index{Presets: []string{"! Transition/cut", "Reaction/Feedback/one"}, Textures: []string{"noise.jpg"}}
+		want := Index{Presets: []string{"! Transition/cut", "Reaction/Feedback/Two", "Reaction/Feedback/one"}, Textures: []string{"noise.jpg"}}
 		tests := []struct {
 			accept   string
 			encoding string

@@ -34,6 +34,7 @@ DEPS          ?= $(HOME)/src/V1Z-deps
 VKD3D_SRC     ?= $(DEPS)/vkd3d-dl/vkd3d-2.2
 SPIRV_HEADERS := vulkan-sdk-1.4.370.0
 WASI_SDK_VERSION := 35
+WASI_SDK_CLANG   := 23
 
 ifeq ($(UNAME),Darwin)
 SPIRV_INCLUDE ?= $(shell brew --prefix 2>/dev/null)/include
@@ -50,7 +51,7 @@ export WASM_AR       ?= $(WASI_SDK)/bin/llvm-ar
 export WASI_SYSROOT  ?= $(WASI_SDK)/share/wasi-sysroot
 export WASI_RUNTIMES ?= $(WASI_SYSROOT)
 export WASI_CXX_LIBS ?= $(WASI_SYSROOT)/lib/wasm32-wasip1/noeh
-export WASI_BUILTINS ?= $(firstword $(wildcard $(WASI_SDK)/lib/clang/*/lib/wasm32-unknown-wasip1))
+export WASI_BUILTINS ?= $(WASI_SDK)/lib/clang/$(WASI_SDK_CLANG)/lib/wasm32-unknown-wasip1
 endif
 export VKD3D_SRC SPIRV_INCLUDE
 
@@ -199,6 +200,7 @@ site-install: site
 	systemctl --user is-active deadv1z
 
 site-deploy:
+	@test "$(SITE_BRANCH)" != HEAD || { echo "site-deploy: check out a pushed branch, or set SITE_BRANCH"; exit 1; }
 	ssh $(SITE_HOST) 'cd src/V1Z && git fetch -q origin $(SITE_BRANCH) && git checkout -q -B $(SITE_BRANCH) FETCH_HEAD && PATH=$$HOME/.local/node/bin:$$HOME/.cargo/bin:$$PATH make web-deps site-install'
 
 hud-web: web/hud/node_modules

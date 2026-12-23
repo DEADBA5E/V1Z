@@ -27,3 +27,5 @@ github.com/DEADBA5E/V1Z/web/server/library
       preset
       texture
       thumbnail
+      uppercase preset extension
+      uppercase thumbnail extension

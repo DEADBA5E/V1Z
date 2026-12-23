@@ -246,12 +246,13 @@ func openPack(name string) (*pack, error) {
 		}
 		ext := strings.ToLower(path.Ext(f.Name))
 		if rel, ok := strings.CutPrefix(f.Name, "Presets/"); ok {
+			name := strings.TrimSuffix(rel, path.Ext(rel))
 			switch ext {
 			case ".milk":
-				p.files["presets/"+rel] = f
-				index.Presets = append(index.Presets, strings.TrimSuffix(rel, path.Ext(rel)))
+				p.files["presets/"+name+ext] = f
+				index.Presets = append(index.Presets, name)
 			case ".jpg":
-				p.files["thumbs/"+rel] = f
+				p.files["thumbs/"+name+ext] = f
 			}
 		} else if rel, ok := strings.CutPrefix(f.Name, "Textures/"); ok && !strings.Contains(rel, "/") && !strings.HasPrefix(rel, ".") {
 			p.files["textures/"+rel] = f
