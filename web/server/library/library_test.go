@@ -127,6 +127,8 @@ func TestLibrary(t *testing.T) {
 		}{
 			{name: "plain"},
 			{accept: "gzip, br", encoding: "gzip", name: "gzip"},
+			{accept: "br, gzip;q=0.5", encoding: "gzip", name: "gzip weighted"},
+			{accept: "gzip;q=0, br", name: "gzip refused"},
 		}
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {

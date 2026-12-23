@@ -16,6 +16,8 @@ github.com/DEADBA5E/V1Z/web/server/library
     downloads once
     index
       gzip
+      gzip refused
+      gzip weighted
       plain
     replaces a corrupt download
     reuses a verified download
