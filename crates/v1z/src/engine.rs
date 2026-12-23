@@ -217,7 +217,8 @@ impl MilkScene {
     }
 
     pub fn load_named(&mut self, name: &str) {
-        self.load_path(self.library.root.join(name).with_extension("milk"));
+        let path = self.library.find(name).map(Path::to_path_buf).unwrap_or_else(|| self.library.root.join(format!("{name}.milk")));
+        self.load_path(path);
     }
 
     fn load_path(&mut self, path: PathBuf) {

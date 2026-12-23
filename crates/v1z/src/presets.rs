@@ -76,6 +76,10 @@ impl Library {
         Some(siblings[((at + by) % n + n) as usize % n as usize])
     }
 
+    pub fn find(&self, name: &str) -> Option<&Path> {
+        self.presets.iter().find(|p| self.name(p) == name).map(PathBuf::as_path)
+    }
+
     pub fn name(&self, p: &Path) -> String {
         let rel = p.strip_prefix(&self.root).unwrap_or(p).with_extension("");
         rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
@@ -97,6 +101,14 @@ mod tests {
             ("unknown", "/p/c/1.milk", 1, None),
         ] {
             assert_eq!(lib.step(Path::new(from), by), want.map(Path::new), "{name}");
+        }
+    }
+
+    #[test]
+    fn finds_by_name() {
+        let lib = Library { root: PathBuf::from("/p"), presets: ["/p/a/martin - v1.0.milk", "/p/b.MILK"].map(PathBuf::from).to_vec(), order: vec![], cursor: 0, rng: 1 };
+        for (name, want) in [("a/martin - v1.0", Some("/p/a/martin - v1.0.milk")), ("b", Some("/p/b.MILK")), ("a/martin - v1", None)] {
+            assert_eq!(lib.find(name), want.map(Path::new), "{name}");
         }
     }
 }

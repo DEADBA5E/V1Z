@@ -30,6 +30,7 @@ interface Viz {
   set_audio(left?: Uint8Array, right?: Uint8Array): void;
   warp_source(): string;
   set_look(viz: number, art: number, warp: number, grade: number, effect: number): void;
+  set_palette(name: string): void;
   add_artwork(name: string, bytes: Uint8Array): void;
   show_artwork(name: string): boolean;
   messages(): string[];
@@ -151,6 +152,7 @@ export async function startViz(canvas: HTMLCanvasElement, conn: Connection) {
       const s = conn.state;
       viz.set_look(s.viz_opacity, s.art ? s.art_opacity : 0, s.art_warp, s.art_grade, Math.max(0, EFFECTS.indexOf(s.art_effect)));
     });
+    createEffect(() => viz.set_palette(conn.state.art_palette));
   });
 
   let frame = 0;

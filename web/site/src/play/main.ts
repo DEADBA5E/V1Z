@@ -126,7 +126,7 @@ function wire(lib: Library, renderer: Renderer, web: ReturnType<typeof layers>) 
   const leafIndex = new Map(lib.leaves.map((f, i) => [f.path, i]));
   picker.library = lib;
 
-  const controller = new LocalController({ palettes: renderer.palettes(), web: web.visible(), web_layers: web.count }, (action, c) => {
+  const controller = new LocalController({ art_opacity: 0, art_warp: 0, palettes: renderer.palettes(), web: web.visible(), web_layers: web.count }, (action, c) => {
     const run: Record<string, () => unknown> = {
       "preset.prev": () => step(-1),
       "preset.next": () => step(1),
