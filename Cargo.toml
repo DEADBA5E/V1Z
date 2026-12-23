@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+default-members = ["crates/apple", "crates/hud", "crates/milkdrop", "crates/render", "crates/v1z", "crates/web"]
 
 [workspace.package]
 version = "0.1.0"

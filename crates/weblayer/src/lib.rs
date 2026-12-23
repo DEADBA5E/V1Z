@@ -14,6 +14,21 @@ use std::time::Duration;
 
 pub type Log = Arc<dyn Fn(String) + Send + Sync>;
 
+#[cfg(target_os = "linux")]
+static DISPLAY: Mutex<Option<x11::Display>> = Mutex::new(None);
+
+pub fn prepare() -> anyhow::Result<Option<String>> {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("DISPLAY").is_none() {
+        let d = x11::Display::spawn()?;
+        let name = d.name.clone();
+        unsafe { std::env::set_var("DISPLAY", &name) };
+        *DISPLAY.lock().unwrap() = Some(d);
+        return Ok(Some(name));
+    }
+    Ok(None)
+}
+
 pub fn subprocess() -> Option<i32> {
     if !std::env::args().any(|a| a.starts_with("--type=")) {
         return None;
@@ -42,15 +57,13 @@ pub struct Host {
 impl Host {
     pub fn init(log: &Log) -> anyhow::Result<Self> {
         #[cfg(target_os = "linux")]
-        let display = match std::env::var_os("DISPLAY") {
-            Some(_) => None,
-            None => {
-                let d = x11::Display::spawn()?;
-                log(format!("started Xwayland on {} for web layers", d.name));
-                unsafe { std::env::set_var("DISPLAY", &d.name) };
-                Some(d)
-            }
-        };
+        let display = DISPLAY.lock().unwrap().take();
+        #[cfg(target_os = "linux")]
+        anyhow::ensure!(display.is_some() || std::env::var_os("DISPLAY").is_some(), "web layers need an X display: call weblayer::prepare before starting threads");
+        #[cfg(target_os = "linux")]
+        if let Some(d) = &display {
+            log(format!("started Xwayland on {} for web layers", d.name));
+        }
         #[cfg(target_os = "macos")]
         let loader = {
             let loader = library_loader::LibraryLoader::new(&std::env::current_exe()?, false);
@@ -139,6 +152,7 @@ pub struct Spec {
 
 pub struct Layer {
     id: u32,
+    size: Arc<Mutex<(u32, u32)>>,
 }
 
 static NEXT: AtomicU32 = AtomicU32::new(1);
@@ -150,9 +164,11 @@ thread_local! {
 impl Layer {
     pub fn open(spec: Spec, device: wgpu::Device, queue: wgpu::Queue, slot: Arc<LayerSlot>) -> Self {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let size = Arc::new(Mutex::new(spec.size));
+        let shared = size.clone();
         post_ui(move || {
             let log = spec.log.clone();
-            let handler = Handler { device, failed: Arc::default(), log: log.clone(), queue, scale: spec.scale, size: spec.size, slot };
+            let handler = Handler { device, failed: Arc::default(), log: log.clone(), queue, scale: spec.scale, size: shared, slot };
             let window = WindowInfo { windowless_rendering_enabled: 1, shared_texture_enabled: 1, external_begin_frame_enabled: 1, ..Default::default() };
             let settings = BrowserSettings { windowless_frame_rate: 60, background_color: 0, ..Default::default() };
             let mut client = ClientBuilder::new(RenderHandlerBuilder::new(handler), log.clone());
@@ -164,7 +180,21 @@ impl Layer {
                 None => log(format!("web layer {id}: couldn't open {}", spec.url)),
             }
         });
-        Self { id }
+        Self { id, size }
+    }
+
+    pub fn resize(&self, size: (u32, u32)) {
+        if std::mem::replace(&mut *self.size.lock().unwrap(), size) == size {
+            return;
+        }
+        let id = self.id;
+        post_ui(move || {
+            BROWSERS.with_borrow(|b| {
+                if let Some(host) = b.get(&id).and_then(|browser| browser.host()) {
+                    host.was_resized();
+                }
+            });
+        });
     }
 
     pub fn frame(&self, bass: f32, mid: f32, treb: f32) {
@@ -225,7 +255,7 @@ struct Handler {
     log: Log,
     queue: wgpu::Queue,
     scale: f32,
-    size: (u32, u32),
+    size: Arc<Mutex<(u32, u32)>>,
     slot: Arc<LayerSlot>,
 }
 
@@ -257,8 +287,9 @@ wrap_render_handler! {
     impl RenderHandler {
         fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
             if let Some(rect) = rect {
-                rect.width = (self.handler.size.0 as f32 / self.handler.scale).round() as _;
-                rect.height = (self.handler.size.1 as f32 / self.handler.scale).round() as _;
+                let (w, h) = *self.handler.size.lock().unwrap();
+                rect.width = (w as f32 / self.handler.scale).round() as _;
+                rect.height = (h as f32 / self.handler.scale).round() as _;
             }
         }
 

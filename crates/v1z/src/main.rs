@@ -153,6 +153,10 @@ fn main() -> anyhow::Result<()> {
     if !args.layers.is_empty() && !cfg!(feature = "cef") {
         anyhow::bail!("--layer needs v1z built with the cef feature");
     }
+    #[cfg(feature = "cef")]
+    if !args.layers.is_empty() {
+        weblayer::prepare()?;
+    }
     if args.fullscreen.is_some() && !matches!(args.output, Output::Window) {
         anyhow::bail!("--fullscreen needs --output window");
     }
@@ -481,6 +485,10 @@ fn run(
         }
         if let Some((w, h)) = resize.lock().unwrap().take() {
             comp.resize(w, h);
+            #[cfg(feature = "cef")]
+            for layer in &layers {
+                layer.resize(comp.size());
+            }
         }
         let state = hub.state();
         let want = state.art_follow.then(|| hub.followed()).flatten();

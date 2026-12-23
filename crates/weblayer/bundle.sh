@@ -3,8 +3,9 @@ set -eu
 bin=${1:?usage: bundle.sh BINARY APP}
 app=${2:?usage: bundle.sh BINARY APP}
 name=$(basename "$bin")
-cef=$(find "${CEF_PATH:?set CEF_PATH}" -maxdepth 3 -name "Chromium Embedded Framework.framework" -type d | head -1)
-[ -n "$cef" ] || { echo "no Chromium Embedded Framework under $CEF_PATH" >&2; exit 1; }
+root=${CEF_PATH:-$(dirname "$bin")/build}
+cef=$(find "$root" -maxdepth 5 -name "Chromium Embedded Framework.framework" -type d -prune | head -1)
+[ -n "$cef" ] || { echo "no Chromium Embedded Framework under $root (set CEF_PATH)" >&2; exit 1; }
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks"
 cp "$bin" "$app/Contents/MacOS/$name"
@@ -35,5 +36,5 @@ for kind in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   id=$(echo "helper$kind" | tr -d ' ()' | tr 'A-Z' 'a-z')
   plist "$helper" "$name Helper$kind" "com.deadv1z.$name.$id" "<key>LSUIElement</key><true/>"
 done
-codesign --force --deep --sign - "$app" >/dev/null 2>&1 || true
+codesign --force --deep --sign - "$app"
 echo "$app"
