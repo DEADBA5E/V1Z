@@ -1,0 +1,24 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "d1f4f4939f959e5592277e3bf6be59ed2d8dce39",
+  "cost_usd": 0.7311529000000001,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 176,
+      "message": "Picking a preset still closes the picker whenever the window is 720px wide or less. In the new upright-phone layout the picker sits under the visuals and doesn't cover them, so closing it after every pick makes people reopen it to keep browsing, which works against the docked browser this commit describes. Limit the auto-close to layouts where the picker covers the stage (landscape, or compact mode).",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 182,
+      "message": "Each error starts its own 4-second timer that clears the status line, and earlier timers are never cancelled. If a second error comes in quickly, the first timer wipes the new message early. Keep one timer and clear it before setting a new one, as announce() already does.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "This adds the Go deadv1z server, which serves the site and the preset library, plus Linux and VM deploy targets and the /play app with a layer stack and a phone layout that docks the HUD under the visuals. The server and library code look correct and are well tested; I found only minor front-end issues.",
+  "tree": "24c4594fb708685ee4b617605f495fa25a4bb294",
+  "version": 1
+}
