@@ -1,0 +1,24 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "06e918353a98d8459ee2e6646f4e9c4671e24e51",
+  "cost_usd": 0.5924152,
+  "findings": [
+    {
+      "file": "web/server/library/library.go",
+      "line": 118,
+      "message": "serveIndex sends the index gzipped whenever Accept-Encoding contains the text \"gzip\", including when the client explicitly refuses it with `gzip;q=0`. Such a client gets compressed JSON it asked not to receive. Parse the q-values, or at least treat q=0 as a refusal.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/layers.ts",
+      "line": 191,
+      "message": "tick skips the frame call for hidden layers, so `?layers=milkdrop:hidden,rings` freezes the audio bands the layers above depend on. The renderer's messages also stop being drained, so preset compile errors are never reported while the picker keeps switching presets. Either keep calling the source layer's frame while it is hidden, or reject `hidden` for milkdrop.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This range adds the Go deadv1z server, which serves the site and the Cream of the Crop library straight from a verified zip, plus the /play app with its layer stack, the Linux wasi-sdk toolchain and the VM deploy targets. It looks safe to ship; I found two small edge cases and nothing blocking.",
+  "tree": "a92ed2dbbb931cba594317afe7c673b0d8a566bc",
+  "version": 1
+}
