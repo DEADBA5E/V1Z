@@ -59,8 +59,7 @@ func handler(site fs.FS, lib http.Handler) http.Handler {
 	mux.Handle("GET /library/", http.StripPrefix("/library", lib))
 	files := http.FileServerFS(pages{site})
 	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", cacheControl(r.URL.Path))
-		files.ServeHTTP(w, r)
+		files.ServeHTTP(&cacheWriter{ResponseWriter: w, value: cacheControl(r.URL.Path)}, r)
 	}))
 	return mux
 }
@@ -74,6 +73,35 @@ func cacheControl(p string) string {
 	default:
 		return "no-cache"
 	}
+}
+
+type cacheWriter struct {
+	http.ResponseWriter
+	value       string
+	wroteHeader bool
+}
+
+func (w *cacheWriter) WriteHeader(code int) {
+	if !w.wroteHeader {
+		w.wroteHeader = true
+		value := w.value
+		if code >= http.StatusBadRequest {
+			value = "no-cache"
+		}
+		w.Header().Set("Cache-Control", value)
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *cacheWriter) Write(b []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *cacheWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 type pages struct{ fs.FS }

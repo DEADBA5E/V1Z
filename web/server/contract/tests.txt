@@ -6,6 +6,7 @@ github.com/DEADBA5E/V1Z/web/server/cmd/server
       hashed asset
       home
       library
+      missing asset
       no directory listing
       play page
       play without slash

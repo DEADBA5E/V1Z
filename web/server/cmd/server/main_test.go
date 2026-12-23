@@ -29,7 +29,8 @@ func TestHandler(t *testing.T) {
 			{name: "play without slash", path: "/play", want: http.StatusMovedPermanently},
 			{body: "js", cache: "public, max-age=31536000, immutable", name: "hashed asset", path: "/assets/app-1234.js", want: http.StatusOK},
 			{body: "act", cache: "public, max-age=86400", name: "daily asset", path: "/acts/a.jpg", want: http.StatusOK},
-			{name: "no directory listing", path: "/acts/", want: http.StatusNotFound},
+			{cache: "no-cache", name: "no directory listing", path: "/acts/", want: http.StatusNotFound},
+			{cache: "no-cache", name: "missing asset", path: "/assets/gone-1234.js", want: http.StatusNotFound},
 			{body: "library /index.json", name: "library", path: "/library/index.json", want: http.StatusOK},
 		}
 		for _, tc := range tests {
