@@ -1,0 +1,30 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "238a9b68c47a6aa1c4cd55367faadd133b66c17c",
+  "cost_usd": 0.5608742999999999,
+  "findings": [
+    {
+      "file": "web/server/library/library.go",
+      "line": 250,
+      "message": "The extension is matched case-insensitively, but the map key keeps its original case. The index drops the extension, and the client always asks for `\u003cname\u003e.milk` and `\u003cname\u003e.jpg`. So a `Foo.MILK` or `Foo.JPG` entry is listed in the picker but always returns 404. Normalise the key's extension, or skip non-lowercase extensions so the index never lists presets that can't be served.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/server/cmd/server/main.go",
+      "line": 47,
+      "message": "Shutdown has a 5s timeout, and requests waiting in `Library.open` on the first download (which can take up to 10 minutes) don't finish within it. `lib.Close` then runs while those handlers are still active. The load goroutine can also open a pack after Close, which leaks it. The commit says requests in flight finish before the library closes, but nothing tests that, and it isn't true while a load is running. Have Close wait for or cancel the load, and add a test.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/server/library/library.go",
+      "line": 117,
+      "message": "A substring check for \"gzip\" also matches `gzip;q=0`, so a client that explicitly refuses gzip still gets a gzip-encoded index.json. Parse the q-values, or at least reject `q=0`.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "These commits add the deadv1z Go server, which serves the built site and the Cream of the Crop library straight from a pinned zip, plus the /play full-screen visualizer. The change is mostly sound; the findings below are edge cases in extension handling, shutdown and encoding negotiation.",
+  "tree": "b94c5cb9a95f5373dcc1e2671b852b96886d3829",
+  "version": 1
+}
