@@ -1,0 +1,15 @@
+[package]
+name = "apple"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "v1z_engine"
+crate-type = ["staticlib"]
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+anyhow.workspace = true
+milkdrop = { path = "../milkdrop" }
+render = { path = "../render" }
+wgpu.workspace = true
