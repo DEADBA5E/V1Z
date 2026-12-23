@@ -1,0 +1,24 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "ad8df8a3931a9077e4b1546cf60b71433c95adbb",
+  "cost_usd": 0.6711988000000001,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 241,
+      "message": "On touch screens, wake() runs on every window pointermove, and any finger jitter during a tap sends pointermove. The pointerup handler then calls play.classList.toggle(\"is-idle\"), which undoes wake(), so a tap meant to bring the compact controls back can hide them instead. Set is-idle explicitly from the state before the gesture, or skip touch pointers in the wake listener.",
+      "severity": "advice"
+    },
+    {
+      "file": "ad8df8a",
+      "line": 0,
+      "message": "This commit bundles three unrelated changes: the phone HUD layout and modes, loading Rings by default, and the iPhone silent-switch audio fix for the landing page. Splitting them would let each be reviewed and reverted on its own. Loading Rings by default also means every visit now creates a second WebGPU device.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "This range adds the Go server that serves the site and the preset library, the /play visualizer with its layer stack, HUD modes and picker, and the Linux/VM build and deploy targets. The server and library code look correct and are well tested. I found one likely touch bug in how the compact HUD is revealed, and one sizing issue in the last commit.",
+  "tree": "fbd24011bde046ef033ab3894f6d5fdf123462eb",
+  "version": 1
+}
