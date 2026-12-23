@@ -44,6 +44,8 @@ const emptyState: State = {
   art_grade: 0,
   hud_opacity: 1,
   art_follow: false,
+  web: false,
+  web_layers: 0,
   link: "",
   decks: [],
   focus: 0,

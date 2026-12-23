@@ -144,6 +144,16 @@ function Panel(props: { conn: Connection }) {
           </span>
         </Show>
       </div>
+      <Show when={state.web_layers > 0}>
+        <div class="row named">
+          <button classList={{ active: state.web }} title="web pages drawn over the visuals" onClick={() => send({ action: "web.enabled", value: !state.web })}>
+            Web {state.web ? "On" : "Off"}
+          </button>
+          <span class="name">
+            {state.web_layers} web {state.web_layers === 1 ? "layer" : "layers"}
+          </span>
+        </div>
+      </Show>
       <div class="faders">
         <Fader label="Viz" value={state.viz_opacity} send={(v) => send({ action: "viz.opacity", value: v })} />
         <Fader label="Art" value={state.art_opacity} send={(v) => send({ action: "art.opacity", value: v })} />

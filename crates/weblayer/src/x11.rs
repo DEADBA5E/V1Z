@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -10,32 +10,34 @@ pub struct Display {
 impl Display {
     pub fn spawn() -> anyhow::Result<Self> {
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })));
-        let n = (90..100).find(|n| !Path::new(&format!("/tmp/.X11-unix/X{n}")).exists() && !Path::new(&format!("/tmp/.X{n}-lock")).exists()).ok_or_else(|| anyhow::anyhow!("no free X display in :90-:99"))?;
-        let socket = format!("v1z-web-{n}");
-        let mut display = Self { children: vec![], name: format!(":{n}") };
-        display.children.push(
-            Command::new("weston")
-                .args(["--backend=headless", "--renderer=gl", "--shell=kiosk", "--no-config", "--width=64", "--height=64", "--idle-time=0"])
-                .arg(format!("--socket={socket}"))
-                .env("XDG_RUNTIME_DIR", &runtime)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| anyhow::anyhow!("weston: {e}"))?,
-        );
-        wait_for(&runtime.join(&socket), "weston")?;
-        display.children.push(
-            Command::new("Xwayland")
-                .args([display.name.as_str(), "-noreset", "-nolisten", "tcp"])
-                .env("XDG_RUNTIME_DIR", &runtime)
-                .env("WAYLAND_DISPLAY", &socket)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| anyhow::anyhow!("Xwayland: {e}"))?,
-        );
-        wait_for(Path::new(&format!("/tmp/.X11-unix/X{n}")), "Xwayland")?;
-        Ok(display)
+        let socket = format!("v1z-web-{}", std::process::id());
+        let log = std::env::temp_dir().join(format!("{socket}.log"));
+        let _ = std::fs::remove_file(&log);
+        let child = Command::new("weston")
+            .args(["--backend=headless", "--renderer=gl", "--xwayland", "--no-config", "--width=64", "--height=64", "--idle-time=0"])
+            .arg(format!("--socket={socket}"))
+            .arg(format!("--log={}", log.display()))
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| anyhow::anyhow!("weston: {e}"))?;
+        let mut display = Self { children: vec![child], name: String::new() };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            if let Some(name) = text.lines().find_map(|l| l.split_once("xserver listening on display ").map(|(_, d)| d.trim().to_owned())) {
+                display.name = name;
+                return Ok(display);
+            }
+            if let Some(status) = display.children[0].try_wait()? {
+                anyhow::bail!("weston exited ({status}): {}", text.lines().rev().take(5).collect::<Vec<_>>().join(" | "));
+            }
+            anyhow::ensure!(Instant::now() < deadline, "weston didn't start Xwayland (see {})", log.display());
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 }
 
@@ -46,13 +48,4 @@ impl Drop for Display {
             let _ = child.wait();
         }
     }
-}
-
-fn wait_for(path: &Path, what: &str) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !path.exists() {
-        anyhow::ensure!(Instant::now() < deadline, "{what} didn't start ({} missing)", path.display());
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    Ok(())
 }

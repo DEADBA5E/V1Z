@@ -171,6 +171,8 @@ fn main() -> anyhow::Result<()> {
         art_grade: 0.72,
         hud_opacity: 1.0,
         art_follow: true,
+        web: true,
+        web_layers: args.layers.len() as u32,
         ..Default::default()
     });
     hub.art().set_dir(args.art_cache.clone());
@@ -488,9 +490,10 @@ fn run(
             hub.update(|s| s.art_image = name);
         }
         #[cfg(feature = "cef")]
-        for layer in &layers {
+        for layer in layers.iter().filter(|_| state.web) {
             layer.frame(levels[0], levels[1], levels[2]);
         }
+        comp.set_layers_visible(state.web);
         comp.set_look(look(&state));
         let (cursor, alpha) = pointer.cursor();
         comp.set_cursor(cursor, alpha);

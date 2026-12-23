@@ -178,6 +178,7 @@ pub struct Compositor {
     overlay: Option<Overlay>,
     overlay_visible: bool,
     layers: Vec<Layer>,
+    layers_visible: bool,
     timer: Option<Timer>,
     start: Instant,
     index: u64,
@@ -293,6 +294,7 @@ impl Compositor {
             overlay: None,
             overlay_visible: true,
             layers: vec![],
+            layers_visible: true,
             timer,
             start: Instant::now(),
             index: 0,
@@ -334,6 +336,10 @@ impl Compositor {
 
     pub fn add_layer(&mut self, slot: Arc<LayerSlot>) {
         self.layers.push(Layer { bound: None, slot });
+    }
+
+    pub fn set_layers_visible(&mut self, visible: bool) {
+        self.layers_visible = visible;
     }
 
     fn bind_layers(&mut self) {
@@ -514,7 +520,7 @@ impl Compositor {
                 end_of_pass_write_index: Some(s * 2 + 1),
             })
         };
-        let layers: Vec<&wgpu::BindGroup> = self.layers.iter().filter_map(|l| l.bound.as_ref().map(|(_, b)| b)).collect();
+        let layers: Vec<&wgpu::BindGroup> = self.layers.iter().filter(|_| self.layers_visible).filter_map(|l| l.bound.as_ref().map(|(_, b)| b)).collect();
         pass::draw(enc, view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), &self.art.pipeline, &self.art.bind, ts(hud.is_none() && layers.is_empty()));
         for (i, bind) in layers.iter().enumerate() {
             pass::draw(enc, view, wgpu::LoadOp::Load, &self.over, bind, ts(hud.is_none() && i + 1 == layers.len()));
