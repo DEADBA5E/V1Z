@@ -93,6 +93,8 @@ export interface State {
 	art_grade: number;
 	hud_opacity: number;
 	art_follow: boolean;
+	web: boolean;
+	web_layers: number;
 	link: string;
 	decks: Deck[];
 	focus: number;
@@ -131,6 +133,7 @@ export type Action =
 	| { action: "screenshot", value?: undefined }
 	| { action: "art.next", value?: undefined }
 	| { action: "art.enabled", value: boolean }
+	| { action: "web.enabled", value: boolean }
 	| { action: "art.follow", value: boolean }
 	| { action: "art.effect", value: ArtEffect }
 	| { action: "viz.opacity", value: number }

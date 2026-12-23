@@ -183,10 +183,7 @@ function meters() {
 function sound() {
   const buttons = $$<HTMLButtonElement>("[data-slot=sound]");
   const paint = () => {
-    for (const b of buttons) {
-      b.setAttribute("aria-pressed", String(groove.playing));
-      if (b.classList.contains("button")) b.textContent = groove.playing ? "Turn the sound off" : "Turn the sound on";
-    }
+    for (const b of buttons) b.setAttribute("aria-pressed", String(groove.playing));
   };
   for (const b of buttons) {
     b.addEventListener("click", async () => {
@@ -195,6 +192,10 @@ function sound() {
       paint();
     });
   }
+  $("[data-slot=tour]")?.addEventListener("click", async () => {
+    if (!groove.playing) await groove.start();
+    paint();
+  });
   stage.audio = () => groove.window(stage.windowSize());
 }
 

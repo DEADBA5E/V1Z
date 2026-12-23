@@ -1,0 +1,11 @@
+[Unit]
+Description=DEADV1Z site and preset library
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=%h/bin/deadv1z -addr :8000 -site %h/site -data %h/.local/share/deadv1z
+Restart=always
+
+[Install]
+WantedBy=default.target

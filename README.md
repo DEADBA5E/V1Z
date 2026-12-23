@@ -104,7 +104,7 @@ macOS with [Homebrew](https://brew.sh) and [Rust](https://rustup.rs):
 
 ```sh
 brew install vulkan-headers ffmpeg node
-make web-deps   # llvm, wasi, spirv-headers, bison, flex, wasm-bindgen, and patched vkd3d 2.2 source
+make web-deps   # llvm, wasi, spirv-headers, bison, flex (Homebrew; wasi-sdk on Linux), wasm-bindgen, and patched vkd3d 2.2 source
 ```
 
 Build vkd3d's HLSL compiler from that patched source, once:
@@ -125,6 +125,8 @@ make v1z-rs              # target/release/v1z
 target/release/v1z       # opens a window; presets from ~/Library/Application Support/DEADCA7/CreamOfTheCrop/Presets
 VKD3D_PREFIX=~/src/V1Z-deps/prefix cargo test -p milkdrop   # 12 presets compared with native MilkDrop renders
 make site-dev            # the browser build (WebAssembly + WebGPU) on the landing page
+make site-serve          # the site and /play, with every Cream of the Crop preset, on :8000
+make site-deploy         # deadv1z.exe.xyz fetches the pushed branch, builds and installs the site
 make pipeline-gif        # regenerate docs/pipeline.gif
 make nuc-rs              # sync to the Linux projector box, build there and run
 ```

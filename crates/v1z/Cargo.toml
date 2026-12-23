@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+cef = ["dep:weblayer"]
 wpe = ["hud/wpe"]
 
 [dependencies]
@@ -14,6 +15,7 @@ hud = { path = "../hud" }
 milkdrop = { path = "../milkdrop" }
 render = { path = "../render" }
 serde_bytes = "0.11"
+weblayer = { path = "../weblayer", optional = true }
 ctrlc = { version = "3", features = ["termination"] }
 wgpu.workspace = true
 

@@ -86,6 +86,8 @@ struct Args {
     no_mdns: bool,
     #[arg(long, default_value_os_t = default_art_cache(), help = "Where to keep cover art fetched from L1NK")]
     art_cache: PathBuf,
+    #[arg(long = "layer", value_name = "URL", help = "Web page to draw over the visuals, such as https://deadv1z.com/play/?embed&layers=rings (repeatable; needs the cef feature)")]
+    layers: Vec<String>,
 }
 
 impl Output {
@@ -143,10 +145,19 @@ fn size(s: &str) -> Result<(u32, u32), String> {
 }
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(feature = "cef")]
+    if let Some(code) = weblayer::subprocess() {
+        std::process::exit(code);
+    }
     let args = Args::parse();
+    if !args.layers.is_empty() && !cfg!(feature = "cef") {
+        anyhow::bail!("--layer needs v1z built with the cef feature");
+    }
     if args.fullscreen.is_some() && !matches!(args.output, Output::Window) {
         anyhow::bail!("--fullscreen needs --output window");
     }
+    #[cfg(feature = "cef")]
+    let display = if args.layers.is_empty() { weblayer::Display::default() } else { weblayer::prepare()? };
     let ip = hud::lan_ip().map(|ip| ip.to_string()).unwrap_or_else(|| "localhost".into());
     let host = hostname().unwrap_or_else(|| ip.clone());
     let url = args.url.clone().unwrap_or_else(|| format!("http://{ip}:{}/", args.port));
@@ -162,6 +173,8 @@ fn main() -> anyhow::Result<()> {
         art_grade: 0.72,
         hud_opacity: 1.0,
         art_follow: true,
+        web: true,
+        web_layers: args.layers.len() as u32,
         ..Default::default()
     });
     hub.art().set_dir(args.art_cache.clone());
@@ -173,6 +186,10 @@ fn main() -> anyhow::Result<()> {
     };
     hud::spawn(hub.clone(), SocketAddr::from(([0, 0, 0, 0], args.port)), files)?;
     hub.log("v1z", Level::Info, format!("HUD at http://{ip}:{}/", args.port));
+    #[cfg(feature = "cef")]
+    if let Some(name) = display.started() {
+        hub.log("web", Level::Info, format!("started Xwayland on {name} for web layers"));
+    }
     let mdns = (!args.no_mdns || (args.link.is_none() && !args.no_link)).then(hud::Mdns::new).transpose().unwrap_or_else(|e| {
         hub.log("mdns", Level::Warn, format!("{e:#}"));
         None
@@ -205,6 +222,8 @@ fn main() -> anyhow::Result<()> {
     }
 
     let overlay = overlay(webview, &mailbox);
+    #[cfg(feature = "cef")]
+    let web = (!args.layers.is_empty() && !matches!(args.output, Output::Window)).then(|| weblayer::Host::init(&web_log(&hub))).transpose()?;
     let resize: Resize = Arc::default();
     let start = {
         let (args, hub, quit, resize) = (args.clone(), hub.clone(), quit.clone(), resize.clone());
@@ -226,7 +245,7 @@ fn main() -> anyhow::Result<()> {
         Output::Kms => start(Target::Kms { connector: args.connector.clone() }, args.size),
         Output::Headless => start(Target::Headless, args.size),
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        Output::Window => return window::run(quit, resize, args.fullscreen, start),
+        Output::Window => return window::run(quit, resize, args.fullscreen, web_host(&args, &hub), start),
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         Output::Window => anyhow::bail!("--output window is only available on macOS and Windows"),
     };
@@ -243,8 +262,36 @@ fn main() -> anyhow::Result<()> {
         }
     }
     drop(ready_rx);
+    #[cfg(feature = "cef")]
+    if let Some(web) = &web {
+        while !render.is_finished() {
+            web.pump();
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+    }
     let _ = render.join();
+    #[cfg(feature = "cef")]
+    if let Some(web) = web {
+        web.shutdown();
+    }
     Ok(())
+}
+
+#[cfg(feature = "cef")]
+fn web_log(hub: &Arc<Hub>) -> weblayer::Log {
+    let hub = hub.clone();
+    Arc::new(move |m| hub.log("web", Level::Info, m))
+}
+
+#[cfg(all(feature = "cef", any(target_os = "macos", target_os = "windows")))]
+fn web_host(args: &Args, hub: &Arc<Hub>) -> Option<window::WebHost> {
+    let log = web_log(hub);
+    (!args.layers.is_empty()).then(|| Box::new(move || weblayer::Host::init(&log)) as window::WebHost)
+}
+
+#[cfg(all(not(feature = "cef"), any(target_os = "macos", target_os = "windows")))]
+fn web_host(_: &Args, _: &Arc<Hub>) -> Option<window::WebHost> {
+    None
 }
 
 #[cfg(all(feature = "wpe", target_os = "linux"))]
@@ -375,6 +422,19 @@ fn run(
         }
     };
     load_artwork(&mut comp, &args.art, hub);
+    #[cfg(feature = "cef")]
+    let layers: Vec<weblayer::Layer> = args
+        .layers
+        .iter()
+        .map(|url| {
+            let slot = render::LayerSlot::new();
+            comp.add_layer(slot.clone());
+            let spec = weblayer::Spec { log: web_log(hub), scale: args.hud_scale as f32, size: comp.size(), url: url.clone() };
+            weblayer::Layer::open(spec, comp.gpu().device.clone(), comp.gpu().queue.clone(), slot)
+        })
+        .collect();
+    #[cfg(feature = "cef")]
+    let mut levels = [1.0f32; 3];
     let pointer = pointer::Pointer::new((w, h));
     #[cfg(target_os = "linux")]
     if !matches!(args.output, Output::Headless) {
@@ -427,6 +487,10 @@ fn run(
         }
         if let Some((w, h)) = resize.lock().unwrap().take() {
             comp.resize(w, h);
+            #[cfg(feature = "cef")]
+            for layer in &layers {
+                layer.resize(comp.size());
+            }
         }
         let state = hub.state();
         let want = state.art_follow.then(|| hub.followed()).flatten();
@@ -442,6 +506,11 @@ fn run(
             };
             hub.update(|s| s.art_image = name);
         }
+        #[cfg(feature = "cef")]
+        for layer in layers.iter().filter(|_| state.web) {
+            layer.frame(levels[0], levels[1], levels[2]);
+        }
+        comp.set_layers_visible(state.web);
         comp.set_look(look(&state));
         let (cursor, alpha) = pointer.cursor();
         comp.set_cursor(cursor, alpha);
@@ -455,6 +524,10 @@ fn run(
             m.observe(stats.missed);
         }
         let sound = scene.sound(time);
+        #[cfg(feature = "cef")]
+        {
+            levels = sound.levels;
+        }
         comp.set_bass(sound.levels[0]);
         hub.publish(meter.sample(&stats, sound));
         if headless {

@@ -38,6 +38,7 @@ function renderer(): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(_html, ctx) {
+        if (ctx.path !== "/index.html") return [];
         const font = Object.keys(ctx.bundle ?? {}).find((f) => /unbounded-latin-wght-normal.*\.woff2$/.test(f));
         if (!font) return [];
         return [{ tag: "link", attrs: { rel: "preload", as: "font", type: "font/woff2", crossorigin: "", href: `/${font}` }, injectTo: "head-prepend" }];
@@ -55,5 +56,10 @@ function renderer(): Plugin {
 
 export default defineConfig({
   plugins: [renderer()],
-  build: { target: "es2022", assetsInlineLimit: 0 },
+  build: {
+    target: "es2022",
+    assetsInlineLimit: 0,
+    rolldownOptions: { input: { main: path.join(__dirname, "index.html"), play: path.join(__dirname, "play/index.html") } },
+  },
+  server: { proxy: { "/library": process.env.V1Z_SERVER ?? "http://127.0.0.1:8000" } },
 });

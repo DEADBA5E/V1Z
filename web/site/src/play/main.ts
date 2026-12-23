@@ -1,0 +1,257 @@
+import "@fontsource-variable/inter";
+import "./play.css";
+import { type Library, folderOf, loadLibrary, nameOf } from "./library";
+import { Picker } from "./picker";
+import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
+import { Renderer, supported } from "./renderer";
+import { Rings } from "./rings";
+
+const IDLE_MS = 3000;
+const MODES = ["full", "compact", "hidden"] as const;
+type Mode = (typeof MODES)[number];
+const NOW_MS = 4000;
+const SWIPE_PX = 50;
+
+const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+const play = $("[data-slot=play]");
+const screen = $("[data-slot=screen]");
+const statusLine = $("[data-slot=status]");
+const now = $("[data-slot=now]");
+
+const setStatus = (s: string) => {
+  statusLine.textContent = s;
+  statusLine.hidden = !s;
+};
+
+const fromHash = () => {
+  try {
+    return decodeURIComponent(location.hash.slice(1));
+  } catch {
+    return "";
+  }
+};
+
+function wake() {
+  play.classList.remove("is-idle");
+  clearTimeout(wake.timer);
+  wake.timer = setTimeout(() => play.classList.add("is-idle"), IDLE_MS);
+}
+wake.timer = 0 as ReturnType<typeof setTimeout> | number;
+
+function announce(preset: string) {
+  for (const k of ["now", "hud"]) {
+    $(`[data-slot=${k}-folder]`).textContent = folderOf(preset);
+    $(`[data-slot=${k}-name]`).textContent = nameOf(preset);
+  }
+  now.classList.add("is-shown");
+  clearTimeout(announce.timer);
+  announce.timer = setTimeout(() => now.classList.remove("is-shown"), NOW_MS);
+}
+announce.timer = 0 as ReturnType<typeof setTimeout> | number;
+
+const mode = () => play.dataset.mode as Mode;
+
+function setMode(next: Mode) {
+  if (next === mode()) return;
+  play.dataset.mode = next;
+  const full = next === "full";
+  if (full && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  if (!full && !document.fullscreenElement && play.requestFullscreen) void play.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+  wake();
+}
+
+function toggles(stack: Stack) {
+  const root = $("[data-slot=toggles]");
+  const optional = stack.layers.filter((l) => !l.source);
+  const paint = () => {
+    for (const b of root.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String(stack.placement(b.dataset.layer!).visible));
+  };
+  root.replaceChildren(
+    ...optional.map((l) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.layer = l.id;
+      b.textContent = l.name;
+      b.title = `${l.name} layer (L)`;
+      b.addEventListener("click", () => {
+        stack.set(l.id, { visible: !stack.placement(l.id).visible });
+        paint();
+      });
+      return b;
+    }),
+  );
+  paint();
+  return () => {
+    const first = optional[0];
+    if (!first) return;
+    stack.set(first.id, { visible: !stack.placement(first.id).visible });
+    paint();
+  };
+}
+
+declare global {
+  interface Window {
+    __play?: { adapter: string; feed: (bands: Partial<Bands>) => void; preset: () => string; ready: boolean; stack: Stack; stats: Stats };
+  }
+}
+
+async function start() {
+  const query = new URLSearchParams(location.search);
+  document.documentElement.classList.toggle("is-embed", query.has("embed"));
+  const unsupported = supported();
+  if (unsupported) {
+    setStatus(unsupported);
+    return;
+  }
+  const specs = parseLayers(query.get("layers"), [{ id: "milkdrop" }, { blend: "screen", id: "rings", opacity: 0.8, visible: false }]);
+  const library = specs.some((s) => s.id === "milkdrop") ? loadLibrary() : undefined;
+  const make: Record<string, () => Layer> = {
+    milkdrop: () => new Renderer(library!, setStatus),
+    rings: () => new Rings(),
+  };
+  const stack = new Stack(screen);
+  const api = { adapter: "", feed: (bands: Partial<Bands>) => stack.feed(bands), preset: () => "", ready: false, stack, stats: stack.stats };
+  window.__play = api;
+  for (const spec of specs) {
+    const create = make[spec.id];
+    if (!create) {
+      console.warn(`unknown layer ${spec.id}`);
+      continue;
+    }
+    try {
+      await stack.add(create(), spec);
+    } catch (e) {
+      if (spec.id === "milkdrop") throw e;
+      console.warn(`layer ${spec.id}: ${e}`);
+    }
+  }
+  stack.start();
+  setStatus("");
+  const renderer = stack.layers.find((l): l is Renderer => l instanceof Renderer);
+  const layer = toggles(stack);
+  if (renderer && library) {
+    api.preset = () => renderer.preset;
+    wire(await library, renderer, layer);
+  } else {
+    $("[data-slot=controls]").remove();
+    $("[data-slot=mini]").remove();
+  }
+  const info = (await navigator.gpu.requestAdapter())?.info;
+  api.adapter = info ? [info.vendor, info.architecture, info.description].filter(Boolean).join(" ") : "";
+  api.ready = true;
+}
+
+function wire(lib: Library, renderer: Renderer, layer: () => void) {
+  const known = new Set(lib.presets);
+  const picker = new Picker($("[data-slot=picker]"), lib);
+  const leafIndex = new Map(lib.leaves.map((f, i) => [f.path, i]));
+
+  const go = async (preset: string) => {
+    if (!known.has(preset) || !(await renderer.load(preset))) return;
+    picker.setCurrent(preset);
+    announce(preset);
+    history.replaceState(null, "", `#${preset.split("/").map(encodeURIComponent).join("/")}`);
+  };
+  const random = () => go(lib.presets[Math.floor(Math.random() * lib.presets.length)]);
+  const step = (by: number) => {
+    const current = renderer.preset;
+    if (!current) return random();
+    const folder = lib.folders.get(folderOf(current))!;
+    const i = folder.presets.indexOf(current);
+    return go(folder.presets[(i + by + folder.presets.length) % folder.presets.length]);
+  };
+  const jump = (by: number) => {
+    const at = leafIndex.get(folderOf(renderer.preset)) ?? -1;
+    const next = lib.leaves[(at + by + lib.leaves.length) % lib.leaves.length];
+    return go(next.presets[0]);
+  };
+  const fullscreen = () => setMode(mode() === "full" ? "compact" : "full");
+  const cycle = () => setMode(MODES[(MODES.indexOf(mode()) + 1) % MODES.length]);
+  addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement && mode() !== "full") setMode("full");
+  });
+
+  picker.onPick = (p) => {
+    void go(p);
+    if (matchMedia("(max-width: 720px)").matches) picker.close();
+  };
+  renderer.onError = (preset, message, compile) => {
+    console.warn(`${preset}: ${message}`);
+    if (compile) picker.markBroken(preset);
+    setStatus(compile ? `This preset didn't compile: ${nameOf(preset)}` : `Couldn't load ${nameOf(preset)}. Try again in a moment.`);
+    setTimeout(() => setStatus(""), NOW_MS);
+  };
+
+  const actions: Record<string, () => unknown> = {
+    prev: () => step(-1),
+    next: () => step(1),
+    random,
+    presets: () => picker.toggle(),
+    compact: () => setMode("compact"),
+    full: () => setMode("full"),
+  };
+  for (const slot of ["controls", "mini"]) {
+    $(`[data-slot=${slot}]`).addEventListener("click", (e) => {
+      const action = (e.target as HTMLElement).closest<HTMLElement>("[data-action]")?.dataset.action;
+      if (action) void actions[action]?.();
+    });
+  }
+
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const typing = e.target instanceof HTMLInputElement;
+    if (e.key === "Escape") {
+      if (picker.isOpen) picker.close();
+      return;
+    }
+    if (typing) return;
+    const keys: Record<string, () => unknown> = {
+      ArrowLeft: () => step(-1),
+      ArrowRight: () => step(1),
+      ArrowUp: () => jump(-1),
+      ArrowDown: () => jump(1),
+      " ": random,
+      p: () => picker.toggle(),
+      f: fullscreen,
+      h: cycle,
+      l: layer,
+      "/": () => picker.open(true),
+    };
+    const run = keys[e.key];
+    if (!run) return;
+    e.preventDefault();
+    void run();
+  });
+
+  let down: { idle: boolean; x: number; y: number; id: number } | undefined;
+  screen.addEventListener("pointerdown", (e) => {
+    down = { idle: play.classList.contains("is-idle"), x: e.clientX, y: e.clientY, id: e.pointerId };
+  });
+  screen.addEventListener("pointerup", (e) => {
+    if (!down || down.id !== e.pointerId) return;
+    const dx = e.clientX - down.x;
+    const dy = e.clientY - down.y;
+    const idle = down.idle;
+    down = undefined;
+    if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) void step(dx < 0 ? 1 : -1);
+    else if (-dy > SWIPE_PX) picker.open();
+    else if (picker.isOpen) picker.close();
+    else if (mode() === "hidden") setMode("compact");
+    else if (e.pointerType !== "mouse") {
+      wake();
+      if (!idle) play.classList.add("is-idle");
+    }
+  });
+  screen.addEventListener("dblclick", fullscreen);
+  for (const type of ["pointermove", "keydown"]) addEventListener(type, wake, { passive: true });
+  addEventListener("hashchange", () => void go(fromHash()));
+  wake();
+
+  const initial = fromHash();
+  void (known.has(initial) ? go(initial) : random());
+}
+
+start().catch((e) => {
+  console.error(e);
+  setStatus(`Couldn't start the visuals: ${e instanceof Error ? e.message : e}`);
+});

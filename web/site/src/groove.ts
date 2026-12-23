@@ -20,7 +20,9 @@ export class Groove {
 
   async start() {
     if (!this.ctx) {
-      const ctx = new AudioContext();
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = "playback";
+      const ctx = new AudioContext({ latencyHint: "playback" });
       this.ctx = ctx;
       this.out = ctx.createGain();
       this.out.gain.value = 0.8;
@@ -32,7 +34,12 @@ export class Groove {
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     }
-    await this.ctx.resume();
+    const resumed = this.ctx.resume();
+    const unlock = this.ctx.createBufferSource();
+    unlock.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+    unlock.connect(this.ctx.destination);
+    unlock.start();
+    await resumed;
     this.next = this.ctx.currentTime + 0.05;
     this.step = 0;
     this.timer = window.setInterval(() => this.schedule(), 25);
