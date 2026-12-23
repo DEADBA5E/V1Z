@@ -10,6 +10,8 @@ but many presets drift from how their authors made them. V1Z runs the
 original renderer and makes it portable. Presets then look the same
 on Windows, Mac, Linux and a browser.
 
+Visit [https://deadv1z.com](https://deadv1z.com) for demos and downloads.
+
 ## GPU Pipeline
 
 ### Overview
@@ -42,37 +44,21 @@ language on the outside:
 
 On the other side, Rust replays the recorded draws with
 [wgpu](https://wgpu.rs) ([`src/gpu.rs`](crates/milkdrop/src/gpu.rs)). wgpu is
-one graphics API that runs on each platform's native one:
+one graphics API that runs on each platform's native one. Preset shaders are
+translated once, on a background thread, when a preset loads. Each frame's
+draws go to the GPU as one batch, and the app copies MilkDrop's finished image
+to the window, projector or canvas.
 
 ```mermaid
 flowchart LR
   MD["MilkDrop 2 source<br/>(Direct3D 9)"]
-  MD --> TR["Translators<br/>Win32<br/>Direct3D 9<br/>HLSL → WGSL<br/>EEL evaluator"]
+  MD --> TR["Translators:<br/>Win32<br/>Direct3D 9<br/>HLSL → WGSL<br/>EEL evaluator"]
   TR --> WG["wgpu portable GPU API"]
   WG --> MAC["Mac (Metal)"]
   WG --> LIN["Linux (Vulkan)"]
   WG --> WEB["Browser (WebGPU WASM)"]
   WG -.-> WIN["Windows (Vulkan TODO)"]
 ```
-
-### Drawing a frame
-
-Take the warp pass, which moves last frame's image along the warp mesh:
-
-1. MilkDrop sets its warp shader, points at last frame's texture, and calls
-   `DrawPrimitiveUP(D3DPT_TRIANGLELIST, …)`, just as it would on Windows.
-2. The fake device copies the vertices and current state into a draw record
-   and calls into Rust.
-3. Rust looks up a wgpu pipeline for that combination of shader, blend mode
-   and vertex layout, building it on first use. The shader itself was
-   translated to WGSL on a background thread when the preset loaded.
-   Fixed-function state from presets without shaders becomes generated WGSL
-   too.
-4. The vertices go into a shared buffer and the draw is added to a render pass
-   targeting the same texture MilkDrop asked for.
-5. When MilkDrop presents the frame, the whole batch is submitted to the GPU.
-   The app then copies MilkDrop's backbuffer to the window, projector or
-   canvas.
 
 ## Audio/Visual Pipeline
 
