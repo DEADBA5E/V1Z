@@ -256,6 +256,13 @@ fn main() -> anyhow::Result<()> {
         }
     }
     drop(ready_rx);
+    #[cfg(feature = "cef")]
+    if let Some(web) = &web {
+        while !render.is_finished() {
+            web.pump();
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+    }
     let _ = render.join();
     #[cfg(feature = "cef")]
     if let Some(web) = web {

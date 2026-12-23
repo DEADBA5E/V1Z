@@ -38,7 +38,7 @@ SPIRV_INCLUDE ?= $(shell brew --prefix 2>/dev/null)/include
 export VKD3D_SRC SPIRV_INCLUDE
 
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
-.PHONY: hud-web viz-web web-deps site site-dev v1z-rs nuc-rs nuc-restore win-rs win-stop pipeline-gif
+.PHONY: hud-web viz-web web-deps site site-dev v1z-rs v1z-app nuc-rs nuc-restore win-rs win-stop pipeline-gif
 
 all: $(ALL)
 
@@ -158,6 +158,10 @@ hud-web: web/hud/node_modules
 
 v1z-rs:
 	PKG_CONFIG_PATH=$(WPE_PREFIX)/lib/pkgconfig cargo build --release -p v1z $(RS_FEATURES)
+
+v1z-app:
+	cargo build --release -p v1z --features cef
+	crates/weblayer/bundle.sh target/release/v1z target/release/V1Z.app
 
 nuc-rs: viz-web hud-web
 	rsync -a --delete --exclude .git --exclude /target --exclude node_modules --exclude /build --exclude /run --exclude /third_party/projectm ./ $(NUC):v1z-rust/
