@@ -118,6 +118,11 @@ fn apply(hub: &Hub, action: Action) {
         Action::ArtEffect(e) => hub.update(|s| s.art_effect = e),
         Action::ArtFollow(on) => hub.update(|s| s.art_follow = on),
         Action::WebEnabled(on) => hub.update(|s| s.web = on),
+        Action::ArtPalette(name) => hub.update(|s| {
+            if name.is_empty() || s.palettes.iter().any(|p| p.name == name) {
+                s.art_palette = name;
+            }
+        }),
         Action::VizOpacity(v) => hub.update(|s| s.viz_opacity = v.clamp(0.0, 1.0)),
         Action::ArtOpacity(v) => hub.update(|s| s.art_opacity = v.clamp(0.0, 1.0)),
         Action::ArtWarp(v) => hub.update(|s| s.art_warp = v.clamp(0.0, 1.0)),

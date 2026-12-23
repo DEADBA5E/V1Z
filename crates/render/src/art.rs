@@ -4,6 +4,34 @@ use std::path::{Path, PathBuf};
 type Color = [f32; 3];
 type Palette = [Color; 9];
 
+pub const PALETTES: [(&str, [u32; 4]); 6] = [
+    ("neon", [0x3a0a4f, 0xff3d9a, 0x8b5cff, 0x3de0ff]),
+    ("sunset", [0x4a0d1e, 0xff3d6e, 0xff8a3d, 0xffd23d]),
+    ("acid", [0x002a3a, 0x00b3ff, 0x1affb2, 0xc6ff1a]),
+    ("ice", [0x061a33, 0x2f6bff, 0x7fd8ff, 0xf2fbff]),
+    ("ember", [0x1a0500, 0xb3170f, 0xff6a00, 0xffd9a0]),
+    ("mono", [0x0b0b0f, 0x5a5a66, 0xb4b4c0, 0xffffff]),
+];
+
+fn rgb(hex: u32) -> Color {
+    [((hex >> 16) & 0xff) as f32 / 255.0, ((hex >> 8) & 0xff) as f32 / 255.0, (hex & 0xff) as f32 / 255.0]
+}
+
+pub fn named_palette(name: &str) -> Option<Palette> {
+    let (_, stops) = PALETTES.iter().find(|(n, _)| *n == name)?;
+    let stops = stops.map(rgb);
+    let mut out = [[0.0; 3]; 9];
+    for (i, o) in out.iter_mut().enumerate() {
+        let t = i as f32 / 8.0 * 3.0;
+        let k = (t as usize).min(2);
+        let f = t - k as f32;
+        for c in 0..3 {
+            o[c] = stops[k][c] * (1.0 - f) + stops[k + 1][c] * f;
+        }
+    }
+    Some(out)
+}
+
 pub const WARP_W: u32 = 48;
 pub const WARP_H: u32 = 36;
 
@@ -183,6 +211,8 @@ pub struct State {
     blend: f32,
     pub active: f32,
     has_palette: bool,
+    artwork: Option<Palette>,
+    named: Option<Palette>,
     pub image_blend: f32,
     pub presence: f32,
     pub has_art: bool,
@@ -212,13 +242,28 @@ impl State {
     }
 
     pub fn set_artwork(&mut self, palette: Palette, aspect: f32, had_prev: bool) {
+        self.artwork = Some(palette);
+        if self.named.is_none() {
+            self.retarget(palette);
+        }
+        self.aspect = aspect;
+        self.image_blend = if had_prev { 0.0 } else { 1.0 };
+        self.has_art = true;
+    }
+
+    pub fn set_named(&mut self, palette: Option<Palette>) {
+        self.named = palette;
+        match palette.or(self.artwork) {
+            Some(p) => self.retarget(p),
+            None => self.has_palette = false,
+        }
+    }
+
+    fn retarget(&mut self, palette: Palette) {
         self.from = if self.active > 0.001 { self.current } else { palette };
         self.to = palette;
         self.blend = 0.0;
         self.has_palette = true;
-        self.aspect = aspect;
-        self.image_blend = if had_prev { 0.0 } else { 1.0 };
-        self.has_art = true;
     }
 
     pub fn advance(&mut self, dt: f32, look: &Look) {
@@ -608,6 +653,10 @@ impl ArtLayer {
         }
     }
 
+    pub fn set_palette(&mut self, palette: Option<Palette>) {
+        self.state.set_named(palette);
+    }
+
     fn select(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, i: usize) {
         self.idx = Some(i);
         self.external = None;
@@ -696,5 +745,43 @@ impl ArtLayer {
         let lod = (img_h / on_screen.max(1.0)).log2().max(0.0);
         let u = self.state.uniforms(look, w, h, time, lod, false);
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&u));
+    }
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+
+    #[test]
+    fn named_palettes() {
+        for (name, stops) in PALETTES {
+            let p = named_palette(name).unwrap();
+            assert_eq!(p[0], rgb(stops[0]), "{name} starts at its darkest stop");
+            assert_eq!(p[8], rgb(stops[3]), "{name} ends at its brightest stop");
+        }
+        assert!(named_palette("").is_none());
+        assert!(named_palette("artwork").is_none());
+    }
+
+    #[test]
+    fn named_palette_wins_over_artwork() {
+        let art = [[0.2; 3]; 9];
+        let neon = named_palette("neon").unwrap();
+        for (name, named, artwork, want) in [
+            ("named only", Some(neon), None, Some(neon)),
+            ("artwork only", None, Some(art), Some(art)),
+            ("named over artwork", Some(neon), Some(art), Some(neon)),
+            ("neither", None, None, None),
+        ] {
+            let mut s = State::new();
+            if let Some(a) = artwork {
+                s.set_artwork(a, 1.0, false);
+            }
+            s.set_named(named);
+            assert_eq!(s.has_palette, want.is_some(), "{name}");
+            if let Some(w) = want {
+                assert_eq!(s.to, w, "{name}");
+            }
+        }
     }
 }

@@ -65,8 +65,35 @@ impl Library {
         Some(&self.presets[i])
     }
 
+    pub fn step(&self, current: &Path, by: isize) -> Option<&Path> {
+        let folder = current.parent()?;
+        let siblings: Vec<&PathBuf> = self.presets.iter().filter(|p| p.parent() == Some(folder)).collect();
+        let at = siblings.iter().position(|p| p.as_path() == current)? as isize;
+        let n = siblings.len() as isize;
+        Some(siblings[((at + by) % n + n) as usize % n as usize])
+    }
+
     pub fn name(&self, p: &Path) -> String {
         let rel = p.strip_prefix(&self.root).unwrap_or(p).with_extension("");
         rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_within_folder() {
+        let lib = Library { root: PathBuf::from("/p"), presets: ["/p/a/1.milk", "/p/a/2.milk", "/p/a/3.milk", "/p/b/1.milk"].map(PathBuf::from).to_vec(), order: vec![], cursor: 0, rng: 1 };
+        for (name, from, by, want) in [
+            ("next", "/p/a/1.milk", 1, Some("/p/a/2.milk")),
+            ("prev wraps", "/p/a/1.milk", -1, Some("/p/a/3.milk")),
+            ("next wraps", "/p/a/3.milk", 1, Some("/p/a/1.milk")),
+            ("alone in folder", "/p/b/1.milk", 1, Some("/p/b/1.milk")),
+            ("unknown", "/p/c/1.milk", 1, None),
+        ] {
+            assert_eq!(lib.step(Path::new(from), by), want.map(Path::new), "{name}");
+        }
     }
 }

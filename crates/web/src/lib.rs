@@ -118,8 +118,16 @@ impl Viz {
         self.comp.set_period_ms(ms);
     }
 
+    pub fn palettes() -> Vec<String> {
+        render::art::PALETTES.iter().map(|(name, stops)| format!("{name}:{}", stops.map(|c| format!("#{c:06x}")).join(","))).collect()
+    }
+
     pub fn set_look(&mut self, viz: f32, art: f32, warp: f32, grade: f32, effect: i32) {
         self.comp.set_look(render::art::Look { opacity: art, warp, grade, viz, effect, ..Default::default() });
+    }
+
+    pub fn set_palette(&mut self, name: &str) {
+        self.comp.set_palette(name);
     }
 
     pub fn add_artwork(&mut self, name: &str, bytes: &[u8]) -> Result<(), JsError> {

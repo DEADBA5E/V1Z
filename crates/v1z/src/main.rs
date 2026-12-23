@@ -173,6 +173,7 @@ fn main() -> anyhow::Result<()> {
         art_grade: 0.72,
         hud_opacity: 1.0,
         art_follow: true,
+        palettes: render::art::PALETTES.iter().map(|(name, stops)| hud::protocol::Palette { name: (*name).into(), colors: stops.iter().map(|c| format!("#{c:06x}")).collect() }).collect(),
         web: true,
         web_layers: args.layers.len() as u32,
         ..Default::default()
@@ -449,6 +450,7 @@ fn run(
     let mut meter = telemetry::Meter::default();
     let mut warp_source = "";
     let mut followed: Option<PathBuf> = None;
+    let mut palette = String::new();
     let headless = matches!(args.output, Output::Headless);
     let mut deadline = Instant::now();
     while !quit.load(Ordering::Relaxed) && args.frames.is_none_or(|n| meter.frames() < n) {
@@ -468,7 +470,8 @@ fn run(
                         s.art_follow = false;
                     });
                 }
-                (Action::PresetNext, Engine::Milkdrop(m)) => m.switch(false, m.blend),
+                (Action::PresetNext, Engine::Milkdrop(m)) => m.step(1),
+                (Action::PresetPrev, Engine::Milkdrop(m)) => m.step(-1),
                 (Action::PresetRandom, Engine::Milkdrop(m)) => m.switch(true, m.blend),
                 (Action::PresetLoad(name), Engine::Milkdrop(m)) => m.load_named(name.trim_end_matches(".milk")),
                 (Action::PresetAuto(on), Engine::Milkdrop(m)) => {
@@ -511,6 +514,10 @@ fn run(
             layer.frame(levels[0], levels[1], levels[2]);
         }
         comp.set_layers_visible(state.web);
+        if state.art_palette != palette {
+            palette = state.art_palette.clone();
+            comp.set_palette(&palette);
+        }
         comp.set_look(look(&state));
         let (cursor, alpha) = pointer.cursor();
         comp.set_cursor(cursor, alpha);
