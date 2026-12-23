@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [solid()],
   resolve: { alias: { "@v1z/ui": path.resolve(__dirname, "../ui/src") } },
   build: { target: "es2022", assetsInlineLimit: 0 },
-  test: { environment: "node" },
+  test: { environment: "node", include: ["src/**/*.test.ts", "../ui/src/**/*.test.ts"] },
   server: {
     proxy: {
       "/api": target,

@@ -8,12 +8,15 @@ pub struct Library {
     rng: u64,
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+fn walk(dir: &Path, out: &mut Vec<PathBuf>, seen: &mut std::collections::HashSet<PathBuf>) {
+    if !dir.canonicalize().is_ok_and(|real| seen.insert(real)) {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
         if p.is_dir() {
-            walk(&p, out);
+            walk(&p, out, seen);
         } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("milk")) {
             out.push(p);
         }
@@ -23,7 +26,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 impl Library {
     pub fn scan(root: &Path, seed: u64) -> Self {
         let mut presets = vec![];
-        walk(root, &mut presets);
+        walk(root, &mut presets, &mut Default::default());
         presets.sort();
         let mut lib = Self { root: root.to_path_buf(), order: (0..presets.len()).collect(), presets, cursor: 0, rng: seed | 1 };
         lib.shuffle();

@@ -19,7 +19,7 @@ const HIT = 1.35;
 const GRADE = 0.85;
 
 const SCENES: Record<string, Scene> = {
-  hero: { preset: PRESETS.royal, look: { viz: 0.65, art: 1, warp: 0.1, grade: GRADE } },
+  hero: { preset: PRESETS.royal, palette: "neon", look: { viz: 0.65, art: 1, warp: 0.1, grade: GRADE } },
   react: { preset: PRESETS.rovastar, look: { viz: 1 } },
   sync: { preset: SYNC_PRESETS[0], look: { viz: 1 } },
   artists: { preset: PRESETS.tokamak, cover: covers[0].name, look: { viz: 1, art: 0.95, warp: 1, grade: 0.85 } },
@@ -262,6 +262,7 @@ async function main() {
     await headline();
     await stage.start();
     const palettes = stage.palettes();
+    for (const p of palettes) THEMES[p.name] ??= { glow: p.colors[0], fill: p.colors.slice(1) };
     for (const c of controllers.values()) c.update({ palettes });
     active = undefined;
     retarget();

@@ -47,12 +47,15 @@ async fn manifest(State(files): State<Arc<Files>>) -> Json<serde_json::Value> {
 }
 
 pub fn preset_index(root: &Path) -> Vec<String> {
-    fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<String>, seen: &mut std::collections::HashSet<PathBuf>) {
+        if !dir.canonicalize().is_ok_and(|real| seen.insert(real)) {
+            return;
+        }
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for e in entries.flatten() {
             let p = e.path();
             if p.is_dir() {
-                walk(root, &p, out);
+                walk(root, &p, out, seen);
             } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("milk"))
                 && let Ok(rel) = p.with_extension("").strip_prefix(root)
             {
@@ -61,7 +64,7 @@ pub fn preset_index(root: &Path) -> Vec<String> {
         }
     }
     let mut out = vec![];
-    walk(root, root, &mut out);
+    walk(root, root, &mut out, &mut Default::default());
     out.sort();
     out
 }
@@ -111,6 +114,7 @@ async fn art(State(files): State<Arc<Files>>, UrlPath(name): UrlPath<String>) ->
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn indexes_presets() {
         let dir = std::env::temp_dir().join(format!("hud-index-{}", std::process::id()));
@@ -120,6 +124,7 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "").unwrap();
         }
+        std::os::unix::fs::symlink(&dir, dir.join("Folder/loop")).unwrap();
         assert_eq!(preset_index(&dir), ["Folder/c", "a", "b"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }

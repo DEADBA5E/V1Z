@@ -19,6 +19,9 @@
       ],
       "@v1z/ui/*": [
         "../ui/src/*"
+      ],
+      "vitest": [
+        "./node_modules/vitest"
       ]
     }
   },
