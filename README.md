@@ -122,6 +122,8 @@ make v1z-rs              # target/release/v1z
 target/release/v1z       # opens a window; presets from ~/Library/Application Support/DEADCA7/CreamOfTheCrop/Presets
 VKD3D_PREFIX=~/src/V1Z-deps/prefix cargo test -p milkdrop   # 12 presets compared with native MilkDrop renders
 make site-dev            # the browser build (WebAssembly + WebGPU) on the landing page
+make site-serve          # the site and /play, with every Cream of the Crop preset, on :8000
+make site-deploy         # build and install the site and its Go server on deadv1z.exe.xyz
 make pipeline-gif        # regenerate docs/pipeline.gif
 make nuc-rs              # sync to the Linux projector box, build there and run
 ```

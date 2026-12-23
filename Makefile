@@ -36,7 +36,7 @@ SPIRV_INCLUDE ?= $(shell brew --prefix 2>/dev/null)/include
 export VKD3D_SRC SPIRV_INCLUDE
 
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
-.PHONY: hud-web viz-web web-deps site site-dev v1z-rs nuc-rs nuc-restore pipeline-gif
+.PHONY: hud-web viz-web web-deps site site-dev site-server site-serve site-deploy v1z-rs nuc-rs nuc-restore pipeline-gif
 
 all: $(ALL)
 
@@ -51,7 +51,9 @@ help:
 	@printf "  make web-deps     Install the toolchain for the browser renderer (macOS, Homebrew)\n"
 	@printf "  make viz-web      Build the browser renderer (WebAssembly + WebGPU) into the HUD at /viz\n"
 	@printf "  make site         Build the landing page into web/site/dist\n"
-	@printf "  make site-dev     Serve the landing page with live reload\n"
+	@printf "  make site-dev     Serve the landing page with live reload (run make site-serve for /library)\n"
+	@printf "  make site-serve   Build the site and serve it with the Go server on :8000, presets included\n"
+	@printf "  make site-deploy  Build the site and server and install them on $(SITE_HOST)\n"
 	@printf "  make v1z-rs       Build the Rust visualizer ($(V1Z_RS)) with the embedded HUD\n"
 	@printf "  make nuc-rs       Sync to $(NUC), build, take the projector and run the Rust visualizer\n"
 	@printf "  make nuc-restore  Stop the Rust visualizer on $(NUC) and restart the normal stack\n"
@@ -148,6 +150,22 @@ site: viz-web web/site/node_modules
 
 site-dev: viz-web web/site/node_modules
 	cd web/site && npm run dev
+
+SITE_HOST   ?= deadv1z.exe.xyz
+SITE_SERVER := build/deadv1z
+
+site-server:
+	go build -o $(SITE_SERVER) ./web/server/cmd/server
+
+site-serve: site site-server
+	./$(SITE_SERVER) -site web/site/dist
+
+site-deploy: site
+	GOOS=linux GOARCH=amd64 go build -o build/deadv1z-linux ./web/server/cmd/server
+	rsync -a --delete web/site/dist/ $(SITE_HOST):site/
+	rsync -a build/deadv1z-linux $(SITE_HOST):bin/deadv1z
+	rsync -a web/server/deadv1z.service $(SITE_HOST):.config/systemd/user/deadv1z.service
+	ssh $(SITE_HOST) 'systemctl --user daemon-reload && systemctl --user disable --now v1z-site 2>/dev/null; systemctl --user enable deadv1z && systemctl --user restart deadv1z && systemctl --user is-active deadv1z'
 
 hud-web: web/hud/node_modules
 	cd web/hud && npm run build

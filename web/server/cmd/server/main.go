@@ -1,0 +1,91 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"syscall"
+	"time"
+
+	"github.com/DEADBA5E/V1Z/web/server/library"
+	"github.com/cockroachdb/errors"
+)
+
+var (
+	daily     = regexp.MustCompile(`^/(acts|posters|presets|milkdrop|viz)/|^/(favicon-\d+|apple-touch-icon)\.png$`)
+	immutable = regexp.MustCompile(`^/assets/`)
+)
+
+func main() {
+	home, _ := os.UserHomeDir()
+	addr := flag.String("addr", ":8000", "HTTP listen address")
+	site := flag.String("site", "web/site/dist", "built site directory")
+	data := flag.String("data", filepath.Join(home, ".local/share/deadv1z"), "directory for the downloaded preset library")
+	libraryURL := flag.String("library-url", library.CreamOfTheCrop.URL, "preset library zip")
+	librarySum := flag.String("library-sha256", library.CreamOfTheCrop.SHA256, "preset library zip checksum")
+	flag.Parse()
+
+	lib := library.New(*data, library.Source{SHA256: *librarySum, URL: *libraryURL}, &http.Client{Timeout: 10 * time.Minute})
+	defer lib.Close()
+	server := &http.Server{Addr: *addr, Handler: handler(os.DirFS(*site), lib), ReadHeaderTimeout: 10 * time.Second}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdown)
+	}()
+	slog.Info("deadv1z", "addr", *addr, "site", *site, "data", *data)
+	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		slog.Error("deadv1z", "error", err)
+		os.Exit(1)
+	}
+}
+
+func handler(site fs.FS, lib http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /library/", http.StripPrefix("/library", lib))
+	files := http.FileServerFS(pages{site})
+	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", cacheControl(r.URL.Path))
+		files.ServeHTTP(w, r)
+	}))
+	return mux
+}
+
+func cacheControl(p string) string {
+	switch {
+	case immutable.MatchString(p):
+		return "public, max-age=31536000, immutable"
+	case daily.MatchString(p):
+		return "public, max-age=86400"
+	default:
+		return "no-cache"
+	}
+}
+
+type pages struct{ fs.FS }
+
+func (p pages) Open(name string) (fs.File, error) {
+	f, err := p.FS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil || !info.IsDir() {
+		return f, err
+	}
+	if _, err := fs.Stat(p.FS, filepath.ToSlash(filepath.Join(name, "index.html"))); err != nil {
+		f.Close()
+		return nil, fs.ErrNotExist
+	}
+	return f, nil
+}
