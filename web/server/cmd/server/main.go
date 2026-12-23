@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"regexp"
 	"syscall"
@@ -37,7 +38,9 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -48,6 +51,7 @@ func main() {
 		slog.Error("deadv1z", "error", err)
 		os.Exit(1)
 	}
+	<-stopped
 }
 
 func handler(site fs.FS, lib http.Handler) http.Handler {
@@ -83,7 +87,7 @@ func (p pages) Open(name string) (fs.File, error) {
 	if err != nil || !info.IsDir() {
 		return f, err
 	}
-	if _, err := fs.Stat(p.FS, filepath.ToSlash(filepath.Join(name, "index.html"))); err != nil {
+	if _, err := fs.Stat(p.FS, path.Join(name, "index.html")); err != nil {
 		f.Close()
 		return nil, fs.ErrNotExist
 	}

@@ -61,11 +61,10 @@ function wire(lib: Library, renderer: Renderer) {
   const leafIndex = new Map(lib.leaves.map((f, i) => [f.path, i]));
 
   const go = async (preset: string) => {
-    if (!known.has(preset)) return;
+    if (!known.has(preset) || !(await renderer.load(preset))) return;
     picker.setCurrent(preset);
     announce(preset);
     history.replaceState(null, "", `#${preset.split("/").map(encodeURIComponent).join("/")}`);
-    await renderer.load(preset);
   };
   const random = () => go(lib.presets[Math.floor(Math.random() * lib.presets.length)]);
   const step = (by: number) => {
@@ -89,10 +88,10 @@ function wire(lib: Library, renderer: Renderer) {
     void go(p);
     if (matchMedia("(max-width: 720px)").matches) picker.close();
   };
-  renderer.onError = (preset, message) => {
+  renderer.onError = (preset, message, compile) => {
     console.warn(`${preset}: ${message}`);
-    picker.markBroken(preset);
-    if (preset === renderer.preset) setStatus(`This preset didn't compile: ${nameOf(preset)}`);
+    if (compile) picker.markBroken(preset);
+    setStatus(compile ? `This preset didn't compile: ${nameOf(preset)}` : `Couldn't load ${nameOf(preset)}. Try again in a moment.`);
     setTimeout(() => setStatus(""), NOW_MS);
   };
 

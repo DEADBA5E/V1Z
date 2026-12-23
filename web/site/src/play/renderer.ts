@@ -23,7 +23,7 @@ function sceneSize(canvas: HTMLCanvasElement): [number, number] {
 }
 
 export class Renderer {
-  onError?: (preset: string, message: string) => void;
+  onError?: (preset: string, message: string, compile: boolean) => void;
   onFrame?: (fps: number) => void;
 
   private loaded = "";
@@ -87,7 +87,7 @@ export class Renderer {
       this.loadedAt = performance.now();
       return true;
     } catch (e) {
-      this.onError?.(preset, String(e));
+      this.onError?.(preset, String(e), false);
       return false;
     } finally {
       if (this.pending === preset) this.pending = "";
@@ -112,7 +112,7 @@ export class Renderer {
     }
     for (const m of this.viz.messages()) {
       console.warn(`milkdrop: ${m}`);
-      if (m.startsWith("error:") && this.loaded && performance.now() - this.loadedAt < FATAL_WINDOW_MS) this.onError?.(this.loaded, m.slice(6).trim());
+      if (m.startsWith("error:") && this.loaded && performance.now() - this.loadedAt < FATAL_WINDOW_MS) this.onError?.(this.loaded, m.slice(6).trim(), true);
     }
     if (interval > 0) {
       this.fps = this.fps ? this.fps * 0.95 + (1000 / interval) * 0.05 : 1000 / interval;
