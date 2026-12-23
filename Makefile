@@ -32,11 +32,30 @@ export VKD3D_PREFIX
 
 DEPS          ?= $(HOME)/src/V1Z-deps
 VKD3D_SRC     ?= $(DEPS)/vkd3d-dl/vkd3d-2.2
+SPIRV_HEADERS := vulkan-sdk-1.4.370.0
+WASI_SDK_VERSION := 35
+
+ifeq ($(UNAME),Darwin)
 SPIRV_INCLUDE ?= $(shell brew --prefix 2>/dev/null)/include
+FLEX          := $(shell brew --prefix 2>/dev/null)/opt/flex/bin/flex
+BISON         := $(shell brew --prefix 2>/dev/null)/opt/bison/bin/bison
+else
+SPIRV_INCLUDE ?= $(DEPS)/SPIRV-Headers/include
+FLEX          ?= flex
+BISON         ?= bison
+WASI_SDK      ?= $(DEPS)/wasi-sdk
+WASI_SDK_ARCH := $(subst aarch64,arm64,$(shell uname -m))
+export WASM_CLANG    ?= $(WASI_SDK)/bin/clang
+export WASM_AR       ?= $(WASI_SDK)/bin/llvm-ar
+export WASI_SYSROOT  ?= $(WASI_SDK)/share/wasi-sysroot
+export WASI_RUNTIMES ?= $(WASI_SYSROOT)
+export WASI_CXX_LIBS ?= $(WASI_SYSROOT)/lib/wasm32-wasip1/noeh
+export WASI_BUILTINS ?= $(firstword $(wildcard $(WASI_SDK)/lib/clang/*/lib/wasm32-unknown-wasip1))
+endif
 export VKD3D_SRC SPIRV_INCLUDE
 
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
-.PHONY: hud-web viz-web web-deps site site-dev site-server site-serve site-deploy v1z-rs nuc-rs nuc-restore pipeline-gif
+.PHONY: hud-web viz-web web-deps site site-dev site-server site-serve site-install site-deploy v1z-rs nuc-rs nuc-restore pipeline-gif
 
 all: $(ALL)
 
@@ -48,12 +67,13 @@ help:
 	@printf "  make run-backend  Build and run v1z in a window (development)\n"
 	@printf "  make install      Linux: install v1z and its systemd user unit\n"
 	@printf "  make deploy       Sync to $(NUC), build, install and restart v1z there\n"
-	@printf "  make web-deps     Install the toolchain for the browser renderer (macOS, Homebrew)\n"
+	@printf "  make web-deps     Install the toolchain for the browser renderer (Homebrew on macOS, wasi-sdk on Linux)\n"
 	@printf "  make viz-web      Build the browser renderer (WebAssembly + WebGPU) into the HUD at /viz\n"
 	@printf "  make site         Build the landing page into web/site/dist\n"
 	@printf "  make site-dev     Serve the landing page with live reload (run make site-serve for /library)\n"
 	@printf "  make site-serve   Build the site and serve it with the Go server on :8000, presets included\n"
-	@printf "  make site-deploy  Build the site and server and install them on $(SITE_HOST)\n"
+	@printf "  make site-install Build the site, renderer and server here and run them as the deadv1z user service\n"
+	@printf "  make site-deploy  Have $(SITE_HOST) fetch the pushed branch and run make site-install\n"
 	@printf "  make v1z-rs       Build the Rust visualizer ($(V1Z_RS)) with the embedded HUD\n"
 	@printf "  make nuc-rs       Sync to $(NUC), build, take the projector and run the Rust visualizer\n"
 	@printf "  make nuc-restore  Stop the Rust visualizer on $(NUC) and restart the normal stack\n"
@@ -118,11 +138,17 @@ VIZ_OUT      := web/hud/public/viz
 
 WASM_BINDGEN_VERSION := $(shell awk '/^name = "wasm-bindgen"$$/ { getline; gsub(/"/, "", $$3); print $$3 }' Cargo.lock)
 
-BREW_PREFIX := $(shell brew --prefix 2>/dev/null)
 VKD3D_GEN   := $(VKD3D_SRC)/libs/vkd3d-shader/hlsl.tab.c
 
 web-deps:
+ifeq ($(UNAME),Darwin)
 	brew install llvm lld wasi-libc wasi-runtimes spirv-headers bison flex
+else
+	test -x $(WASI_SDK)/bin/clang || { mkdir -p $(DEPS) && rm -rf $(WASI_SDK) && \
+		curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-$(WASI_SDK_VERSION)/wasi-sdk-$(WASI_SDK_VERSION).0-$(WASI_SDK_ARCH)-linux.tar.gz | tar -xz -C $(DEPS) && \
+		mv $(DEPS)/wasi-sdk-$(WASI_SDK_VERSION).0-$(WASI_SDK_ARCH)-linux $(WASI_SDK); }
+	test -d $(DEPS)/SPIRV-Headers || git clone -q --depth 1 -b $(SPIRV_HEADERS) https://github.com/KhronosGroup/SPIRV-Headers $(DEPS)/SPIRV-Headers
+endif
 	rustup target add wasm32-unknown-unknown
 	cargo install wasm-bindgen-cli --version $(WASM_BINDGEN_VERSION) --locked
 	$(MAKE) $(VKD3D_GEN)
@@ -134,8 +160,8 @@ $(VKD3D_GEN): third_party/vkd3d.patch
 	patch -d $(VKD3D_SRC) -p1 < third_party/vkd3d.patch
 	echo '#define VKD3D_VCS_ID ""' > $(VKD3D_SRC)/include/private/vkd3d_version.h
 	cd $(VKD3D_SRC) && for g in preproc hlsl; do \
-		$(BREW_PREFIX)/opt/flex/bin/flex -o libs/vkd3d-shader/$$g.yy.c libs/vkd3d-shader/$$g.l && \
-		$(BREW_PREFIX)/opt/bison/bin/bison -d -o libs/vkd3d-shader/$$g.tab.c libs/vkd3d-shader/$$g.y || exit 1; \
+		$(FLEX) -o libs/vkd3d-shader/$$g.yy.c libs/vkd3d-shader/$$g.l && \
+		$(BISON) -d -o libs/vkd3d-shader/$$g.tab.c libs/vkd3d-shader/$$g.y || exit 1; \
 	done
 
 viz-web:
@@ -152,6 +178,7 @@ site-dev: viz-web web/site/node_modules
 	cd web/site && npm run dev
 
 SITE_HOST   ?= deadv1z.exe.xyz
+SITE_BRANCH ?= $(shell git rev-parse --abbrev-ref HEAD)
 SITE_SERVER := build/deadv1z
 
 site-server:
@@ -160,12 +187,19 @@ site-server:
 site-serve: site site-server
 	./$(SITE_SERVER) -site web/site/dist
 
-site-deploy: site
-	GOOS=linux GOARCH=amd64 go build -o build/deadv1z-linux ./web/server/cmd/server
-	rsync -a --delete web/site/dist/ $(SITE_HOST):site/
-	rsync -a build/deadv1z-linux $(SITE_HOST):bin/deadv1z
-	rsync -a web/server/deadv1z.service $(SITE_HOST):.config/systemd/user/deadv1z.service
-	ssh $(SITE_HOST) 'systemctl --user daemon-reload && systemctl --user disable --now v1z-site 2>/dev/null; systemctl --user enable deadv1z && systemctl --user restart deadv1z && systemctl --user is-active deadv1z'
+site-install: site
+	go build -o $(HOME)/bin/deadv1z.new ./web/server/cmd/server
+	rsync -a --delete web/site/dist/ $(HOME)/site/
+	mv $(HOME)/bin/deadv1z.new $(HOME)/bin/deadv1z
+	install -D -m 644 web/server/deadv1z.service $(HOME)/.config/systemd/user/deadv1z.service
+	systemctl --user daemon-reload
+	systemctl --user disable --now v1z-site 2>/dev/null || true
+	systemctl --user enable deadv1z
+	systemctl --user restart deadv1z
+	systemctl --user is-active deadv1z
+
+site-deploy:
+	ssh $(SITE_HOST) 'cd src/V1Z && git fetch -q origin $(SITE_BRANCH) && git checkout -q -B $(SITE_BRANCH) FETCH_HEAD && PATH=$$HOME/.local/node/bin:$$HOME/.cargo/bin:$$PATH make web-deps site-install'
 
 hud-web: web/hud/node_modules
 	cd web/hud && npm run build
