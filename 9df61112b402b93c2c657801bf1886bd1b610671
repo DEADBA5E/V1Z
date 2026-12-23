@@ -1,0 +1,42 @@
+{
+  "base": "5fa722f89c8fa3bb88188aa6c2fd7aa37f719707",
+  "commit": "3c10814b8342030089a482cdfeda79b95229fe0a",
+  "cost_usd": 1.2094303000000002,
+  "findings": [
+    {
+      "file": "Makefile",
+      "line": 162,
+      "message": "`make v1z-app` never sets CEF_PATH, so cargo first downloads CEF into target/ and then bundle.sh fails with \"set CEF_PATH\". The commit message promises it just works. bundle.sh could take the CEF directory the weblayer build script already exposes, or the Makefile could require and pass CEF_PATH.",
+      "severity": "advice"
+    },
+    {
+      "file": "Cargo.toml",
+      "line": 3,
+      "message": "weblayer sits under `crates/*`, so any workspace-wide `cargo build`, `test` or `clippy` builds cef-dll-sys, which downloads a large CEF archive and needs cmake, even though v1z only uses it behind the `cef` feature. Consider excluding the crate from default-members, or gating the dependency so non-CEF builds stay light.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/weblayer/src/lib.rs",
+      "line": 265,
+      "message": "`view_rect` reports the size captured when the layer opened, and `was_resized` is never called. After a window resize or a fullscreen change, the page keeps rendering at the old resolution and is stretched over the new output.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/weblayer/src/lib.rs",
+      "line": 49,
+      "message": "`std::env::set_var(\"DISPLAY\")` runs after the hub, link and HTTP threads have started. Any of those threads reading the environment at the same moment (getaddrinfo does) is undefined behavior. Pass DISPLAY to CEF explicitly, or set it before any threads spawn.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/weblayer/bundle.sh",
+      "line": 38,
+      "message": "`codesign ... \u003e/dev/null 2\u003e\u00261 || true` hides every signing failure. On Apple Silicon a bad signature only shows up later, as helper processes that crash or never start, with no hint that the bundle step failed.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This adds CEF web layers that draw over the visuals: a new weblayer crate, compositor layer slots, a HUD Web On/Off toggle, Xwayland startup on headless Linux, and a Mac .app bundle target. It looks sound overall. The main gaps are build and usability issues, not correctness bugs in the render path.",
+  "tree": "9df61112b402b93c2c657801bf1886bd1b610671",
+  "version": 1
+}
