@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { decode } from "@msgpack/msgpack";
 import { expect, test } from "vitest";
-import type { ServerMessage } from "./gen/protocol";
-import { HudMode, Level } from "./gen/protocol";
+import type { ServerMessage } from "@v1z/ui/gen/protocol";
+import { HudMode, Level } from "@v1z/ui/gen/protocol";
 import { decodeMessage, spectrum, waveform } from "./socket";
 
-const fixture = decode(readFileSync(new URL("./gen/fixture.msgpack", import.meta.url))) as ServerMessage[];
+const fixture = decode(readFileSync(new URL("../../ui/src/gen/fixture.msgpack", import.meta.url))) as ServerMessage[];
 
 test("decodes every message the Rust server encodes", () => {
   const [hello, state, patch, log, tele] = fixture;

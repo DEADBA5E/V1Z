@@ -16,6 +16,7 @@ export interface Viz {
   set_period_ms(ms: number): void;
   set_audio(left?: Uint8Array, right?: Uint8Array): void;
   set_look(viz: number, art: number, warp: number, grade: number, effect: number): void;
+  set_palette(name: string): void;
   add_artwork(name: string, bytes: Uint8Array): void;
   show_artwork(name: string): boolean;
   warp_source(): string;
@@ -29,7 +30,7 @@ export interface Module {
   add_file(path: string, data: Uint8Array): void;
   has_file(path: string): boolean;
   window_size(): number;
-  Viz: { create(canvas: HTMLCanvasElement, width: number, height: number, seed: number): Promise<Viz> };
+  Viz: { create(canvas: HTMLCanvasElement, width: number, height: number, seed: number): Promise<Viz>; palettes(): string[] };
 }
 
 export const BASE = import.meta.env.BASE_URL;

@@ -1,7 +1,6 @@
 import "@fontsource-variable/inter";
 import "./play.css";
-import { type Library, folderOf, loadLibrary, nameOf } from "./library";
-import { Picker } from "./picker";
+import { type Hud, type Library, LocalController, folderOf, loadLibrary, nameOf, reduce } from "@v1z/ui";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
 import { Renderer, supported } from "./renderer";
 import { Rings } from "./rings";
@@ -17,6 +16,10 @@ const play = $("[data-slot=play]");
 const screen = $("[data-slot=screen]");
 const statusLine = $("[data-slot=status]");
 const now = $("[data-slot=now]");
+const hud = $<Hud>("[data-slot=hud]");
+const mini = $<Hud>("[data-slot=mini]");
+const picker = document.querySelector("v1z-picker")!;
+const docked = matchMedia("(max-width: 720px) and (orientation: portrait)");
 
 const setStatus = (s: string) => {
   statusLine.textContent = s;
@@ -39,10 +42,8 @@ function wake() {
 wake.timer = 0 as ReturnType<typeof setTimeout> | number;
 
 function announce(preset: string) {
-  for (const k of ["now", "hud"]) {
-    $(`[data-slot=${k}-folder]`).textContent = folderOf(preset);
-    $(`[data-slot=${k}-name]`).textContent = nameOf(preset);
-  }
+  $("[data-slot=now-folder]").textContent = folderOf(preset);
+  $("[data-slot=now-name]").textContent = nameOf(preset);
   now.classList.add("is-shown");
   clearTimeout(announce.timer);
   announce.timer = setTimeout(() => now.classList.remove("is-shown"), NOW_MS);
@@ -60,33 +61,13 @@ function setMode(next: Mode) {
   wake();
 }
 
-function toggles(stack: Stack) {
-  const root = $("[data-slot=toggles]");
+function layers(stack: Stack) {
   const optional = stack.layers.filter((l) => !l.source);
-  const paint = () => {
-    for (const b of root.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String(stack.placement(b.dataset.layer!).visible));
+  const visible = () => optional.some((l) => stack.placement(l.id).visible);
+  const set = (on: boolean) => {
+    for (const l of optional) stack.set(l.id, { visible: on });
   };
-  root.replaceChildren(
-    ...optional.map((l) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.dataset.layer = l.id;
-      b.textContent = l.name;
-      b.title = `${l.name} layer (L)`;
-      b.addEventListener("click", () => {
-        stack.set(l.id, { visible: !stack.placement(l.id).visible });
-        paint();
-      });
-      return b;
-    }),
-  );
-  paint();
-  return () => {
-    const first = optional[0];
-    if (!first) return;
-    stack.set(first.id, { visible: !stack.placement(first.id).visible });
-    paint();
-  };
+  return { count: optional.length, set, visible };
 }
 
 declare global {
@@ -128,27 +109,49 @@ async function start() {
   stack.start();
   setStatus("");
   const renderer = stack.layers.find((l): l is Renderer => l instanceof Renderer);
-  const layer = toggles(stack);
   if (renderer && library) {
     api.preset = () => renderer.preset;
-    wire(await library, renderer, layer);
+    wire(await library, renderer, layers(stack));
   } else {
-    $("[data-slot=controls]").remove();
-    $("[data-slot=mini]").remove();
+    hud.hidden = true;
+    mini.hidden = true;
   }
   const info = (await navigator.gpu.requestAdapter())?.info;
   api.adapter = info ? [info.vendor, info.architecture, info.description].filter(Boolean).join(" ") : "";
   api.ready = true;
 }
 
-function wire(lib: Library, renderer: Renderer, layer: () => void) {
+function wire(lib: Library, renderer: Renderer, web: ReturnType<typeof layers>) {
   const known = new Set(lib.presets);
-  const picker = new Picker($("[data-slot=picker]"), lib);
   const leafIndex = new Map(lib.leaves.map((f, i) => [f.path, i]));
+  picker.library = lib;
+
+  const controller = new LocalController({ palettes: renderer.palettes(), web: web.visible(), web_layers: web.count }, (action, c) => {
+    const run: Record<string, () => unknown> = {
+      "preset.prev": () => step(-1),
+      "preset.next": () => step(1),
+      "preset.random": random,
+      "preset.load": () => {
+        void go(action.value as string);
+        if (matchMedia("(max-width: 720px)").matches) picker.close();
+      },
+    };
+    if (run[action.action]) return void run[action.action]();
+    const patch = reduce(c.state, action);
+    if (!patch) return;
+    c.update(patch);
+    renderer.look(c.state);
+    web.set(c.state.web);
+  });
+  hud.controller = controller;
+  mini.controller = controller;
+  const shape = () => (hud.shape = docked.matches ? "dock" : "float");
+  docked.addEventListener("change", shape);
+  shape();
 
   const go = async (preset: string) => {
     if (!known.has(preset) || !(await renderer.load(preset))) return;
-    picker.setCurrent(preset);
+    controller.update({ preset });
     announce(preset);
     history.replaceState(null, "", `#${preset.split("/").map(encodeURIComponent).join("/")}`);
   };
@@ -171,10 +174,6 @@ function wire(lib: Library, renderer: Renderer, layer: () => void) {
     if (!document.fullscreenElement && mode() !== "full") setMode("full");
   });
 
-  picker.onPick = (p) => {
-    void go(p);
-    if (matchMedia("(max-width: 720px)").matches) picker.close();
-  };
   renderer.onError = (preset, message, compile) => {
     console.warn(`${preset}: ${message}`);
     if (compile) picker.markBroken(preset);
@@ -183,14 +182,10 @@ function wire(lib: Library, renderer: Renderer, layer: () => void) {
   };
 
   const actions: Record<string, () => unknown> = {
-    prev: () => step(-1),
-    next: () => step(1),
-    random,
-    presets: () => picker.toggle(),
     compact: () => setMode("compact"),
     full: () => setMode("full"),
   };
-  for (const slot of ["controls", "mini"]) {
+  for (const slot of ["hud", "mini"]) {
     $(`[data-slot=${slot}]`).addEventListener("click", (e) => {
       const action = (e.target as HTMLElement).closest<HTMLElement>("[data-action]")?.dataset.action;
       if (action) void actions[action]?.();
@@ -199,7 +194,7 @@ function wire(lib: Library, renderer: Renderer, layer: () => void) {
 
   addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const typing = e.target instanceof HTMLInputElement;
+    const typing = e.composedPath()[0] instanceof HTMLInputElement;
     if (e.key === "Escape") {
       if (picker.isOpen) picker.close();
       return;
@@ -214,7 +209,7 @@ function wire(lib: Library, renderer: Renderer, layer: () => void) {
       p: () => picker.toggle(),
       f: fullscreen,
       h: cycle,
-      l: layer,
+      l: () => controller.send({ action: "web.enabled", value: !controller.state.web }),
       "/": () => picker.open(true),
     };
     const run = keys[e.key];

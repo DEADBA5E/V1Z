@@ -1,6 +1,6 @@
 import { bytes, loadRenderer, type Module, seed, type Viz } from "../viz";
 import type { Audio, Layer, LayerContext, LayerFrame } from "./layers";
-import { type Library, presetUrl, textureUrl } from "./library";
+import { type HudState, type Library, parsePalettes, presetUrl, textureUrl } from "@v1z/ui";
 
 const BLEND_SECONDS = 2.7;
 const FATAL_WINDOW_MS = 3000;
@@ -34,6 +34,7 @@ export class Renderer implements Layer {
   private intervals: number[] = [];
   private loaded = "";
   private loadedAt = 0;
+  private palette = "";
   private pending = "";
   private viz?: Viz;
   private wasm?: Module;
@@ -66,6 +67,19 @@ export class Renderer implements Layer {
 
   get preset() {
     return this.loaded;
+  }
+
+  palettes() {
+    return this.wasm ? parsePalettes(this.wasm.Viz.palettes()) : [];
+  }
+
+  look(s: Pick<HudState, "art_grade" | "art_opacity" | "art_palette" | "art_warp" | "viz_opacity">) {
+    if (!this.viz) return;
+    this.viz.set_look(s.viz_opacity, s.art_opacity, s.art_warp, s.art_grade, 0);
+    if (s.art_palette !== this.palette) {
+      this.palette = s.art_palette;
+      this.viz.set_palette(s.art_palette);
+    }
   }
 
   async load(preset: string): Promise<boolean> {

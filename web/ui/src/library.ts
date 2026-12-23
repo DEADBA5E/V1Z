@@ -1,4 +1,3 @@
-import { encodePath } from "../viz";
 
 export interface Folder {
   path: string;
@@ -10,6 +9,7 @@ export interface Folder {
 }
 
 export interface Library {
+  base: string;
   root: Folder;
   presets: string[];
   textures: string[];
@@ -17,21 +17,16 @@ export interface Library {
   leaves: Folder[];
 }
 
-export const presetUrl = (p: string) => `/library/presets/${encodePath(p)}.milk`;
-export const thumbUrl = (p: string) => `/library/thumbs/${encodePath(p)}.jpg`;
-export const textureUrl = (t: string) => `/library/textures/${encodeURIComponent(t)}`;
+export const LIBRARY = "/library";
+
+export const encodePath = (p: string) => p.split("/").map(encodeURIComponent).join("/");
+export const presetUrl = (p: string, base = LIBRARY) => `${base}/presets/${encodePath(p)}.milk`;
+export const thumbUrl = (p: string, base = LIBRARY) => `${base}/thumbs/${encodePath(p)}.jpg`;
+export const textureUrl = (t: string, base = LIBRARY) => `${base}/textures/${encodeURIComponent(t)}`;
 export const folderOf = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf("/")));
 export const nameOf = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
-export async function loadLibrary(): Promise<Library> {
-  let r: Response | undefined;
-  for (let attempt = 0; attempt < 20; attempt++) {
-    r = await fetch("/library/index.json");
-    if (r.status !== 503) break;
-    await new Promise((done) => setTimeout(done, 3000));
-  }
-  if (!r?.ok) throw new Error(`preset library: ${r?.status ?? "no response"}`);
-  const index: { presets: string[]; textures: string[] } = await r.json();
+export function buildLibrary(presets: string[], textures: string[] = [], base = LIBRARY): Library {
   const root: Folder = { path: "", name: "All presets", folders: [], presets: [], count: 0 };
   const folders = new Map([["", root]]);
   const folder = (path: string): Folder => {
@@ -43,7 +38,7 @@ export async function loadLibrary(): Promise<Library> {
     folders.set(path, f);
     return f;
   };
-  for (const p of index.presets) {
+  for (const p of presets) {
     const f = folder(folderOf(p));
     f.presets.push(p);
     for (let up: Folder | undefined = f; up; up = up.parent) up.count++;
@@ -54,7 +49,19 @@ export async function loadLibrary(): Promise<Library> {
     f.folders.forEach(walk);
   };
   walk(root);
-  return { root, presets: index.presets, textures: index.textures, folders, leaves };
+  return { base, root, presets, textures, folders, leaves };
+}
+
+export async function loadLibrary(base = LIBRARY): Promise<Library> {
+  let r: Response | undefined;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    r = await fetch(`${base}/index.json`);
+    if (r.status !== 503) break;
+    await new Promise((done) => setTimeout(done, 3000));
+  }
+  if (!r?.ok) throw new Error(`preset library: ${r?.status ?? "no response"}`);
+  const index: { presets: string[]; textures: string[] } = await r.json();
+  return buildLibrary(index.presets, index.textures, base);
 }
 
 export function search(lib: Library, query: string, limit: number): { results: string[]; total: number } {

@@ -1,6 +1,6 @@
 import { createEffect, createSignal, getOwner, on, runWithOwner } from "solid-js";
-import type { AudioWindow, Telemetry } from "./gen/protocol";
-import { ArtEffect } from "./gen/protocol";
+import type { AudioWindow, Telemetry } from "@v1z/ui/gen/protocol";
+import { ArtEffect } from "@v1z/ui/gen/protocol";
 import type { Connection } from "./socket";
 
 const ROOT = "/milkdrop";

@@ -44,28 +44,13 @@
             </div>
           </div>
 
-          <form class="hud" data-slot="faders" data-for="hero" aria-label="Live demo controls">
-            <div class="hud-head">
+          <v1z-hud class="hud" data-slot="hud" data-for="hero" shape="card" aria-label="Live demo controls">
+            <div class="hud-head" slot="title">
               <span class="hud-live"><span class="dot"></span>Live</span>
               <span class="meters" aria-hidden="true"><i data-meter="bass"></i><i data-meter="mid"></i><i data-meter="treb"></i></span>
             </div>
-            <div class="hud-preset">
-              <button type="button" class="hud-step" data-preset="-1" aria-label="Previous preset">‹</button>
-              <span class="hud-name" data-slot="hud-preset">Royal - Mashup (461)</span>
-              <button type="button" class="hud-step" data-preset="1" aria-label="Next preset">›</button>
-            </div>
-            <label>Viz<input type="range" name="viz" min="0" max="1" step="0.01" /></label>
-            <label>Art<input type="range" name="art" min="0" max="1" step="0.01" /></label>
-            <label>Warp<input type="range" name="warp" min="0.05" max="1.5" step="0.01" /></label>
-            <div class="hud-themes" role="radiogroup" aria-label="Color">
-              <span>Color</span>
-              <button type="button" role="radio" data-theme="">Off</button>
-              <button type="button" role="radio" data-theme="neon" aria-label="Neon"><i style="--a: #ff3d9a; --b: #8b5cff; --c: #3de0ff"></i></button>
-              <button type="button" role="radio" data-theme="sunset" aria-label="Sunset"><i style="--a: #ff3d6e; --b: #ff8a3d; --c: #ffd23d"></i></button>
-              <button type="button" role="radio" data-theme="acid" aria-label="Acid"><i style="--a: #00b3ff; --b: #1affb2; --c: #c6ff1a"></i></button>
-            </div>
             <p class="hud-status" data-slot="hud-status"></p>
-          </form>
+          </v1z-hud>
         </div>
         <div class="crowd" role="region" aria-label="Used by" data-slot="crowd">
           <p class="crowd-label">Used by&hellip;</p>
@@ -126,20 +111,9 @@
               <div class="steps-visual" style="order: 7" data-slot="steps-visual">
                 <div class="stage screen" data-scene="control">
                   <img class="poster" src="/posters/control.jpg" alt="" loading="lazy" />
-                  <form class="phone" data-slot="faders" data-for="control" aria-label="Remote control">
-                    <div class="phone-head"><b>DEADV1Z</b><span>Main room</span></div>
-                    <label>Viz<input type="range" name="viz" min="0" max="1" step="0.01" /></label>
-                    <label>Art<input type="range" name="art" min="0" max="1" step="0.01" /></label>
-                    <label>Warp<input type="range" name="warp" min="0" max="1.5" step="0.01" /></label>
-                    <label>Grade<input type="range" name="grade" min="0" max="1" step="0.01" /></label>
-                    <div class="phone-effects" role="group" aria-label="Effect">
-                      <button type="button" data-effect="0">None</button>
-                      <button type="button" data-effect="1">Vinyl</button>
-                      <button type="button" data-effect="2">VHS</button>
-                      <button type="button" data-effect="4">Pixel</button>
-                      <button type="button" data-effect="5">ASCII</button>
-                    </div>
-                  </form>
+                  <v1z-hud class="phone" data-slot="hud" data-for="control" shape="remote" aria-label="Remote control">
+                    <div class="phone-head" slot="title"><b>DEADV1Z</b><span>Main room</span></div>
+                  </v1z-hud>
                 </div>
               </div>
             </div>

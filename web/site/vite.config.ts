@@ -56,10 +56,11 @@ function renderer(): Plugin {
 
 export default defineConfig({
   plugins: [renderer()],
+  resolve: { alias: { "@v1z/ui": path.resolve(__dirname, "../ui/src") } },
   build: {
     target: "es2022",
     assetsInlineLimit: 0,
     rolldownOptions: { input: { main: path.join(__dirname, "index.html"), play: path.join(__dirname, "play/index.html") } },
   },
-  server: { proxy: { "/library": process.env.V1Z_SERVER ?? "http://127.0.0.1:8000" } },
+  server: { proxy: { "/library": { target: process.env.V1Z_SERVER ?? "http://127.0.0.1:8000", changeOrigin: true } } },
 });
