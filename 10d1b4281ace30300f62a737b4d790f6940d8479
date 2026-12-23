@@ -1,0 +1,24 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "4217a3947ae3b37cd7f21013e895083a1b361a7e",
+  "cost_usd": 0.6957097999999999,
+  "findings": [
+    {
+      "file": "web/site/src/play/layers.ts",
+      "line": 140,
+      "message": "`pick` uses `Number(v)` to read each band, and `Number(null)` is 0. A native host that sends `{bass: null}` for a missing band therefore sets that band to 0 instead of keeping the last value, and the layers drop to silence. Checking `typeof v === \"number\" \u0026\u0026 Number.isFinite(v)` keeps the fallback for null as well.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/server/library/library.go",
+      "line": 75,
+      "message": "`Close` only closes a pack that has already been stored. If shutdown happens while `load` is still running, `load` stores a newly opened `zip.ReadCloser` after `Close` has returned, so that file is never closed and the Library is open again after Close. This is harmless at process exit, but it breaks Close's contract for anything that reuses the Library. A closed flag that `load` checks before storing the pack would fix it.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "The range adds the Go site and preset-library server, the /play layer-stack visualizer with embed and feed hooks, and Linux and VM build and deploy support. It looks sound and the server side is well tested; I found two small edge cases, and neither should block it.",
+  "tree": "10d1b4281ace30300f62a737b4d790f6940d8479",
+  "version": 1
+}
