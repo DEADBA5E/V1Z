@@ -8,7 +8,7 @@ const PERIOD_SAMPLES = 120;
 
 export function supported(): string {
   if (!window.isSecureContext) return "The visuals need HTTPS.";
-  if (!("gpu" in navigator)) return "This browser doesn't support WebGPU. Try a recent Chrome, Edge or Safari.";
+  if (!navigator.gpu) return "This browser doesn't support WebGPU. Try a recent Chrome, Edge or Safari.";
   return "";
 }
 
