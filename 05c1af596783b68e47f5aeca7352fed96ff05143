@@ -1,0 +1,36 @@
+{
+  "base": "921ad1cf04ec47ddd4bb731f0744ce03f4072e9d",
+  "commit": "87869c0e6c565360148f672f7ad38b2f4f3b7d95",
+  "cost_usd": 0.8516638999999999,
+  "findings": [
+    {
+      "file": "README.md",
+      "line": 1,
+      "message": "The rewrite deletes every backend/frontend build, deploy, rollback and API instruction, plus the Development section (god hooks install, god review, god push). backend/ and frontend/ are still in the tree and AGENTS.md requires god push, so nothing explains how to build, deploy or contribute to them anymore. Move the pipeline explainer to crates/milkdrop or docs/, or keep a short section for the Go and Swift apps.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/milkdrop/examples/md-stages.rs",
+      "line": 107,
+      "message": "Stages::find needs at least one pass smaller than the screen, and a VS1 pass between the blurs and the composite. MilkDrop only runs blurs that a shader uses, so a preset without shader blurs, or one that draws no shapes or waves, stops with \"unexpected passes\". That contradicts the commit message's claim that md-stages \"can capture any preset\": either handle those cases (empty blur tile, or reuse the warped tile as drawn) or narrow the claim.",
+      "severity": "advice"
+    },
+    {
+      "file": "docs/pipeline.gif",
+      "line": 0,
+      "message": "This adds a 12 MB binary to git history, and every `make pipeline-gif` rerun adds another 12 MB that clones keep forever. Shrink it (fewer frames, smaller size or fewer colours), store it with Git LFS, or host it outside the repo.",
+      "severity": "advice"
+    },
+    {
+      "file": "87869c0",
+      "line": 0,
+      "message": "The title's area is crates/milkdrop, but most of the change replaces the repository's root README and adds a root Makefile target. The message also doesn't say that the backend/frontend usage docs were removed, which readers of the release notes would need to know.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This commit adds a frame-tapping hook to the wgpu draw replay, a new md-stages example, a `make pipeline-gif` target and a 12 MB GIF, and rewrites the root README as a walkthrough of the MilkDrop pipeline. The tap code only runs when it is switched on and is safe, but the README rewrite deletes docs that are still needed and the example fails on presets that skip stages.",
+  "tree": "05c1af596783b68e47f5aeca7352fed96ff05143",
+  "version": 1
+}
