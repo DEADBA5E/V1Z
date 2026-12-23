@@ -82,7 +82,7 @@ export class Renderer implements Layer {
       this.loadedAt = performance.now();
       return true;
     } catch (e) {
-      this.onError?.(preset, String(e), false);
+      if (this.pending === preset) this.onError?.(preset, String(e), false);
       return false;
     } finally {
       if (this.pending === preset) this.pending = "";
