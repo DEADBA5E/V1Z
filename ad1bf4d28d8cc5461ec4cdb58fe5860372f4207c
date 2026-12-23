@@ -1,0 +1,24 @@
+{
+  "base": "5fa722f89c8fa3bb88188aa6c2fd7aa37f719707",
+  "commit": "bfa0bf3955259ddad2007352938a5818a30624bf",
+  "cost_usd": 0.6650164000000001,
+  "findings": [
+    {
+      "file": "spikes/cef-layer/src/main.rs",
+      "line": 476,
+      "message": "If `run` fails after the browser exists (for example `md.frame`, a poll timeout or `save`), `main` calls `shutdown()` while the browser is still open. CEF asserts or crashes when shut down with open browsers, so the real error gets buried under a CEF crash. Close the browser and pump the message loop on the error path too, for example with a guard that does it on drop.",
+      "severity": "advice"
+    },
+    {
+      "file": "spikes/cef-layer/src/main.rs",
+      "line": 108,
+      "message": "If the 1 s poll in `copy` times out, `accept` records an error and returns while the GPU may still be reading CEF's shared texture. CEF only guarantees that texture until the callback returns, so the next frame can overwrite or free it mid-copy. Because the reused `owned` texture stays in `paint.texture`, a half-written frame can then be composited. Treat a timeout as fatal or drop the cached texture.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds the cef-layer spike, which renders a web page off-screen with CEF and blends it over native MilkDrop, using dma-buf import on Linux and IOSurface→Metal on macOS, plus a script that builds the macOS .app bundle. It is self-contained under spikes/ and looks sound for a spike; I found two minor error-path issues.",
+  "tree": "ad1bf4d28d8cc5461ec4cdb58fe5860372f4207c",
+  "version": 1
+}
