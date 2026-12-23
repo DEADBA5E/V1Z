@@ -64,11 +64,17 @@ svg {
   color-scheme: normal;
 }
 
-.is-embed .controls,
+.is-embed .hud,
+.is-embed .mini,
 .is-embed .picker,
 .is-embed .now,
 .is-embed .status {
   display: none;
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
 }
 
 .screen {
@@ -90,7 +96,8 @@ svg {
   display: block;
 }
 
-.play.is-idle .screen {
+.play.is-idle .screen,
+.play[data-mode="hidden"] .screen {
   cursor: none;
 }
 
@@ -139,11 +146,36 @@ svg {
   overflow-wrap: anywhere;
 }
 
-.controls {
+.hud {
   position: absolute;
   left: 50%;
   bottom: calc(1.25rem + var(--safe-b));
   translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  transition:
+    opacity 0.4s var(--ease),
+    translate 0.4s var(--ease);
+}
+
+.play.is-idle .hud {
+  opacity: 0;
+  translate: -50% 0.75rem;
+  pointer-events: none;
+}
+
+.play:not([data-mode="full"]) .hud {
+  display: none;
+}
+
+.hud-now {
+  display: none;
+}
+
+.controls,
+.toggles,
+.mini {
   display: flex;
   gap: 0.25rem;
   padding: 0.3rem;
@@ -152,18 +184,36 @@ svg {
   background: var(--glass);
   backdrop-filter: blur(18px) saturate(1.4);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
+}
+
+.toggles:empty {
+  display: none;
+}
+
+.mini {
+  position: absolute;
+  right: calc(1rem + var(--safe-r));
+  bottom: calc(1rem + var(--safe-b));
   transition:
     opacity 0.4s var(--ease),
     translate 0.4s var(--ease);
 }
 
-.play.is-idle .controls {
+.play[data-mode="full"] .mini,
+.play[data-mode="hidden"] .mini,
+.play.is-idle .mini {
   opacity: 0;
-  translate: -50% 0.75rem;
+  translate: 0 0.75rem;
   pointer-events: none;
 }
 
-.controls button {
+.play[data-mode="full"] .mini {
+  visibility: hidden;
+}
+
+.controls button,
+.toggles button,
+.mini button {
   display: grid;
   place-items: center;
   min-width: 2.75rem;
@@ -174,13 +224,28 @@ svg {
   background: transparent;
 }
 
-.controls button.label {
+.controls button.label,
+.toggles button {
   padding: 0 1.1rem;
   font-weight: 600;
 }
 
+.toggles button {
+  color: var(--dim);
+}
+
+.toggles button[aria-pressed="true"] {
+  color: var(--fg);
+  background: rgb(61 224 255 / 0.18);
+  box-shadow: inset 0 0 0 1px rgb(61 224 255 / 0.5);
+}
+
 .controls button:hover,
-.controls button:focus-visible {
+.controls button:focus-visible,
+.toggles button:hover,
+.toggles button:focus-visible,
+.mini button:hover,
+.mini button:focus-visible {
   background: rgb(255 255 255 / 0.1);
   outline: none;
 }
@@ -414,10 +479,91 @@ svg {
   }
 }
 
+@media (max-width: 720px) and (orientation: portrait) {
+  .play[data-mode="full"] {
+    display: flex;
+    flex-direction: column;
+    padding-top: var(--safe-t);
+  }
+
+  .play[data-mode="full"] .stage {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    flex: none;
+  }
+
+  .play[data-mode="full"] .now {
+    display: none;
+  }
+
+  .play[data-mode="full"] .hud,
+  .play[data-mode="full"].is-idle .hud {
+    position: static;
+    translate: none;
+    opacity: 1;
+    pointer-events: auto;
+    flex: 1;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 1rem;
+    padding: 1.25rem calc(1rem + var(--safe-r)) calc(1rem + var(--safe-b)) calc(1rem + var(--safe-l));
+    overflow-y: auto;
+  }
+
+  .play[data-mode="full"] .hud-now {
+    display: grid;
+    gap: 0.15rem;
+    margin: 0;
+    min-height: 3rem;
+  }
+
+  .hud-now span {
+    font-size: 0.8rem;
+    color: var(--dim);
+    letter-spacing: 0.04em;
+  }
+
+  .hud-now b {
+    font-weight: 600;
+    font-size: 1.15rem;
+    overflow-wrap: anywhere;
+  }
+
+  .play[data-mode="full"] .controls {
+    justify-content: space-between;
+    border-radius: 1.25rem;
+  }
+
+  .play[data-mode="full"] .controls button {
+    flex: 1;
+    height: 3.25rem;
+  }
+
+  .play[data-mode="full"] .toggles {
+    border-radius: 1.25rem;
+    flex-wrap: wrap;
+  }
+
+  .play[data-mode="full"] .toggles button {
+    flex: 1;
+    height: 3rem;
+  }
+
+  .play[data-mode="full"] .picker {
+    top: calc(var(--safe-t) + 100vw * 9 / 16);
+    height: auto;
+    border-radius: 1.25rem 1.25rem 0 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .picker,
   .now,
-  .controls {
+  .hud,
+  .mini {
     transition: none;
   }
 }

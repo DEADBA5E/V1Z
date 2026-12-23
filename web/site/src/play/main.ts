@@ -7,6 +7,8 @@ import { Renderer, supported } from "./renderer";
 import { Rings } from "./rings";
 
 const IDLE_MS = 3000;
+const MODES = ["full", "compact", "hidden"] as const;
+type Mode = (typeof MODES)[number];
 const NOW_MS = 4000;
 const SWIPE_PX = 50;
 
@@ -37,13 +39,55 @@ function wake() {
 wake.timer = 0 as ReturnType<typeof setTimeout> | number;
 
 function announce(preset: string) {
-  $("[data-slot=now-folder]").textContent = folderOf(preset);
-  $("[data-slot=now-name]").textContent = nameOf(preset);
+  for (const k of ["now", "hud"]) {
+    $(`[data-slot=${k}-folder]`).textContent = folderOf(preset);
+    $(`[data-slot=${k}-name]`).textContent = nameOf(preset);
+  }
   now.classList.add("is-shown");
   clearTimeout(announce.timer);
   announce.timer = setTimeout(() => now.classList.remove("is-shown"), NOW_MS);
 }
 announce.timer = 0 as ReturnType<typeof setTimeout> | number;
+
+const mode = () => play.dataset.mode as Mode;
+
+function setMode(next: Mode) {
+  if (next === mode()) return;
+  play.dataset.mode = next;
+  const full = next === "full";
+  if (full && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  if (!full && !document.fullscreenElement && play.requestFullscreen) void play.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+  wake();
+}
+
+function toggles(stack: Stack) {
+  const root = $("[data-slot=toggles]");
+  const optional = stack.layers.filter((l) => !l.source);
+  const paint = () => {
+    for (const b of root.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String(stack.placement(b.dataset.layer!).visible));
+  };
+  root.replaceChildren(
+    ...optional.map((l) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.layer = l.id;
+      b.textContent = l.name;
+      b.title = `${l.name} layer (L)`;
+      b.addEventListener("click", () => {
+        stack.set(l.id, { visible: !stack.placement(l.id).visible });
+        paint();
+      });
+      return b;
+    }),
+  );
+  paint();
+  return () => {
+    const first = optional[0];
+    if (!first) return;
+    stack.set(first.id, { visible: !stack.placement(first.id).visible });
+    paint();
+  };
+}
 
 declare global {
   interface Window {
@@ -59,15 +103,15 @@ async function start() {
     setStatus(unsupported);
     return;
   }
-  const specs = parseLayers(query.get("layers"), [{ id: "milkdrop" }]);
+  const specs = parseLayers(query.get("layers"), [{ id: "milkdrop" }, { blend: "screen", id: "rings", opacity: 0.8, visible: false }]);
   const library = specs.some((s) => s.id === "milkdrop") ? loadLibrary() : undefined;
   const make: Record<string, () => Layer> = {
     milkdrop: () => new Renderer(library!, setStatus),
     rings: () => new Rings(),
   };
   const stack = new Stack(screen);
-  const play = { adapter: "", feed: (bands: Partial<Bands>) => stack.feed(bands), preset: () => "", ready: false, stack, stats: stack.stats };
-  window.__play = play;
+  const api = { adapter: "", feed: (bands: Partial<Bands>) => stack.feed(bands), preset: () => "", ready: false, stack, stats: stack.stats };
+  window.__play = api;
   for (const spec of specs) {
     const create = make[spec.id];
     if (!create) {
@@ -84,18 +128,20 @@ async function start() {
   stack.start();
   setStatus("");
   const renderer = stack.layers.find((l): l is Renderer => l instanceof Renderer);
+  const layer = toggles(stack);
   if (renderer && library) {
-    play.preset = () => renderer.preset;
-    wire(await library, renderer);
+    api.preset = () => renderer.preset;
+    wire(await library, renderer, layer);
   } else {
     $("[data-slot=controls]").remove();
+    $("[data-slot=mini]").remove();
   }
   const info = (await navigator.gpu.requestAdapter())?.info;
-  play.adapter = info ? [info.vendor, info.architecture, info.description].filter(Boolean).join(" ") : "";
-  play.ready = true;
+  api.adapter = info ? [info.vendor, info.architecture, info.description].filter(Boolean).join(" ") : "";
+  api.ready = true;
 }
 
-function wire(lib: Library, renderer: Renderer) {
+function wire(lib: Library, renderer: Renderer, layer: () => void) {
   const known = new Set(lib.presets);
   const picker = new Picker($("[data-slot=picker]"), lib);
   const leafIndex = new Map(lib.leaves.map((f, i) => [f.path, i]));
@@ -119,10 +165,11 @@ function wire(lib: Library, renderer: Renderer) {
     const next = lib.leaves[(at + by + lib.leaves.length) % lib.leaves.length];
     return go(next.presets[0]);
   };
-  const fullscreen = () => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void play.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
-  };
+  const fullscreen = () => setMode(mode() === "full" ? "compact" : "full");
+  const cycle = () => setMode(MODES[(MODES.indexOf(mode()) + 1) % MODES.length]);
+  addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement && mode() !== "full") setMode("full");
+  });
 
   picker.onPick = (p) => {
     void go(p);
@@ -140,12 +187,15 @@ function wire(lib: Library, renderer: Renderer) {
     next: () => step(1),
     random,
     presets: () => picker.toggle(),
-    fullscreen,
+    compact: () => setMode("compact"),
+    full: () => setMode("full"),
   };
-  $("[data-slot=controls]").addEventListener("click", (e) => {
-    const action = (e.target as HTMLElement).closest<HTMLElement>("[data-action]")?.dataset.action;
-    if (action) void actions[action]?.();
-  });
+  for (const slot of ["controls", "mini"]) {
+    $(`[data-slot=${slot}]`).addEventListener("click", (e) => {
+      const action = (e.target as HTMLElement).closest<HTMLElement>("[data-action]")?.dataset.action;
+      if (action) void actions[action]?.();
+    });
+  }
 
   addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -162,6 +212,9 @@ function wire(lib: Library, renderer: Renderer) {
       ArrowDown: () => jump(1),
       " ": random,
       p: () => picker.toggle(),
+      f: fullscreen,
+      h: cycle,
+      l: layer,
       "/": () => picker.open(true),
     };
     const run = keys[e.key];
@@ -170,19 +223,24 @@ function wire(lib: Library, renderer: Renderer) {
     void run();
   });
 
-  let down: { x: number; y: number; id: number } | undefined;
+  let down: { idle: boolean; x: number; y: number; id: number } | undefined;
   screen.addEventListener("pointerdown", (e) => {
-    down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    down = { idle: play.classList.contains("is-idle"), x: e.clientX, y: e.clientY, id: e.pointerId };
   });
   screen.addEventListener("pointerup", (e) => {
     if (!down || down.id !== e.pointerId) return;
     const dx = e.clientX - down.x;
     const dy = e.clientY - down.y;
+    const idle = down.idle;
     down = undefined;
     if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) void step(dx < 0 ? 1 : -1);
     else if (-dy > SWIPE_PX) picker.open();
     else if (picker.isOpen) picker.close();
-    else if (e.pointerType !== "mouse") play.classList.toggle("is-idle");
+    else if (mode() === "hidden") setMode("compact");
+    else if (e.pointerType !== "mouse") {
+      wake();
+      if (!idle) play.classList.add("is-idle");
+    }
   });
   screen.addEventListener("dblclick", fullscreen);
   for (const type of ["pointermove", "keydown"]) addEventListener(type, wake, { passive: true });

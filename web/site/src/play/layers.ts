@@ -123,6 +123,10 @@ export class Stack {
     this.place(entry);
   }
 
+  placement(id: string): Placement {
+    return { ...this.find(id).placement };
+  }
+
   set(id: string, placement: Partial<Placement>) {
     const entry = this.find(id);
     entry.placement = { ...entry.placement, ...placement };

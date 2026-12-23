@@ -14,25 +14,42 @@
     <script type="module" src="/src/play/main.ts"></script>
   </head>
   <body>
-    <main class="play" data-slot="play">
-      <div class="screen" data-slot="screen"></div>
-      <p class="status" data-slot="status" role="status">Loading the renderer…</p>
-      <p class="now" data-slot="now" aria-live="polite"><span data-slot="now-folder"></span><b data-slot="now-name"></b></p>
-      <nav class="controls" data-slot="controls" aria-label="Playback">
-        <button type="button" data-action="prev" aria-label="Previous preset" title="Previous (←)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" /></svg>
-        </button>
-        <button type="button" class="label" data-action="presets" title="Presets (P)">Presets</button>
-        <button type="button" data-action="random" aria-label="Random preset" title="Random (Space)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3-1.5 4-3.5M13 9.5c1-2 2-2.5 4-2.5h3M18 4l3 3-3 3M18 14l3 3-3 3" /></svg>
-        </button>
-        <button type="button" data-action="next" aria-label="Next preset" title="Next (→)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
-        </button>
-        <button type="button" data-action="fullscreen" aria-label="Full screen" title="Full screen">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
-        </button>
-      </nav>
+    <main class="play" data-slot="play" data-mode="full">
+      <div class="stage">
+        <div class="screen" data-slot="screen"></div>
+        <p class="status" data-slot="status" role="status">Loading the renderer…</p>
+        <p class="now" data-slot="now" aria-live="polite"><span data-slot="now-folder"></span><b data-slot="now-name"></b></p>
+        <nav class="mini" data-slot="mini" aria-label="Compact playback">
+          <button type="button" data-action="prev" aria-label="Previous preset" title="Previous (←)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" /></svg>
+          </button>
+          <button type="button" data-action="next" aria-label="Next preset" title="Next (→)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+          </button>
+          <button type="button" data-action="full" aria-label="Exit full screen" title="Exit full screen (F)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" /></svg>
+          </button>
+        </nav>
+      </div>
+      <section class="hud" data-slot="hud" aria-label="Controls">
+        <p class="hud-now"><span data-slot="hud-folder"></span><b data-slot="hud-name">—</b></p>
+        <nav class="controls" data-slot="controls" aria-label="Playback">
+          <button type="button" data-action="prev" aria-label="Previous preset" title="Previous (←)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" /></svg>
+          </button>
+          <button type="button" class="label" data-action="presets" title="Presets (P)">Presets</button>
+          <button type="button" data-action="random" aria-label="Random preset" title="Random (Space)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3-1.5 4-3.5M13 9.5c1-2 2-2.5 4-2.5h3M18 4l3 3-3 3M18 14l3 3-3 3" /></svg>
+          </button>
+          <button type="button" data-action="next" aria-label="Next preset" title="Next (→)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+          </button>
+          <button type="button" data-action="compact" aria-label="Full screen" title="Full screen (F)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
+          </button>
+        </nav>
+        <div class="toggles" data-slot="toggles" aria-label="Layers"></div>
+      </section>
       <aside class="picker" data-slot="picker" aria-label="Presets" inert>
         <header class="picker-head">
           <input type="search" data-slot="search" placeholder="Search presets" autocomplete="off" spellcheck="false" enterkeyhint="search" />
