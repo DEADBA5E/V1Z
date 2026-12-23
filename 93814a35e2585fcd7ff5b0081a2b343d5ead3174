@@ -1,0 +1,30 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "309c997b09a1d504632912ee4e595f84ba6711d3",
+  "cost_usd": 0.5919941,
+  "findings": [
+    {
+      "file": "web/server/library/library.go",
+      "line": 91,
+      "message": "Cache-Control: public, max-age=86400 is set before the entry lookup, so 404s and the 500 'unreadable library entry' response are also cached publicly for a day. A transient read error, or a preset missing from an older pack, then stays broken for browsers and proxies after the server recovers. Set the header only on the success paths.",
+      "severity": "advice"
+    },
+    {
+      "file": "Makefile",
+      "line": 203,
+      "message": "The guard only rejects a detached HEAD. It doesn't check that the local branch has been pushed. With unpushed commits, the VM quietly fetches and deploys the older origin version while `make site-deploy` reports success. Comparing `git rev-parse @` with `git rev-parse @{u}`, or with `git ls-remote origin $(SITE_BRANCH)`, would catch this.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/renderer.ts",
+      "line": 56,
+      "message": "Before the first frame, /play downloads every texture in the library index in one unbounded Promise.all, on top of the manifest textures loadRenderer already fetches. On phones and slow connections, startup waits for the whole texture set and fires hundreds of requests at once. Consider loading textures lazily when a preset needs them, or capping concurrency.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This range adds the Go server that hosts the site and the Cream of the Crop library, the /play browser app, and Linux toolchain and VM deploy targets. It looks safe to ship. I found nothing blocking, only a few edge cases worth tightening.",
+  "tree": "93814a35e2585fcd7ff5b0081a2b343d5ead3174",
+  "version": 1
+}
