@@ -1,0 +1,36 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "5192d2dbdad739f7bf88b97a483e4c2cf900086f",
+  "cost_usd": 0.6017045999999999,
+  "findings": [
+    {
+      "file": "Makefile",
+      "line": 181,
+      "message": "SITE_BRANCH comes from `git rev-parse --abbrev-ref HEAD`, which prints `HEAD` on a detached checkout. site-deploy then fetches origin's default branch and runs `git checkout -B HEAD`, which git rejects. Fail early when SITE_BRANCH is HEAD, or deploy a commit hash instead.",
+      "severity": "advice"
+    },
+    {
+      "file": "Makefile",
+      "line": 54,
+      "message": "WASI_BUILTINS uses `$(wildcard $(WASI_SDK)/lib/clang/*/...)`, and make expands it for every recipe's environment, starting with web-deps before wasi-sdk is downloaded. GNU make caches directory lookups, so on a fresh VM `make web-deps site-install` can export an empty WASI_BUILTINS. build.rs then gets an empty link-search path and clang_rt.builtins fails to link. Derive the path from the pinned wasi-sdk version, or resolve it inside build.rs.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/milkdrop/build.rs",
+      "line": 172,
+      "message": "`sysroot/lib/wasm32-wasip1` is still searched before WASI_CXX_LIBS (`.../noeh` on Linux). If wasi-sdk also ships a libc++.a in the sysroot directory, the linker picks that one, so the no-exceptions variant is never used even though the code is compiled with -fno-exceptions. Put the C++ library directory first in the search order.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/server/library/library.go",
+      "line": 247,
+      "message": "Extensions are matched case-insensitively, but the original name is used as the key (`presets/X.MILK`) while the index drops the extension. The client always requests `\u003cname\u003e.milk` and `\u003cname\u003e.jpg`, so any preset with an uppercase extension is listed in the index but returns 404. Store the key with the normalized extension, and add a test for it.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change adds a Go server for the site and the preset library, a /play browser app, and Linux builds and VM deploys for the WebAssembly renderer. The server and frontend look sound. The new Makefile deploy path has a few edge cases that can break a deploy.",
+  "tree": "30cb7ca1f2f2fd441d31ca0c0a28a0d25eb4e826",
+  "version": 1
+}
