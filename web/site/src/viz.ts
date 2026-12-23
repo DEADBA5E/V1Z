@@ -21,6 +21,7 @@ export interface Viz {
   warp_source(): string;
   messages(): string[];
   frame(): Frame;
+  free(): void;
 }
 
 export interface Module {

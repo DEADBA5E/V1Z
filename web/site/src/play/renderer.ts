@@ -1,8 +1,8 @@
 import { bytes, loadRenderer, type Module, seed, type Viz } from "../viz";
+import type { Audio, Layer, LayerContext, LayerFrame } from "./layers";
 import { type Library, presetUrl, textureUrl } from "./library";
 
 const BLEND_SECONDS = 2.7;
-const MAX_DPR = 2;
 const FATAL_WINDOW_MS = 3000;
 const PERIOD_SAMPLES = 120;
 
@@ -22,36 +22,31 @@ function sceneSize(canvas: HTMLCanvasElement): [number, number] {
   return [even(w * k), even(h * k)];
 }
 
-export class Renderer {
-  onError?: (preset: string, message: string, compile: boolean) => void;
-  onFrame?: (fps: number) => void;
+export class Renderer implements Layer {
+  readonly id = "milkdrop";
+  readonly name = "MilkDrop";
+  readonly params = [];
 
+  onError?: (preset: string, message: string, compile: boolean) => void;
+  scene: [number, number] = [0, 0];
+
+  private intervals: number[] = [];
   private loaded = "";
   private loadedAt = 0;
   private pending = "";
-  private fps = 0;
-  private intervals: number[] = [];
+  private viz?: Viz;
+  private wasm?: Module;
 
-  private constructor(
-    private canvas: HTMLCanvasElement,
-    private wasm: Module,
-    private viz: Viz,
-    readonly scene: [number, number],
-  ) {
-    new ResizeObserver(() => this.fit()).observe(canvas);
-    viz.set_look(1, 0, 0, 0, 0);
-    const tick = () => {
-      requestAnimationFrame(tick);
-      this.tick();
-    };
-    requestAnimationFrame(tick);
-  }
+  constructor(
+    private lib: Promise<Library>,
+    private status: (s: string) => void,
+  ) {}
 
-  static async create(canvas: HTMLCanvasElement, lib: Promise<Library>, status: (s: string) => void): Promise<Renderer> {
-    status("Loading the renderer…");
+  async init({ canvas }: LayerContext) {
+    this.status("Loading the renderer…");
     const wasm = await loadRenderer();
-    status("Loading textures…");
-    const { textures } = await lib;
+    this.status("Loading textures…");
+    const { textures } = await this.lib;
     await Promise.all(
       textures.map(async (t) => {
         try {
@@ -61,14 +56,11 @@ export class Renderer {
         }
       }),
     );
-    status("Starting WebGPU…");
-    fitCanvas(canvas);
-    const scene = sceneSize(canvas);
-    return new Renderer(canvas, wasm, await wasm.Viz.create(canvas, scene[0], scene[1], seed()), scene);
-  }
-
-  get adapter() {
-    return this.viz.adapter();
+    this.status("Starting WebGPU…");
+    this.scene = sceneSize(canvas);
+    this.viz = await wasm.Viz.create(canvas, this.scene[0], this.scene[1], seed());
+    this.viz.set_look(1, 0, 0, 0, 0);
+    this.wasm = wasm;
   }
 
   get preset() {
@@ -76,13 +68,15 @@ export class Renderer {
   }
 
   async load(preset: string): Promise<boolean> {
+    const { viz, wasm } = this;
+    if (!viz || !wasm) return false;
     if (preset === this.loaded && !this.pending) return true;
     this.pending = preset;
     const path = `/presets/${preset}.milk`;
     try {
-      if (!this.wasm.has_file(path)) this.wasm.add_file(path, await bytes(presetUrl(preset)));
+      if (!wasm.has_file(path)) wasm.add_file(path, await bytes(presetUrl(preset)));
       if (this.pending !== preset) return false;
-      this.viz.load(path, this.loaded ? BLEND_SECONDS : 0);
+      viz.load(path, this.loaded ? BLEND_SECONDS : 0);
       this.loaded = preset;
       this.loadedAt = performance.now();
       return true;
@@ -94,43 +88,31 @@ export class Renderer {
     }
   }
 
-  private fit() {
-    if (!fitCanvas(this.canvas)) return;
-    this.viz.resize(this.canvas.width, this.canvas.height);
+  resize(width: number, height: number) {
+    this.viz?.resize(width, height);
   }
 
-  private tick() {
-    this.viz.set_audio(undefined, undefined);
-    let interval: number;
-    try {
-      const f = this.viz.frame();
-      interval = f.interval_ms;
-      f.free();
-    } catch (e) {
-      console.error(e);
-      return;
-    }
-    for (const m of this.viz.messages()) {
+  frame(_audio: Audio): LayerFrame | void {
+    const viz = this.viz;
+    if (!viz) return;
+    viz.set_audio(undefined, undefined);
+    const f = viz.frame();
+    const out = { bands: { bass: f.bass, mid: f.mid, treb: f.treb }, cpu_ms: f.cpu_ms, gpu_ms: f.gpu_ms };
+    const interval = f.interval_ms;
+    f.free();
+    for (const m of viz.messages()) {
       console.warn(`milkdrop: ${m}`);
       if (m.startsWith("error:") && this.loaded && performance.now() - this.loadedAt < FATAL_WINDOW_MS) this.onError?.(this.loaded, m.slice(6).trim(), true);
     }
-    if (interval > 0) {
-      this.fps = this.fps ? this.fps * 0.95 + (1000 / interval) * 0.05 : 1000 / interval;
-      if (this.intervals.length < PERIOD_SAMPLES) {
-        this.intervals.push(interval);
-        if (this.intervals.length === PERIOD_SAMPLES) this.viz.set_period_ms([...this.intervals].sort((a, b) => a - b)[PERIOD_SAMPLES / 2]);
-      }
-      this.onFrame?.(this.fps);
+    if (interval > 0 && this.intervals.length < PERIOD_SAMPLES) {
+      this.intervals.push(interval);
+      if (this.intervals.length === PERIOD_SAMPLES) viz.set_period_ms([...this.intervals].sort((a, b) => a - b)[PERIOD_SAMPLES / 2]);
     }
+    return out;
   }
-}
 
-function fitCanvas(canvas: HTMLCanvasElement): boolean {
-  const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-  const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
-  const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
-  if (w === canvas.width && h === canvas.height) return false;
-  canvas.width = w;
-  canvas.height = h;
-  return true;
+  dispose() {
+    this.viz?.free();
+    this.viz = undefined;
+  }
 }

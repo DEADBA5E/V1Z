@@ -2,7 +2,9 @@ import "@fontsource-variable/inter";
 import "./play.css";
 import { type Library, folderOf, loadLibrary, nameOf } from "./library";
 import { Picker } from "./picker";
+import { type Layer, parseLayers, Stack, type Stats } from "./layers";
 import { Renderer, supported } from "./renderer";
+import { Rings } from "./rings";
 
 const IDLE_MS = 3000;
 const NOW_MS = 4000;
@@ -10,7 +12,7 @@ const SWIPE_PX = 50;
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 const play = $("[data-slot=play]");
-const canvas = $<HTMLCanvasElement>("[data-slot=screen]");
+const screen = $("[data-slot=screen]");
 const statusLine = $("[data-slot=status]");
 const now = $("[data-slot=now]");
 
@@ -43,16 +45,52 @@ function announce(preset: string) {
 }
 announce.timer = 0 as ReturnType<typeof setTimeout> | number;
 
+declare global {
+  interface Window {
+    __play?: { adapter: string; preset: () => string; ready: boolean; stack: Stack; stats: Stats };
+  }
+}
+
 async function start() {
   const unsupported = supported();
   if (unsupported) {
     setStatus(unsupported);
     return;
   }
-  const library = loadLibrary();
-  const [lib, renderer] = await Promise.all([library, Renderer.create(canvas, library, setStatus)]);
+  const specs = parseLayers(new URLSearchParams(location.search).get("layers"), [{ id: "milkdrop" }]);
+  const library = specs.some((s) => s.id === "milkdrop") ? loadLibrary() : undefined;
+  const make: Record<string, () => Layer> = {
+    milkdrop: () => new Renderer(library!, setStatus),
+    rings: () => new Rings(),
+  };
+  const stack = new Stack(screen);
+  const play = { adapter: "", preset: () => "", ready: false, stack, stats: stack.stats };
+  window.__play = play;
+  for (const spec of specs) {
+    const create = make[spec.id];
+    if (!create) {
+      console.warn(`unknown layer ${spec.id}`);
+      continue;
+    }
+    try {
+      await stack.add(create(), spec);
+    } catch (e) {
+      if (spec.id === "milkdrop") throw e;
+      console.warn(`layer ${spec.id}: ${e}`);
+    }
+  }
+  stack.start();
   setStatus("");
-  wire(lib, renderer);
+  const renderer = stack.layers.find((l): l is Renderer => l instanceof Renderer);
+  if (renderer && library) {
+    play.preset = () => renderer.preset;
+    wire(await library, renderer);
+  } else {
+    $("[data-slot=controls]").remove();
+  }
+  const info = (await navigator.gpu.requestAdapter())?.info;
+  play.adapter = info ? [info.vendor, info.architecture, info.description].filter(Boolean).join(" ") : "";
+  play.ready = true;
 }
 
 function wire(lib: Library, renderer: Renderer) {
@@ -131,10 +169,10 @@ function wire(lib: Library, renderer: Renderer) {
   });
 
   let down: { x: number; y: number; id: number } | undefined;
-  canvas.addEventListener("pointerdown", (e) => {
+  screen.addEventListener("pointerdown", (e) => {
     down = { x: e.clientX, y: e.clientY, id: e.pointerId };
   });
-  canvas.addEventListener("pointerup", (e) => {
+  screen.addEventListener("pointerup", (e) => {
     if (!down || down.id !== e.pointerId) return;
     const dx = e.clientX - down.x;
     const dy = e.clientY - down.y;
@@ -144,7 +182,7 @@ function wire(lib: Library, renderer: Renderer) {
     else if (picker.isOpen) picker.close();
     else if (e.pointerType !== "mouse") play.classList.toggle("is-idle");
   });
-  canvas.addEventListener("dblclick", fullscreen);
+  screen.addEventListener("dblclick", fullscreen);
   for (const type of ["pointermove", "keydown"]) addEventListener(type, wake, { passive: true });
   addEventListener("hashchange", () => void go(fromHash()));
   wake();
