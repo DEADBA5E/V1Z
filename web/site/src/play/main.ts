@@ -52,12 +52,14 @@ declare global {
 }
 
 async function start() {
+  const query = new URLSearchParams(location.search);
+  document.documentElement.classList.toggle("is-embed", query.has("embed"));
   const unsupported = supported();
   if (unsupported) {
     setStatus(unsupported);
     return;
   }
-  const specs = parseLayers(new URLSearchParams(location.search).get("layers"), [{ id: "milkdrop" }]);
+  const specs = parseLayers(query.get("layers"), [{ id: "milkdrop" }]);
   const library = specs.some((s) => s.id === "milkdrop") ? loadLibrary() : undefined;
   const make: Record<string, () => Layer> = {
     milkdrop: () => new Renderer(library!, setStatus),

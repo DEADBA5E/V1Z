@@ -58,6 +58,19 @@ svg {
   inset: 0;
 }
 
+.is-embed,
+.is-embed body {
+  background: transparent;
+  color-scheme: normal;
+}
+
+.is-embed .controls,
+.is-embed .picker,
+.is-embed .now,
+.is-embed .status {
+  display: none;
+}
+
 .screen {
   position: absolute;
   inset: 0;
