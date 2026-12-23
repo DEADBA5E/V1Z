@@ -40,6 +40,7 @@ export interface Layer {
   readonly id: string;
   readonly name: string;
   readonly params: readonly Param[];
+  readonly source?: boolean;
   dispose(): void;
   frame(audio: Audio, params: Params): LayerFrame | void;
   init(ctx: LayerContext): Promise<void>;
@@ -167,7 +168,7 @@ export class Stack {
     const { blend, opacity, visible } = entry.placement;
     entry.canvas.style.mixBlendMode = blend;
     entry.canvas.style.opacity = String(opacity);
-    entry.canvas.hidden = !visible;
+    entry.canvas.style.display = visible ? "" : "none";
     Object.assign(entry.stats, { blend, opacity, visible });
   }
 
@@ -187,7 +188,7 @@ export class Stack {
     if (dt > 0) this.stats.fps = this.stats.fps ? this.stats.fps * (1 - SMOOTHING) + SMOOTHING / dt : 1 / dt;
     this.stats.frames++;
     for (const e of this.entries) {
-      if (!e.placement.visible) continue;
+      if (!e.placement.visible && !e.layer.source) continue;
       const started = performance.now();
       try {
         const out = e.layer.frame({ ...this.bands, dt, time: (now - this.started) / 1000 }, e.params);

@@ -26,6 +26,7 @@ export class Renderer implements Layer {
   readonly id = "milkdrop";
   readonly name = "MilkDrop";
   readonly params = [];
+  readonly source = true;
 
   onError?: (preset: string, message: string, compile: boolean) => void;
   scene: [number, number] = [0, 0];
