@@ -1,22 +1,18 @@
 # V1Z
 
-MilkDrop visuals for DJ sets, on a projector, a Mac or a web page.
-
-- [Motivation](#motivation)
-- [GPU Pipeline](#gpu-pipeline)
-- [Audio/Visual Pipeline](#audiovisual-pipeline)
+Audio reactive visuals for DJs with Web / Mac / Linux / Windows apps.
 
 ## Motivation
 
-MilkDrop presets are small programs written for one renderer: Nullsoft's
+MilkDrop presets are small programs written for Nullsoft's
 MilkDrop 2 for Winamp on Windows. Reimplementations such as projectM get close,
 but many presets drift from how their authors made them. V1Z runs the
-original renderer instead, and makes it portable. Presets then look the same
-on the Linux box driving the projector, on a Mac, and in a browser.
+original renderer and makes it portable. Presets then look the same
+on Windows, Mac, Linux and a browser.
 
 ## GPU Pipeline
 
-### Where we start
+### Overview
 
 MilkDrop 2 shipped as a Winamp plugin, `vis_milk2.dll`. It is C++ written
 for Windows, and it leans on four Windows-only pieces:
@@ -26,13 +22,12 @@ for Windows, and it leans on four Windows-only pieces:
 3. **D3DX**, Microsoft's compiler for the HLSL shaders inside presets.
 4. **ns-eel2**, a compiler that turns preset equations into x86 machine code.
 
-Nullsoft published the source under a BSD licence. V1Z doesn't use the DLL.
-It compiles that source
+Nullsoft published the source under a BSD licence. V1Z compiles that source
 ([`third_party/milkdrop2/vis_milk2`](third_party/milkdrop2/vis_milk2)) with
-clang, with a small patch so it builds outside Microsoft's compiler. The
+clang, with small patches so it builds outside Microsoft's compiler. The
 renderer's logic is untouched.
 
-### The translators
+### Translators
 
 MilkDrop still believes it's running on Windows with a Direct3D 9 graphics
 card. Each of the four pieces is swapped for a stand-in that speaks the same
@@ -50,20 +45,17 @@ On the other side, Rust replays the recorded draws with
 one graphics API that runs on each platform's native one:
 
 ```mermaid
-flowchart TD
-  MD["MilkDrop 2 source code<br/>written for Windows + Direct3D 9"]
-  MD --> TR["Translators<br/>fake Win32 · fake Direct3D 9 · HLSL → WGSL · equation evaluator"]
-  TR --> WG["wgpu<br/>one portable GPU API"]
-  WG --> MAC["Mac<br/>Metal"]
-  WG --> LIN["Linux / projector<br/>Vulkan, straight to HDMI"]
-  WG --> WEB["Browser<br/>WebGPU, everything compiled to WebAssembly"]
-  WG -.-> WIN["Windows<br/>DirectX 12 or Vulkan, not built yet"]
+flowchart LR
+  MD["MilkDrop 2 source<br/>(Direct3D 9)"]
+  MD --> TR["Translators<br/>Win32<br/>Direct3D 9<br/>HLSL → WGSL<br/>EEL evaluator"]
+  TR --> WG["wgpu portable GPU API"]
+  WG --> MAC["Mac (Metal)"]
+  WG --> LIN["Linux (Vulkan)"]
+  WG --> WEB["Browser (WebGPU WASM)"]
+  WG -.-> WIN["Windows (Vulkan TODO)"]
 ```
 
-Windows is the one platform V1Z doesn't build for yet. wgpu supports it, so
-the remaining work is the build itself, not the renderer.
-
-### One draw's journey
+### Drawing a frame
 
 Take the warp pass, which moves last frame's image along the warp mesh:
 
@@ -81,10 +73,6 @@ Take the warp pass, which moves last frame's image along the warp mesh:
 5. When MilkDrop presents the frame, the whole batch is submitted to the GPU.
    The app then copies MilkDrop's backbuffer to the window, projector or
    canvas.
-
-[`examples/md-stages.rs`](crates/milkdrop/examples/md-stages.rs) taps
-step 4: it copies each texture as its render pass ends. That's how the movie
-below is made.
 
 ## Audio/Visual Pipeline
 
@@ -120,3 +108,34 @@ moves compound into tunnels, smears and trails.
 
 **Switching presets** runs both presets for a few seconds and reveals the new
 one through a random wipe, radial or plasma pattern, mixed per grid point.
+
+## Development
+
+macOS with [Homebrew](https://brew.sh) and [Rust](https://rustup.rs):
+
+```sh
+brew install vulkan-headers ffmpeg node
+make web-deps   # llvm, wasi, spirv-headers, bison, flex, wasm-bindgen, and patched vkd3d 2.2 source
+```
+
+Build vkd3d's HLSL compiler from that patched source, once:
+
+```sh
+cd ~/src/V1Z-deps/vkd3d-dl/vkd3d-2.2
+./configure --prefix=$HOME/src/V1Z-deps/prefix --disable-tests --disable-doxygen-doc \
+  CPPFLAGS=-I$(brew --prefix)/include LDFLAGS=-L$(brew --prefix)/lib \
+  BISON=$(brew --prefix bison)/bin/bison FLEX=$(brew --prefix flex)/bin/flex
+make -j && make install
+```
+
+Then, from the repo:
+
+```sh
+make hud-web             # the HUD, embedded in the app
+make v1z-rs              # target/release/v1z
+target/release/v1z       # opens a window; presets from ~/Library/Application Support/DEADCA7/CreamOfTheCrop/Presets
+VKD3D_PREFIX=~/src/V1Z-deps/prefix cargo test -p milkdrop   # 12 presets compared with native MilkDrop renders
+make site-dev            # the browser build (WebAssembly + WebGPU) on the landing page
+make pipeline-gif        # regenerate docs/pipeline.gif
+make nuc-rs              # sync to the Linux projector box, build there and run
+```
