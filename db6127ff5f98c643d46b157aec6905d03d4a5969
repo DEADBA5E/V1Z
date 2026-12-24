@@ -1,0 +1,30 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "d675e57a135d0a4cd829d784c9b4a4af456fceb7",
+  "cost_usd": 0.8836137999999999,
+  "findings": [
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 545,
+      "message": "On Windows `rel` produces backslash paths, so `name.replace('/', \"__\")` leaves `\\` in the poster filename. `dir.join` then points into subfolders that don't exist, and `File::create` fails. Because of the `?`, the whole preset is recorded as \"render-failed\", which md-classify tags \"broken\". A nuc-win survey with -posters (as `make survey` passes) would mark every preset broken. Normalize the separators in `rel`, or replace both kinds of separator here.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/milkdrop/examples/md-classify.rs",
+      "line": 48,
+      "message": "The new `name()` normalization is the whole point of this commit, yet there is no test that it matches `Library::name`, for example for `a\\\\b.Milk` or `martin - v1.0.milk`. If the two drift apart, tags quietly stop matching and auto-switch plays strobing presets again.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/milkdrop/examples/md-classify.rs",
+      "line": 49,
+      "message": "`with_extension(\"\")` drops whatever follows the last dot, not just `.milk`. A survey path without the extension, as `-list` entries can be written, would turn `martin - v1.0` into `martin - v1` and miss the library entry. Strip only a case-insensitive `.milk` suffix.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change makes md-classify name presets the way v1z's Library::name and /play do: it changes backslashes to slashes and drops the extension whatever its case. That is right for the library, but on Windows md-survey still fails poster writes, and the survey records those presets as render-failed.",
+  "tree": "db6127ff5f98c643d46b157aec6905d03d4a5969",
+  "version": 1
+}
