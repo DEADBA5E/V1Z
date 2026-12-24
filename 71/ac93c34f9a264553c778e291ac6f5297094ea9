@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "3d75fcae7ea078339922d6f6bc2412e89209bc7a",
+  "cost_usd": 0.7930447,
+  "findings": [
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 541,
+      "message": "Each poster's filename is the preset's full folder path plus its name, flattened into one name with '__'. Long MilkDrop names (about 200 characters, plus the folder prefix) can go over the 255-byte filename limit on NTFS and ext4. If that happens, `File::create(file)?` fails inside `run`, the finished measurement is replaced by a `render-failed` record, and md-classify then tags a preset that rendered fine as `broken`. Log the poster error and keep the record instead (or shorten the filename).",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "md-survey now records preset names with '/' on every OS, and md-classify accepts backslashes and any casing of the .milk extension, so a survey run on nuc-win produces tags that match v1z and /play. The change looks safe. One weakness it exposes: if a poster can't be written, the preset's whole measurement is thrown away.",
+  "tree": "71ac93c34f9a264553c778e291ac6f5297094ea9",
+  "version": 1
+}
