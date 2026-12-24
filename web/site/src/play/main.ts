@@ -19,7 +19,7 @@ const now = $("[data-slot=now]");
 const hud = $<Hud>("[data-slot=hud]");
 const mini = $<Hud>("[data-slot=mini]");
 const picker = document.querySelector("v1z-picker")!;
-const docked = matchMedia("(max-width: 720px) and (orientation: portrait)");
+const stacked = matchMedia("(max-width: 720px) and (orientation: portrait), (min-width: 900px)");
 
 const setStatus = (s: string) => {
   statusLine.textContent = s;
@@ -145,8 +145,8 @@ function wire(lib: Library, renderer: Renderer, web: ReturnType<typeof layers>) 
   });
   hud.controller = controller;
   mini.controller = controller;
-  const shape = () => (hud.shape = docked.matches ? "dock" : "float");
-  docked.addEventListener("change", shape);
+  const shape = () => (hud.shape = stacked.matches ? "dock" : "float");
+  stacked.addEventListener("change", shape);
   shape();
 
   const go = async (preset: string) => {

@@ -221,6 +221,42 @@ svg {
   }
 }
 
+@media (min-width: 900px) {
+  .play {
+    --column: clamp(20rem, 24vw, 26rem);
+  }
+
+  .play[data-mode="full"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--column);
+  }
+
+  .play[data-mode="full"] .stage {
+    position: relative;
+    inset: auto;
+  }
+
+  .play[data-mode="full"] .now {
+    display: none;
+  }
+
+  .play[data-mode="full"] .hud,
+  .play[data-mode="full"].is-idle .hud {
+    position: static;
+    translate: none;
+    opacity: 1;
+    pointer-events: auto;
+    overflow-y: auto;
+    padding: calc(1.5rem + var(--safe-t)) calc(1.25rem + var(--safe-r)) calc(1.25rem + var(--safe-b)) 1.25rem;
+    border-left: 1px solid var(--line);
+    background: #07080c;
+  }
+
+  .play[data-mode="full"] v1z-picker {
+    right: var(--column);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .now,
   .hud,
