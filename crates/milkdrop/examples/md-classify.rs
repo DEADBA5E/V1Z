@@ -48,28 +48,23 @@ fn tags(r: &Value) -> Vec<&'static str> {
 fn main() -> anyhow::Result<()> {
     let inputs: Vec<String> = std::env::args().skip(1).collect();
     anyhow::ensure!(!inputs.is_empty(), "usage: md-classify survey.jsonl... > presets.json");
-    let mut presets = BTreeMap::new();
-    let mut counts = BTreeMap::new();
-    let mut total = 0;
+    let mut all = BTreeMap::new();
     for input in &inputs {
         for line in std::fs::read_to_string(input)?.lines().filter(|l| !l.trim().is_empty()) {
             let r: Value = serde_json::from_str(line)?;
             let Some(path) = r["path"].as_str() else { continue };
             let name = path.strip_suffix(".milk").or_else(|| path.strip_suffix(".MILK")).unwrap_or(path).to_string();
-            let t = tags(&r);
-            total += 1;
-            for tag in &t {
-                *counts.entry(*tag).or_insert(0) += 1;
-            }
-            if t.is_empty() {
-                presets.remove(&name);
-            } else {
-                presets.insert(name, t);
-            }
+            all.insert(name, tags(&r));
         }
     }
-    eprintln!("md-classify: {total} presets, {} tagged: {counts:?}", presets.len());
-    let lines: Vec<String> = presets.iter().map(|(k, v)| Ok(format!("    {}: {}", serde_json::to_string(k)?, serde_json::to_string(v)?))).collect::<serde_json::Result<_>>()?;
-    println!("{{\n  \"presets\": {{\n{}\n  }}\n}}", lines.join(",\n"));
+    let mut counts = BTreeMap::new();
+    for tag in all.values().flatten() {
+        *counts.entry(*tag).or_insert(0) += 1;
+    }
+    let trusted: Vec<&String> = all.iter().filter(|(_, t)| t.is_empty()).map(|(k, _)| k).collect();
+    eprintln!("md-classify: {} presets, {} trusted, {counts:?}", all.len(), trusted.len());
+    let tagged: Vec<String> = all.iter().filter(|(_, t)| !t.is_empty()).map(|(k, v)| Ok(format!("    {}: {}", serde_json::to_string(k)?, serde_json::to_string(v)?))).collect::<serde_json::Result<_>>()?;
+    let trusted: Vec<String> = trusted.iter().map(|k| Ok(format!("    {}", serde_json::to_string(k)?))).collect::<serde_json::Result<_>>()?;
+    println!("{{\n  \"presets\": {{\n{}\n  }},\n  \"trusted\": [\n{}\n  ]\n}}", tagged.join(",\n"), trusted.join(",\n"));
     Ok(())
 }

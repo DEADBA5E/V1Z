@@ -84,7 +84,7 @@ help:
 	@printf "  make win-rs       Sync to $(NUC_WIN), build there and run the visualizer on its desktop\n"
 	@printf "  make win-stop     Stop the visualizer on $(NUC_WIN)\n"
 	@printf "  make survey       Profile presets headless (load, switch and frame cost, brightness, flashing) into $(SURVEY)\n"
-	@printf "  make presets-json Tag presets from $(SURVEY)/survey.jsonl into assets/presets.json, read by auto-switch\n"
+	@printf "  make presets-json Tag presets from $(SURVEY_RESULTS) into assets/presets.json, read by auto-switch\n"
 	@printf "  make pipeline-gif Render docs/pipeline.gif, the README's stage-by-stage MilkDrop movie\n"
 	@printf "  make clean        Remove app and backend builds (keeps projectM)\n"
 	@printf "  make distclean    Remove everything under build/ and .build/\n"
@@ -254,8 +254,10 @@ survey: $(PIPELINE)/track.s16
 	for i in $$(seq 100); do MESA_SHADER_CACHE_MAX_SIZE=4G LD_LIBRARY_PATH=$(VKD3D_PREFIX)/lib target/release/examples/md-survey -presets "$(PRESETS)" -audio $< \
 		-out $(SURVEY)/survey.jsonl -posters $(SURVEY)/posters $(SURVEY_ARGS) && break; done
 
+SURVEY_RESULTS ?= $(SURVEY)/survey.jsonl
+
 presets-json:
-	cargo run -q --release -p milkdrop --example md-classify -- $(SURVEY)/survey.jsonl > assets/presets.json
+	cargo run -q --release -p milkdrop --example md-classify -- $(SURVEY_RESULTS) > assets/presets.json
 
 pipeline-gif: $(PIPELINE)/track.s16
 	rm -rf $(PIPELINE)/frames && mkdir -p $(PIPELINE)/frames docs
