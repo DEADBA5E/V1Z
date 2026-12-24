@@ -80,7 +80,8 @@ func redirect(origin string, hosts []string, next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		w.Header().Add("Vary", "X-Forwarded-Host")
 		http.Redirect(w, r, strings.TrimSuffix(origin, "/")+r.URL.RequestURI(), http.StatusMovedPermanently)
 	})
 }
