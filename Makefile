@@ -59,7 +59,7 @@ endif
 export VKD3D_SRC SPIRV_INCLUDE
 
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
-.PHONY: hud-web viz-web web-deps site site-dev site-server site-serve site-install site-deploy v1z-rs v1z-app nuc-rs nuc-restore win-rs win-stop pipeline-gif
+.PHONY: hud-web viz-web web-deps site site-dev site-server site-serve site-install site-deploy v1z-rs v1z-app nuc-rs nuc-restore win-rs win-stop pipeline-gif survey
 
 all: $(ALL)
 
@@ -83,6 +83,7 @@ help:
 	@printf "  make nuc-restore  Stop the Rust visualizer on $(NUC) and restart the normal stack\n"
 	@printf "  make win-rs       Sync to $(NUC_WIN), build there and run the visualizer on its desktop\n"
 	@printf "  make win-stop     Stop the visualizer on $(NUC_WIN)\n"
+	@printf "  make survey       Profile presets headless (load, switch and frame cost, brightness, flashing) into $(SURVEY)\n"
 	@printf "  make pipeline-gif Render docs/pipeline.gif, the README's stage-by-stage MilkDrop movie\n"
 	@printf "  make clean        Remove app and backend builds (keeps projectM)\n"
 	@printf "  make distclean    Remove everything under build/ and .build/\n"
@@ -242,6 +243,15 @@ $(PIPELINE)/track.s16:
 	mkdir -p $(PIPELINE)
 	curl -fsSL -o $(PIPELINE)/track.mp3 "$(PIPELINE_TRACK)"
 	ffmpeg -loglevel error -y -i $(PIPELINE)/track.mp3 -f s16le -ac 2 -ar 48000 $@
+
+SURVEY      ?= build/survey
+SURVEY_ARGS ?= -sample 200
+
+survey: $(PIPELINE)/track.s16
+	cargo build --release -p milkdrop --example md-survey
+	mkdir -p $(SURVEY)
+	for i in $$(seq 100); do LD_LIBRARY_PATH=$(VKD3D_PREFIX)/lib target/release/examples/md-survey -presets "$(PRESETS)" -audio $< \
+		-out $(SURVEY)/survey.jsonl -posters $(SURVEY)/posters $(SURVEY_ARGS) && break; done
 
 pipeline-gif: $(PIPELINE)/track.s16
 	rm -rf $(PIPELINE)/frames && mkdir -p $(PIPELINE)/frames docs

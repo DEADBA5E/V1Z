@@ -16,6 +16,8 @@ web-time = "1"
 
 [dev-dependencies]
 png = "0.17"
+serde.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
 junction = "2"
