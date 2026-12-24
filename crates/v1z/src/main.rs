@@ -76,6 +76,10 @@ struct Args {
     blend: f32,
     #[arg(long, help = "Artwork image or directory of images (repeatable)", default_values_os_t = vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/artwork"))])]
     art: Vec<PathBuf>,
+    #[arg(long, help = "Preset tags from the survey, used to keep presets out of auto-switch", default_value_os_t = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets.json")))]
+    preset_tags: PathBuf,
+    #[arg(long, value_delimiter = ',', default_value = "strobe,empty,broken,transition", help = "Tags that keep a preset out of auto-switch; it can still be picked by hand")]
+    skip: Vec<String>,
     #[arg(long, help = "Fixed seed for the preset order (default: random)")]
     preset_seed: Option<u64>,
     #[arg(long, help = "L1NK now-playing watcher as host:port (default: the first one found over mDNS)")]
@@ -117,6 +121,13 @@ fn default_presets() -> PathBuf {
         home().join(".local/share/deadca7/visualizer")
     };
     base.join("CreamOfTheCrop/Presets")
+}
+
+fn avoid(args: &Args, hub: &Hub) -> engine::Avoid {
+    engine::Avoid::load(&args.preset_tags, args.skip.clone()).unwrap_or_else(|e| {
+        hub.log("milkdrop", Level::Warn, format!("no preset tags from {}: {e:#}", args.preset_tags.display()));
+        engine::Avoid::default()
+    })
 }
 
 fn default_art_cache() -> PathBuf {
@@ -419,7 +430,7 @@ fn run(
             let pcm = audio::Pcm::capture(args.audio_device.clone(), move |m| log_hub.log("audio", Level::Info, m));
             let root = engine::milkdrop_root(&std::env::current_dir()?, &textures(args))?;
             hub.update(|s| s.audio = "test pulse".into());
-            Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed)?))
+            Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed, &avoid(args, hub))?))
         }
     };
     load_artwork(&mut comp, &args.art, hub);

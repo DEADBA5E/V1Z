@@ -32,8 +32,10 @@ int md_gpu_shader(void *ctx, uint32_t id, const void *spirv, int size, const uin
 void md_gpu_clear(void *ctx, uint32_t id, uint32_t color);
 void md_gpu_draw(void *ctx, const GpuDraw *draw);
 void md_gpu_present(void *ctx);
+int md_gpu_pending(void *ctx);
 }
 
 class Backend;
 Backend *bridge_backend();
 void bridge_set_context(void *ctx);
+int bridge_shaders_pending();

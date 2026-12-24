@@ -96,6 +96,7 @@ enum ShaderSlot {
     Failed,
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 struct Job {
     id: u32,
     spirv: Vec<u8>,
@@ -119,19 +120,22 @@ fn spawn_worker(shared: Arc<Shared>, jobs: mpsc::Receiver<Job>, done: mpsc::Send
 #[cfg(target_arch = "wasm32")]
 fn spawn_worker(_: Arc<Shared>, _: mpsc::Receiver<Job>, _: mpsc::Sender<Done>) {}
 
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[cfg(not(target_arch = "wasm32"))]
 fn worker(shared: Arc<Shared>, jobs: mpsc::Receiver<Job>, done: mpsc::Sender<Done>) {
     for job in jobs {
         let shader = shared.pixel_shader(&job.spirv).map(Arc::new);
         let pipelines = match &shader {
-            Ok(sh) => job
-                .templates
-                .iter()
-                .map(|t| {
+            Ok(sh) => {
+                let build = |t: &Spec| {
                     let spec = t.with_shader(job.id, job.inputs);
                     (spec.key(), shared.pipeline(&spec, Some(sh)).map(Arc::new))
+                };
+                let build = &build;
+                std::thread::scope(|s| {
+                    let builds: Vec<_> = job.templates.iter().map(|t| s.spawn(move || build(t))).collect();
+                    builds.into_iter().filter_map(|b| b.join().ok()).collect()
                 })
-                .collect(),
+            }
             Err(_) => vec![],
         };
         if done.send(Done { id: job.id, shader, pipelines }).is_err() {
@@ -158,7 +162,7 @@ pub struct D3d9Gpu {
     shared: Arc<Shared>,
     shaders: HashMap<u32, ShaderSlot>,
     pipelines: HashMap<Vec<u32>, Arc<Pipeline>>,
-    templates: Vec<Spec>,
+    templates: Vec<(Spec, [u32; 4])>,
     jobs: mpsc::Sender<Job>,
     done: mpsc::Receiver<Done>,
     sync: Option<HashMap<u32, Vec<u8>>>,
@@ -464,7 +468,7 @@ impl D3d9Gpu {
             sync.insert(id, spirv.to_vec());
             return true;
         }
-        let job = Job { id, spirv: spirv.to_vec(), inputs, templates: self.templates.clone() };
+        let job = Job { id, spirv: spirv.to_vec(), inputs, templates: self.templates.iter().filter(|t| t.1 == inputs).map(|t| t.0.clone()).collect() };
         self.jobs.send(job).is_ok()
     }
 
@@ -495,6 +499,15 @@ impl D3d9Gpu {
         while let Ok(done) = self.done.try_recv() {
             self.receive(done);
         }
+    }
+
+    pub fn pending(&mut self) -> usize {
+        if let Some(id) = self.sync.as_ref().and_then(|s| s.keys().next().copied()) {
+            self.shader_ready(id);
+            return self.sync.as_ref().map_or(0, HashMap::len);
+        }
+        self.poll_worker();
+        self.shaders.values().filter(|s| matches!(s, ShaderSlot::Pending)).count()
     }
 
     fn shader_ready(&mut self, id: u32) -> Option<Arc<PixelShader>> {
@@ -610,13 +623,13 @@ impl D3d9Gpu {
     fn remember_template(&mut self, spec: &Spec) {
         let t = spec.with_shader(0, [0; 4]);
         let key = t.key();
-        if self.templates.iter().any(|x| x.key() == key) {
+        if self.templates.iter().any(|x| x.1 == spec.inputs && x.0.key() == key) {
             return;
         }
         if self.templates.len() == MAX_TEMPLATES {
             self.templates.remove(0);
         }
-        self.templates.push(t);
+        self.templates.push((t, spec.inputs));
     }
 
     fn tex_kind(&self, id: u32) -> u32 {

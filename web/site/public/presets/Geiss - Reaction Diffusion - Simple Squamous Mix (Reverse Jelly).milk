@@ -4,11 +4,11 @@ PSVERSION_WARP=2
 PSVERSION_COMP=2
 [preset00]
 fRating=5.000000
-fGammaAdj=1.980
-fDecay=0.500
-fVideoEchoZoom=1.000
-fVideoEchoAlpha=0.500
-nVideoEchoOrientation=3
+fGammaAdj=1.900
+fDecay=0.980
+fVideoEchoZoom=1.169
+fVideoEchoAlpha=0.000
+nVideoEchoOrientation=0
 nWaveMode=7
 bAdditiveWaves=0
 bWaveDots=0
@@ -19,7 +19,7 @@ bTexWrap=1
 bDarkenCenter=0
 bRedBlueStereo=0
 bBrighten=0
-bDarken=1
+bDarken=0
 bSolarize=0
 bInvert=0
 fWaveAlpha=0.000
@@ -28,34 +28,34 @@ fWaveSmoothing=0.522
 fWaveParam=0.000
 fModWaveAlphaStart=0.830
 fModWaveAlphaEnd=1.310
-fWarpAnimSpeed=1.459
-fWarpScale=2.007
+fWarpAnimSpeed=1.000
+fWarpScale=3.138
 fZoomExponent=1.00000
 fShader=0.000
-zoom=0.99990
+zoom=1.01901
 rot=0.00000
 cx=0.500
 cy=0.500
 dx=0.00000
 dy=0.00000
-warp=0.01000
-sx=0.99990
+warp=0.00054
+sx=1.00000
 sy=1.00000
 wave_r=0.500
 wave_g=0.500
 wave_b=0.500
 wave_x=0.500
 wave_y=0.500
-ob_size=0.000
+ob_size=0.010
 ob_r=0.000
 ob_g=0.000
-ob_b=0.200
-ob_a=1.000
-ib_size=0.000
-ib_r=0.000
-ib_g=0.000
+ob_b=0.000
+ob_a=0.000
+ib_size=0.010
+ib_r=0.250
+ib_g=0.250
 ib_b=0.250
-ib_a=1.000
+ib_a=0.000
 nMotionVectorsX=12.000
 nMotionVectorsY=9.000
 mv_dx=0.000
@@ -71,7 +71,7 @@ b3n=0.000
 b1x=1.000
 b2x=1.000
 b3x=1.000
-b1ed=0.000
+b1ed=0.250
 wavecode_0_enabled=0
 wavecode_0_samples=512
 wavecode_0_sep=0
@@ -220,107 +220,68 @@ shapecode_3_border_r=1.000
 shapecode_3_border_g=1.000
 shapecode_3_border_b=1.000
 shapecode_3_border_a=0.100
-per_frame_1=dec_med = pow (0.8, 30/fps);
-per_frame_2=dec_slow = pow (0.9, 30/fps);
-per_frame_3=beat = max (max (bass, mid), treb); 
-per_frame_4=avg = avg*dec_slow + beat*(1-dec_slow);
-per_frame_5=is_beat = above(beat, .5+avg+peak) * above (time, t0+.2);
-per_frame_6=t0 = is_beat*time + (1-is_beat)*t0;
-per_frame_7=peak = is_beat * beat + (1-is_beat)*peak*dec_med;
-per_frame_8=index = (index + is_beat) %16;
-per_frame_9=index2 = (index2 + is_beat*bnot(index))%5;
-per_frame_10=monitor = index2;
-per_frame_11=
-per_frame_12=q20 = avg;
-per_frame_13=q21 = beat;
-per_frame_14=q22 = peak;
-per_frame_15=q23 = index;
-per_frame_16=q24 = is_beat;
-per_frame_17=q26 = bass + mid + treb;
+per_frame_1=wave_r = 0.85 + 0.25*sin(0.437*time+1);
+per_frame_2=wave_g = 0.85 + 0.25*sin(0.544*time+2);
+per_frame_3=wave_b = 0.85 + 0.25*sin(0.751*time+3);
+per_frame_4=rot = rot + 0.010*( 0.60*sin(0.381*time) + 0.40*sin(0.579*time) );
+per_frame_5=cx = cx + 0.210*( 0.60*sin(0.374*time) + 0.40*sin(0.294*time) );
+per_frame_6=cy = cy + 0.210*( 0.60*sin(0.393*time) + 0.40*sin(0.223*time) );
+per_frame_7=dx = dx + 0.003*( 0.60*sin(0.234*time) + 0.40*sin(0.277*time) );
+per_frame_8=dy = dy + 0.003*( 0.60*sin(0.284*time) + 0.40*sin(0.247*time) );
+per_frame_9=decay = decay - 0.01*equal(frame%6,0);
+per_frame_10=dx = dx + dx_residual;
+per_frame_11=dy = dy + dy_residual;
+per_frame_12=bass_thresh = above(bass_att,bass_thresh)*2 + (1-above(bass_att,bass_thresh))*((bass_thresh-1.3)*0.96+1.3);
+per_frame_13=dx_residual = equal(bass_thresh,2.13)*0.016*sin(time*7) + (1-equal(bass_thresh,2.13))*dx_residual;
+per_frame_14=dy_residual = equal(bass_thresh,2.13)*0.012*sin(time*9) + (1-equal(bass_thresh,2.13))*dy_residual;
+per_frame_15=wave_x = wave_x - dx_residual*7;
+per_frame_16=wave_y = wave_y - dy_residual*7;
+per_frame_17=wave_mystery = time*0.03;
 per_frame_18=
-per_frame_19=sb = sb*dec_med + q21*(1-dec_med);
-per_frame_20=q29 = sb;
-per_frame_21=
-per_frame_22=k1 =  is_beat*bnot(index)*bnot(index2);
-per_frame_23=p1 =  (index2-2);
-per_frame_24=
-per_frame_25=p2 = dec_med * p2+ (1-dec_med)*p1;
-per_frame_26=p3 = dec_med * p3+ (1-dec_med)*p2;
-per_frame_27=q5 = cos(p3*3.14/2);
-per_frame_28=
-per_frame_29=rott =  rott +  .003*30/fps*p3;
-per_frame_30=
-per_frame_31=q1 = cos(rott);
-per_frame_32=q2 = sin(rott);
-per_frame_33=q3 = -q2;
-per_frame_34=q4 = q1;
-per_frame_35=
-per_frame_36=movx = movx + .002*30/fps;
-per_frame_37=q28 = movx;
-per_frame_38=
-per_frame_39=q15 = (1+sin(time/23))*.15;
-per_frame_40=q29 = 4*(.5+sin(time/17));
-per_frame_41=q30 = 5/(1.2+sin(time/50)); 
-per_frame_42=q31 = sin(time/38)/3;
-per_frame_43=q32 = 2+sin(time/18);
-per_frame_44=
-per_frame_45=warp = .06;
-per_frame_46=zoom = .998;
-per_frame_47=
-warp_1=`sampler sampler_worms;
-warp_2=`float3 color, mus;
-warp_3=`float dx,dy;
-warp_4=`shader_body {
-warp_5=`float2 uv1 = (uv-.5) * aspect.xy;
-warp_6=`
-warp_7=`
-warp_8=`float2 uv6 = uv1;
-warp_9=`float z = q29*2*length(uv1)+rand_frame * 64;
-warp_10=`float2 d = normalize(uv1);
-warp_11=`float2 rs = clamp(tan(z)*d,-8,8);
-warp_12=`uv += .004*GetBlur1(uv)*float2 (0,1);//rs/20;
-warp_13=`
-warp_14=`
-warp_15=`uv6 = .4*sin(uv1*18*rand_frame);
-warp_16=`mus = .051/(length(uv6));
-warp_17=`mus *= float3 (1,.8,.5);
-warp_18=`
-warp_19=`float3 blur = GetBlur2(frac(uv));
-warp_20=`
-warp_21=`float3 crisp= tex2D(sampler_main,uv);
-warp_22=`
-warp_23=`float3 ret1 = crisp - blur*.03 + .15*mus;
-warp_24=`float2 uv2 = (uv_orig-.5)-float2(.5,.5+0.1*q25);
-warp_25=`
-warp_26=`q25 = 1;
-warp_27=`ret = q25*(ret1*.99-.02) + (1-q25)* GetPixel(uv_orig);
-warp_28=`
-warp_29=`}
+per_frame_19=zoom = zoom + 0.005*( 0.60*sin(0.1934*time+3) + 0.40*sin(0.307*time+9) );
+warp_1=`shader_body
+warp_2=`{
+warp_3=`    // sample previous frame
+warp_4=`    ret.xyz = tex2D( sampler_main, uv ).xyz;
+warp_5=`
+warp_6=`      // take the difference between the crisp and blurred images,
+warp_7=`      // then add it back into the image.  Creates spots and stripes over time.
+warp_8=`      float3 b = GetBlur1(uv)*0.3 + GetBlur2(uv)*0.4 + GetBlur3(uv)*0.3;
+warp_9=`      ret.xyz += (ret.xyz - b)*0.3;
+warp_10=`      ret.xyz *= 0.9;
+warp_11=`
+warp_12=`      // add noise:
+warp_13=`      float2 dither_uv = uv_orig*texsize.xy*texsize_noise_lq.zw * 0.4 + rand_frame.xy;
+warp_14=`      ret.xyz += (tex2D(sampler_noise_lq, dither_uv).xyz-0.5)/256.0 * 122 
+warp_15=`             * (saturate(treb_att-1)*0.4+0.3);
+warp_16=`
+warp_17=`      // desaturate over time, to keep the globs white
+warp_18=`      ret.xyz = lerp(ret.xyz, lum(ret.xyz), 0.2);
+warp_19=`}
 comp_1=`shader_body
 comp_2=`{
-comp_3=`float2 uv1 = (uv-0.5)*aspect.xy;
+comp_3=`    float2 uv2;
 comp_4=`
-comp_5=`float rad2 = length(uv1) + .05;
-comp_6=`float rad1 = .1/rad2 ;
-comp_7=`
-comp_8=`float2 uv2 = float2 (ang/3.14, rad1*1.5);
-comp_9=`uv2.y = uv2.y  +0.1*time;
-comp_10=`uv2.x = uv2.x  +.02*time;
+comp_5=`    float4 c = float4(1,0.4,0.15,0.1);
+comp_6=`
+comp_7=`    uv2 = uv + float2(1,0)*texsize.zw;
+comp_8=`    float gx1 = GetPixel(uv2)*c.x + GetBlur1(uv2)*c.y + GetBlur2(uv2)*c.z + GetBlur3(uv2)*c.w;
+comp_9=`    uv2 = uv + float2(-1,0)*texsize.zw;
+comp_10=`    float gx2 = GetPixel(uv2)*c.x + GetBlur1(uv2)*c.y + GetBlur2(uv2)*c.z + GetBlur3(uv2)*c.w;
 comp_11=`
-comp_12=`float2 uv3 = float2 (ang/3.14, rad1);
-comp_13=`uv3.y = uv3.y  + q30 ;
-comp_14=`uv3.x = uv3.x  + time/32;
-comp_15=`
+comp_12=`    uv2 = uv + float2(0,1)*texsize.zw;
+comp_13=`    float gy1 = GetPixel(uv2)*c.x + GetBlur1(uv2)*c.y + GetBlur2(uv2)*c.z + GetBlur3(uv2)*c.w;
+comp_14=`    uv2 = uv + float2(0,-1)*texsize.zw;
+comp_15=`    float gy2 = GetPixel(uv2)*c.x + GetBlur1(uv2)*c.y + GetBlur2(uv2)*c.z + GetBlur3(uv2)*c.w;
 comp_16=`
-comp_17=`float3 crisp = GetPixel(uv2) + 2*GetPixel(uv3);
-comp_18=`crisp += 2*GetBlur2(frac(uv2)) + 2*GetBlur2(frac(uv3));
-comp_19=`
-comp_20=`float3 lay1 = float3 (1,0,1)*uv.y*pow(1-rad,8);
-comp_21=`
-comp_22=`crisp = 3*crisp * pow(rad,1);
-comp_23=`
-comp_24=`float mask = saturate(1-4*rad);
+comp_17=`    float3 g = normalize(float3(gx1-gx2, gy1-gy2, 0.14));
+comp_18=`
+comp_19=`    ret = 0.5 + 0.5*g;
+comp_20=`    ret *= saturate(length(ret.xy-0.5)*5);
+comp_21=`    //ret = ret.xxy;
+comp_22=`    ret -= 1.3;
+comp_23=`    ret += lerp(ret,ret*(GetBlur1(uv)-GetBlur3(uv)*1.75),pow(hue_shader.zxy,ret));
+comp_24=`    ret *= ret;
 comp_25=`
-comp_26=`ret = crisp + lay1*mask + mask * GetPixel(uv);
-comp_27=`
-comp_28=`}
+comp_26=`    //ret *= 1.5; //old gamma effect    
+comp_27=`} 

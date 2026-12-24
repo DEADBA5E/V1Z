@@ -15,6 +15,10 @@ void bridge_set_context(void *ctx) {
     gpu = ctx;
 }
 
+int bridge_shaders_pending() {
+    return gpu ? md_gpu_pending(gpu) : 0;
+}
+
 static uint32_t textureKey(Surface *s) {
     return s->container ? s->container->id : s->id;
 }

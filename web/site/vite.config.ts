@@ -7,19 +7,22 @@ const repo = path.resolve(__dirname, "../..");
 const viz = process.env.VIZ_OUT ?? path.join(repo, "web/hud/public/viz");
 const data = path.join(repo, "crates/milkdrop/root/data");
 const textures = path.join(__dirname, "public/milkdrop/textures");
+const tags = path.join(repo, "assets/presets.json");
 
 const list = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => !n.startsWith(".")).sort() : []);
 const manifest = () => JSON.stringify({ data: list(data), textures: list(textures) });
+const trusted = () => JSON.stringify(fs.existsSync(tags) ? (JSON.parse(fs.readFileSync(tags, "utf8")).trusted ?? []) : []);
 const mounts: [string, string][] = [
   ["viz/", viz],
   ["milkdrop/data/", data],
 ];
+const served: [string, string][] = [...mounts, ["presets/", path.join(__dirname, "public/presets")]];
 const version = () => {
   const hash = createHash("sha256");
   for (const name of ["web.js", "web_bg.wasm"]) if (fs.existsSync(path.join(viz, name))) hash.update(fs.readFileSync(path.join(viz, name)));
   return hash.digest("hex").slice(0, 12);
 };
-const types: Record<string, string> = { ".js": "text/javascript", ".wasm": "application/wasm" };
+const types: Record<string, string> = { ".js": "text/javascript", ".wasm": "application/wasm", ".milk": "text/plain; charset=utf-8" };
 
 function renderer(): Plugin {
   return {
@@ -31,7 +34,11 @@ function renderer(): Plugin {
           res.setHeader("content-type", "application/json");
           return res.end(manifest());
         }
-        for (const [prefix, dir] of mounts) {
+        if (url === "milkdrop/trusted.json") {
+          res.setHeader("content-type", "application/json");
+          return res.end(trusted());
+        }
+        for (const [prefix, dir] of served) {
           if (!url.startsWith(prefix)) continue;
           const file = path.join(dir, url.slice(prefix.length));
           if (!file.startsWith(dir) || !fs.existsSync(file)) break;
@@ -53,6 +60,7 @@ function renderer(): Plugin {
     generateBundle() {
       if (!fs.existsSync(path.join(viz, "web_bg.wasm"))) this.error(`no renderer in ${viz}: run make viz-web`);
       this.emitFile({ type: "asset", fileName: "milkdrop/manifest.json", source: manifest() });
+      this.emitFile({ type: "asset", fileName: "milkdrop/trusted.json", source: trusted() });
       for (const [prefix, dir] of mounts) {
         for (const name of list(dir)) this.emitFile({ type: "asset", fileName: prefix + name, source: fs.readFileSync(path.join(dir, name)) });
       }

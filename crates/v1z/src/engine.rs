@@ -3,9 +3,27 @@ use crate::presets::Library;
 use hud::{Hub, Level};
 use milkdrop::{Config, Milkdrop};
 use render::{FrameInfo, Gpu, Placeholder, Scene};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
+
+#[derive(Default)]
+pub struct Avoid {
+    pub tags: HashMap<String, Vec<String>>,
+    pub skip: Vec<String>,
+}
+
+impl Avoid {
+    pub fn load(path: &Path, skip: Vec<String>) -> anyhow::Result<Self> {
+        #[derive(serde::Deserialize)]
+        struct File {
+            presets: HashMap<String, Vec<String>>,
+        }
+        let file: File = serde_json::from_slice(&std::fs::read(path)?)?;
+        Ok(Self { tags: file.presets, skip })
+    }
+}
 
 pub struct Sound {
     pub waveform: Vec<u8>,
@@ -134,15 +152,19 @@ fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
 
 impl MilkScene {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &Gpu, root: PathBuf, presets: &Path, size: (u32, u32), pcm: Arc<Pcm>, hub: Arc<Hub>, switch_seconds: f32, blend: f32, seed: Option<u64>) -> anyhow::Result<Self> {
+    pub fn new(gpu: &Gpu, root: PathBuf, presets: &Path, size: (u32, u32), pcm: Arc<Pcm>, hub: Arc<Hub>, switch_seconds: f32, blend: f32, seed: Option<u64>, avoid: &Avoid) -> anyhow::Result<Self> {
         let t0 = Instant::now();
         let seed = seed.unwrap_or(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos() as u64);
-        let library = Library::scan(presets, seed);
+        let mut library = Library::scan(presets, seed);
+        let avoided = library.tag(&avoid.tags, &avoid.skip);
         let cfg = Config { root, preset_dir: Some(presets.to_path_buf()), width: size.0, height: size.1, seed: 1, fixed_fps: None };
         let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
         let log_hub = hub.clone();
         md.set_log(move |s| log_hub.log("milkdrop", Level::Warn, s));
         hub.log("milkdrop", Level::Info, format!("MilkDrop 2.25c up in {:.0} ms, {} presets in {}", t0.elapsed().as_secs_f64() * 1000.0, library.presets.len(), presets.display()));
+        if avoided > 0 {
+            hub.log("milkdrop", Level::Info, format!("auto-switch skips {avoided} presets tagged {}", avoid.skip.join(", ")));
+        }
         hub.update(|s| {
             s.engine = "MilkDrop 2.25c".into();
             s.scene = "milkdrop".into();
@@ -240,7 +262,7 @@ impl MilkScene {
 
     pub fn tick(&mut self) {
         if self.auto && self.last_switch.elapsed().as_secs_f32() >= self.switch_seconds {
-            self.switch(true, self.blend);
+            self.switch(false, self.blend);
         }
     }
 
@@ -289,5 +311,16 @@ impl MilkScene {
             self.hub.log("milkdrop", if fatal { Level::Error } else { Level::Warn }, m);
         }
         self.md.blit(&gpu.device, enc, target, info.format);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_shipped_preset_tags() {
+        let avoid = Avoid::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets.json")), vec!["strobe".into()]).unwrap();
+        assert!(avoid.tags.values().any(|t| t.iter().any(|t| t == "strobe")));
     }
 }

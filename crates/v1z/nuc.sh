@@ -20,7 +20,7 @@ start)
 	systemctl --user stop v1z deadca7-compositor
 	mkdir -p "$run"
 	cd "$run"
-	LD_LIBRARY_PATH=$wpe/lib setsid nohup "$root/target/release/v1z" --shots "$run/shots" "$@" > v1z.log 2>&1 < /dev/null &
+	MESA_SHADER_CACHE_MAX_SIZE=${MESA_SHADER_CACHE_MAX_SIZE:-4G} LD_LIBRARY_PATH=$wpe/lib setsid nohup "$root/target/release/v1z" --shots "$run/shots" "$@" > v1z.log 2>&1 < /dev/null &
 	echo $! > "$pid"
 	sleep 3
 	tail -n 5 v1z.log

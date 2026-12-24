@@ -5,12 +5,14 @@ import (
 	"flag"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"syscall"
 	"time"
 
@@ -30,11 +32,13 @@ func main() {
 	data := flag.String("data", filepath.Join(home, ".local/share/deadv1z"), "directory for the downloaded preset library")
 	libraryURL := flag.String("library-url", library.CreamOfTheCrop.URL, "preset library zip")
 	librarySum := flag.String("library-sha256", library.CreamOfTheCrop.SHA256, "preset library zip checksum")
+	canonical := flag.String("canonical", "https://deadv1z.com", "origin that -redirect-from hosts are sent to")
+	from := flag.String("redirect-from", "vizlab.app,www.vizlab.app,www.deadv1z.com", "comma-separated hosts to redirect to -canonical")
 	flag.Parse()
 
 	lib := library.New(*data, library.Source{SHA256: *librarySum, URL: *libraryURL}, &http.Client{Timeout: 10 * time.Minute})
 	defer lib.Close()
-	server := &http.Server{Addr: *addr, Handler: handler(os.DirFS(*site), lib), ReadHeaderTimeout: 10 * time.Second}
+	server := &http.Server{Addr: *addr, Handler: redirect(*canonical, strings.Split(*from, ","), handler(os.DirFS(*site), lib)), ReadHeaderTimeout: 10 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -62,6 +66,35 @@ func handler(site fs.FS, lib http.Handler) http.Handler {
 		files.ServeHTTP(&cacheWriter{ResponseWriter: w, value: cacheControl(r.URL.Path)}, r)
 	}))
 	return mux
+}
+
+func redirect(origin string, hosts []string, next http.Handler) http.Handler {
+	moved := map[string]bool{}
+	for _, h := range hosts {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			moved[h] = true
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !moved[requestHost(r)] {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		w.Header().Add("Vary", "X-Forwarded-Host")
+		http.Redirect(w, r, strings.TrimSuffix(origin, "/")+r.URL.RequestURI(), http.StatusMovedPermanently)
+	})
+}
+
+func requestHost(r *http.Request) string {
+	host, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
+	if host = strings.TrimSpace(host); host == "" {
+		host = r.Host
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(host)
 }
 
 func cacheControl(p string) string {

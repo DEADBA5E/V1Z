@@ -49,4 +49,41 @@ func TestHandler(t *testing.T) {
 			})
 		}
 	})
+	t.Run("redirect", func(t *testing.T) {
+		h := redirect("https://deadv1z.com", []string{"vizlab.app", "www.vizlab.app", "www.deadv1z.com"}, h)
+		tests := []struct {
+			forwarded string
+			host      string
+			location  string
+			name      string
+			path      string
+		}{
+			{forwarded: "vizlab.app", host: "deadv1z.exe.xyz:8000", location: "https://deadv1z.com/play/?all", name: "old domain behind the proxy", path: "/play/?all"},
+			{forwarded: "vizlab.app, deadv1z.exe.xyz", host: "deadv1z.exe.xyz:8000", location: "https://deadv1z.com/", name: "old domain behind two proxies", path: "/"},
+			{host: "WWW.vizlab.app:443", location: "https://deadv1z.com/", name: "old www domain", path: "/"},
+			{forwarded: "www.deadv1z.com", host: "deadv1z.exe.xyz:8000", location: "https://deadv1z.com/library/index.json", name: "canonical www", path: "/library/index.json"},
+			{forwarded: "deadv1z.com", host: "deadv1z.exe.xyz:8000", name: "canonical domain", path: "/"},
+			{host: "localhost:8000", name: "local", path: "/"},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+				req.Host = tc.host
+				if tc.forwarded != "" {
+					req.Header.Set("X-Forwarded-Host", tc.forwarded)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				if tc.location == "" {
+					if rec.Code != http.StatusOK {
+						t.Fatalf("status = %d; want %d", rec.Code, http.StatusOK)
+					}
+					return
+				}
+				if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != tc.location {
+					t.Fatalf("got %d %q; want %d %q", rec.Code, rec.Header().Get("Location"), http.StatusMovedPermanently, tc.location)
+				}
+			})
+		}
+	})
 }
