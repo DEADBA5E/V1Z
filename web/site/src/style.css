@@ -880,10 +880,6 @@ button {
   font: 800 0.95rem/1 var(--display);
 }
 
-.phone-head span {
-  color: var(--dim);
-}
-
 @media (max-width: 30rem) {
   .phone {
     position: static;
@@ -947,12 +943,6 @@ button {
 @media (min-width: 40rem) {
   .features {
     grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (min-width: 64rem) {
-  .features {
-    grid-template-columns: repeat(3, 1fr);
   }
 }
 
