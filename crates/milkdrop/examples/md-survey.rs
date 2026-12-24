@@ -582,7 +582,7 @@ fn main() -> anyhow::Result<()> {
     let mut all = vec![];
     walk(&a.presets, &mut all);
     all.sort();
-    let rel = |p: &Path| p.strip_prefix(&a.presets).unwrap_or(p).to_string_lossy().into_owned();
+    let rel = |p: &Path| p.strip_prefix(&a.presets).unwrap_or(p).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
     let mut todo: Vec<PathBuf> = match &a.list {
         Some(l) => std::fs::read_to_string(l)?.lines().filter(|l| !l.trim().is_empty()).map(|l| a.presets.join(l.trim())).collect(),
         None => {

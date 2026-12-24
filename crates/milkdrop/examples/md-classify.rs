@@ -45,6 +45,14 @@ fn tags(r: &Value) -> Vec<&'static str> {
     t
 }
 
+fn name(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    match path.len().checked_sub(5) {
+        Some(i) if path.is_char_boundary(i) && path[i..].eq_ignore_ascii_case(".milk") => path[..i].to_string(),
+        _ => path,
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let inputs: Vec<String> = std::env::args().skip(1).collect();
     anyhow::ensure!(!inputs.is_empty(), "usage: md-classify survey.jsonl... > presets.json");
@@ -53,8 +61,7 @@ fn main() -> anyhow::Result<()> {
         for line in std::fs::read_to_string(input)?.lines().filter(|l| !l.trim().is_empty()) {
             let r: Value = serde_json::from_str(line)?;
             let Some(path) = r["path"].as_str() else { continue };
-            let name = path.strip_suffix(".milk").or_else(|| path.strip_suffix(".MILK")).unwrap_or(path).to_string();
-            all.insert(name, tags(&r));
+            all.insert(name(path), tags(&r));
         }
     }
     let mut counts = BTreeMap::new();
@@ -67,4 +74,14 @@ fn main() -> anyhow::Result<()> {
     let trusted: Vec<String> = trusted.iter().map(|k| Ok(format!("    {}", serde_json::to_string(k)?))).collect::<serde_json::Result<_>>()?;
     println!("{{\n  \"presets\": {{\n{}\n  }},\n  \"trusted\": [\n{}\n  ]\n}}", tagged.join(",\n"), trusted.join(",\n"));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn names_match_the_library() {
+        for (path, want) in [("a/b.milk", "a/b"), ("a\\b.Milk", "a/b"), ("martin - v1.0.milk", "martin - v1.0"), ("martin - v1.0", "martin - v1.0"), ("é.MILK", "é")] {
+            assert_eq!(super::name(path), want);
+        }
+    }
 }
