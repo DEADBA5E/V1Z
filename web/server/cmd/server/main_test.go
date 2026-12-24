@@ -59,6 +59,7 @@ func TestHandler(t *testing.T) {
 			path      string
 		}{
 			{forwarded: "vizlab.app", host: "deadv1z.exe.xyz:8000", location: "https://deadv1z.com/play/?all", name: "old domain behind the proxy", path: "/play/?all"},
+			{forwarded: "vizlab.app, deadv1z.exe.xyz", host: "deadv1z.exe.xyz:8000", location: "https://deadv1z.com/", name: "old domain behind two proxies", path: "/"},
 			{host: "WWW.vizlab.app:443", location: "https://deadv1z.com/", name: "old www domain", path: "/"},
 			{forwarded: "www.deadv1z.com", host: "deadv1z.exe.xyz:8000", location: "https://deadv1z.com/library/index.json", name: "canonical www", path: "/library/index.json"},
 			{forwarded: "deadv1z.com", host: "deadv1z.exe.xyz:8000", name: "canonical domain", path: "/"},

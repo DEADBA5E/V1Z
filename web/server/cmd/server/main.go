@@ -86,8 +86,8 @@ func redirect(origin string, hosts []string, next http.Handler) http.Handler {
 }
 
 func requestHost(r *http.Request) string {
-	host := r.Header.Get("X-Forwarded-Host")
-	if host == "" {
+	host, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
+	if host = strings.TrimSpace(host); host == "" {
 		host = r.Host
 	}
 	if h, _, err := net.SplitHostPort(host); err == nil {

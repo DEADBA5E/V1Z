@@ -6,6 +6,7 @@ github.com/DEADBA5E/V1Z/web/server/cmd/server
       canonical www
       local
       old domain behind the proxy
+      old domain behind two proxies
       old www domain
     routes
       daily asset
