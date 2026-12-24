@@ -1,0 +1,24 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "699c6d43d9b2245976262bf883b2ef91cfb0d6ce",
+  "cost_usd": 0.3967898,
+  "findings": [
+    {
+      "file": "THIRD_PARTY_NOTICES.md",
+      "line": 373,
+      "message": "The notice says presets are not part of this repository, but seven `.milk` presets by other authors (Geiss, Rovastar, Flexi and others) are committed under `web/site/public/presets` and served by the site. Readers will wrongly assume everything in the tree falls under V1Z's MIT license, so list those files and say they belong to their authors.",
+      "severity": "blocking"
+    },
+    {
+      "file": "THIRD_PARTY_NOTICES.md",
+      "line": 21,
+      "message": "The WebAssembly build links vkd3d-shader statically and is served publicly from `/play`, but the web site doesn't show or link these notices or the LGPL text. LGPL §6 requires a prominent notice and a copy of the license with each copy, and the same applies to the iOS build. A file kept only in the repository may not satisfy that for people who get the binary, so consider linking the notices from the site and the app.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The commit relicenses V1Z as MIT and adds third-party notices plus the LGPL-2.1 text. It changes no code and is safe, but the notices make one false statement about presets and leave the statically linked LGPL web build without notices.",
+  "tree": "cddd26de58fc76790872ceec6d724f1f593c300b",
+  "version": 1
+}
