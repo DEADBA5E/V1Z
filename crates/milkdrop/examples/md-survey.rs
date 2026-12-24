@@ -541,12 +541,10 @@ impl Survey {
             self.messages(&mut messages);
         }
         let after = self.md.stats();
-        if let (Some(dir), Some(px)) = (&a.posters, poster) {
-            let file = dir.join(format!("{}.png", name.replace('/', "__")));
-            let rgb: Vec<u8> = px.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
-            let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(file)?), self.probe.size().0, self.probe.size().1);
-            e.set_color(png::ColorType::Rgb);
-            e.write_header()?.write_image_data(&rgb)?;
+        if let (Some(dir), Some(px)) = (&a.posters, poster)
+            && let Err(e) = write_poster(&dir.join(format!("{}.png", name.replace('/', "__"))), &px, self.probe.size())
+        {
+            messages.push(format!("poster: {e:#}"));
         }
         Ok(Record {
             path: name,
@@ -575,6 +573,14 @@ fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
 #[cfg(windows)]
 fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
     junction::create(target, link)
+}
+
+fn write_poster(file: &Path, px: &[u8], (w, h): (u32, u32)) -> anyhow::Result<()> {
+    let rgb: Vec<u8> = px.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+    let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(file)?), w, h);
+    e.set_color(png::ColorType::Rgb);
+    e.write_header()?.write_image_data(&rgb)?;
+    Ok(())
 }
 
 fn main() -> anyhow::Result<()> {
