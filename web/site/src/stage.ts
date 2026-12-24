@@ -1,8 +1,6 @@
 import { type Palette, parsePalettes } from "@v1z/ui";
 import { BASE, bytes, encodePath, type Frame, loadRenderer, type Module, seed, type Viz } from "./viz";
 
-export const Effect = { None: 0, Vinyl: 1, Vhs: 2, Bounce: 3, Pixel: 4, Ascii: 5 } as const;
-
 export interface Look {
   viz: number;
   art: number;
@@ -30,7 +28,7 @@ const EASE_SECONDS = 0.45;
 const MAX_DPR = 1.5;
 const WARM_MS = 600;
 const WARM_ART_MS = 1600;
-const CALM: Look = { viz: 1, art: 0, warp: 0, grade: 0, effect: Effect.None };
+const CALM: Look = { viz: 1, art: 0, warp: 0, grade: 0, effect: 0 };
 
 export function supported(): boolean {
   return window.isSecureContext && !!navigator.gpu && !matchMedia("(prefers-reduced-motion: reduce)").matches;

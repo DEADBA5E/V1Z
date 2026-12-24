@@ -2,7 +2,7 @@ import { type Controller, type Hud, type HudState, type Library, loadLibrary, ty
 import { createEffect, createResource, onCleanup } from "solid-js";
 import type { Connection } from "./socket";
 
-const KEYS: (keyof HudState)[] = ["art", "art_grade", "art_opacity", "art_palette", "art_warp", "preset", "viz_opacity", "web", "web_layers"];
+const KEYS: (keyof HudState)[] = ["art", "art_effect", "art_grade", "art_opacity", "art_palette", "art_warp", "preset", "viz_opacity", "web", "web_layers"];
 
 declare module "solid-js" {
   namespace JSX {

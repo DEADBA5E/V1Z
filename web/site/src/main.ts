@@ -1,7 +1,7 @@
 import "@fontsource-variable/inter";
 import "@fontsource-variable/unbounded";
 import "./style.css";
-import { type Hud, type HudState, LocalController, reduce } from "@v1z/ui";
+import { ArtEffect, EFFECTS, effectIndex, type Hud, type HudState, LocalController, reduce } from "@v1z/ui";
 import { type Cover, covers, png, url } from "./covers";
 import { crowd } from "./crowd";
 import { Groove } from "./groove";
@@ -104,8 +104,8 @@ function retarget() {
 
 function hudState(name: string): Partial<HudState> {
   const s = SCENES[name];
-  const look = { viz: 1, art: 0, warp: 0, grade: 0, ...s.look };
-  return { art: true, art_grade: look.grade, art_opacity: look.art, art_palette: s.palette ?? "", art_warp: look.warp, preset: presetName(s.preset), viz_opacity: look.viz };
+  const look = { viz: 1, art: 0, warp: 0, grade: 0, effect: 0, ...s.look };
+  return { art: true, art_effect: EFFECTS[look.effect] ?? ArtEffect.None, art_grade: look.grade, art_opacity: look.art, art_palette: s.palette ?? "", art_warp: look.warp, preset: presetName(s.preset), viz_opacity: look.viz };
 }
 
 function paintForms() {
@@ -144,7 +144,7 @@ function forms() {
         s.palette = action.value;
         if (action.value in THEMES) theme = action.value;
       }
-      update(name, { viz: c.state.viz_opacity, art: c.state.art_opacity, warp: c.state.art_warp, grade: c.state.art_grade });
+      update(name, { viz: c.state.viz_opacity, art: c.state.art_opacity, warp: c.state.art_warp, grade: c.state.art_grade, effect: effectIndex(c.state.art_effect) });
       if (name === "hero" && (action.action === "art.palette" || action.action === "art.grade")) void repaint();
     });
     controllers.set(name, c);

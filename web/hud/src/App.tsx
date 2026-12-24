@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { Action, Deck, NowPlaying, Telemetry } from "@v1z/ui/gen/protocol";
-import { ArtEffect, HudMode, Level } from "@v1z/ui/gen/protocol";
+import { HudMode, Level } from "@v1z/ui/gen/protocol";
 import { type Connection, connect, spectrum, waveform } from "./socket";
 import { SharedHud } from "./shared";
 import { onAudio, startViz, vizAudio, vizOutput, vizStatus, vizWarp } from "./viz";
@@ -137,9 +137,6 @@ function Panel(props: { conn: Connection }) {
             Follow
           </button>
         </Show>
-        <select value={state.art_effect} onChange={(e) => send({ action: "art.effect", value: e.currentTarget.value as ArtEffect })}>
-          <For each={Object.values(ArtEffect)}>{(fx) => <option value={fx}>{fx}</option>}</For>
-        </select>
         <span class="name" title={state.art_image}>
           {state.art_image || "no artwork"}
         </span>

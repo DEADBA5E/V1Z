@@ -1,6 +1,6 @@
-import type { Action, Palette, State } from "./gen/protocol";
+import { type Action, ArtEffect, type Palette, type State } from "./gen/protocol";
 
-export type HudState = Pick<State, "art" | "art_grade" | "art_opacity" | "art_palette" | "art_warp" | "palettes" | "preset" | "viz_opacity" | "web" | "web_layers">;
+export type HudState = Pick<State, "art" | "art_effect" | "art_grade" | "art_opacity" | "art_palette" | "art_warp" | "palettes" | "preset" | "viz_opacity" | "web" | "web_layers">;
 
 export interface Controller {
   readonly state: Readonly<HudState>;
@@ -10,8 +10,15 @@ export interface Controller {
 
 export const DEFAULT_GRADE = 0.72;
 
+export const EFFECTS: readonly ArtEffect[] = Object.values(ArtEffect);
+
+export function effectIndex(e: ArtEffect): number {
+  return Math.max(0, EFFECTS.indexOf(e));
+}
+
 export const EMPTY: HudState = {
   art: false,
+  art_effect: ArtEffect.None,
   art_grade: 0,
   art_opacity: 1,
   art_palette: "",
@@ -66,6 +73,8 @@ export function reduce(state: HudState, action: Action): Partial<HudState> | und
       return { art_grade: unit(action.value) };
     case "art.palette":
       return !action.value || state.palettes.some((p) => p.name === action.value) ? { art_palette: action.value } : undefined;
+    case "art.effect":
+      return EFFECTS.includes(action.value) ? { art_effect: action.value } : undefined;
     case "web.enabled":
       return { web: action.value };
     default:

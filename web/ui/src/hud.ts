@@ -1,4 +1,5 @@
-import { type Controller, DEFAULT_GRADE, type HudState } from "./controller";
+import { type Controller, DEFAULT_GRADE, EFFECTS, type HudState } from "./controller";
+import type { ArtEffect } from "./gen/protocol";
 import { el, icon, sheet } from "./dom";
 import { folderOf, nameOf } from "./library";
 import type { PresetPicker } from "./picker";
@@ -18,6 +19,8 @@ const FADERS = [
   { key: "art_opacity", label: "Art", action: "art.opacity", art: true },
   { key: "art_warp", label: "Warp", action: "art.warp", art: true },
 ] as const;
+
+const EFFECT_LABELS: Record<ArtEffect, string> = { none: "None", vinyl: "Vinyl", vhs: "VHS", bounce: "Bounce", pixel: "Pixel", ascii: "ASCII" };
 
 const css = sheet(`
 :host {
@@ -137,9 +140,23 @@ export class Hud extends HTMLElement {
     return { ...f, input, out, row };
   });
   private palettes = el("div", { className: "palettes", role: "radiogroup", ariaLabel: "Color" });
+  private effects = el(
+    "div",
+    { className: "palettes", role: "radiogroup", ariaLabel: "Effect" },
+    el("span", {}, "Effect"),
+    el(
+      "div",
+      { className: "chips" },
+      ...EFFECTS.map((fx) => {
+        const b = el("button", { type: "button", role: "radio", textContent: EFFECT_LABELS[fx] });
+        b.dataset.effect = fx;
+        return b;
+      }),
+    ),
+  );
   private web = el("button", { type: "button", title: "Web layers (L)" });
   private layers = el("div", { className: "palettes", role: "group", ariaLabel: "Layers" }, el("span", {}, "Layers"), el("div", { className: "chips" }, this.web));
-  private tune = el("div", { className: "tune glass" }, ...this.faders.map((f) => f.row), this.palettes, this.layers, el("slot", { name: "tune" }));
+  private tune = el("div", { className: "tune glass" }, ...this.faders.map((f) => f.row), this.palettes, this.effects, this.layers, el("slot", { name: "tune" }));
   private hud = el("div", { className: "hud" }, this.head, this.transport, this.tune);
   private paletteKey = "";
 
@@ -175,6 +192,10 @@ export class Hud extends HTMLElement {
     this.palettes.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-palette]");
       if (b) this.choose(b.dataset.palette!);
+    });
+    this.effects.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-effect]");
+      if (b) this.ctl?.send({ action: "art.effect", value: b.dataset.effect as ArtEffect });
     });
     this.web.addEventListener("click", () => this.ctl?.send({ action: "web.enabled", value: !this.ctl.state.web }));
     this.addEventListener("keydown", (e) => {
@@ -289,6 +310,8 @@ export class Hud extends HTMLElement {
     }
     if (s.art_grade > 0.001) this.lastGrade = s.art_grade;
     this.paintPalettes(s);
+    this.effects.hidden = this.hides("effects") || !s.art;
+    for (const b of this.effects.querySelectorAll<HTMLButtonElement>("[data-effect]")) b.setAttribute("aria-checked", String(b.dataset.effect === s.art_effect));
     this.layers.hidden = this.hides("layers") || s.web_layers <= 0;
     this.web.textContent = s.web_layers > 1 ? `Web · ${s.web_layers}` : "Web";
     this.web.setAttribute("aria-pressed", String(s.web));
