@@ -257,7 +257,8 @@ survey: $(PIPELINE)/track.s16
 SURVEY_RESULTS ?= $(SURVEY)/survey.jsonl
 
 presets-json:
-	cargo run -q --release -p milkdrop --example md-classify -- $(SURVEY_RESULTS) > assets/presets.json
+	cargo run -q --release -p milkdrop --example md-classify -- $(SURVEY_RESULTS) > assets/presets.json.new
+	mv assets/presets.json.new assets/presets.json
 
 pipeline-gif: $(PIPELINE)/track.s16
 	rm -rf $(PIPELINE)/frames && mkdir -p $(PIPELINE)/frames docs
