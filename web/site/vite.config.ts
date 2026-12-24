@@ -16,12 +16,13 @@ const mounts: [string, string][] = [
   ["viz/", viz],
   ["milkdrop/data/", data],
 ];
+const served: [string, string][] = [...mounts, ["presets/", path.join(__dirname, "public/presets")]];
 const version = () => {
   const hash = createHash("sha256");
   for (const name of ["web.js", "web_bg.wasm"]) if (fs.existsSync(path.join(viz, name))) hash.update(fs.readFileSync(path.join(viz, name)));
   return hash.digest("hex").slice(0, 12);
 };
-const types: Record<string, string> = { ".js": "text/javascript", ".wasm": "application/wasm" };
+const types: Record<string, string> = { ".js": "text/javascript", ".wasm": "application/wasm", ".milk": "text/plain; charset=utf-8" };
 
 function renderer(): Plugin {
   return {
@@ -37,7 +38,7 @@ function renderer(): Plugin {
           res.setHeader("content-type", "application/json");
           return res.end(trusted());
         }
-        for (const [prefix, dir] of mounts) {
+        for (const [prefix, dir] of served) {
           if (!url.startsWith(prefix)) continue;
           const file = path.join(dir, url.slice(prefix.length));
           if (!file.startsWith(dir) || !fs.existsSync(file)) break;

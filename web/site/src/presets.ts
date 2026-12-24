@@ -1,11 +1,11 @@
 export const PRESETS = {
-  royal: "Royal - Mashup (461).milk",
+  palace: "Serge + martin - crystal palace line010.milk",
   rovastar: "Rovastar - Explosive Minds - mash0000 - her thoughts felt like peanut butter up my nose aa.milk",
-  tokamak: "Flexi, AdamFx, Geiss and Rovastar - tokamak TNG [synergy mix].milk",
+  molten: "LuxXx - MoltenWheel i --- Isosceles edit4.milk",
   luxxx: "LuxXx - Play v3 (the war within all of us).milk",
-  cope: "cope - nibbler in an oil spill - neoronal filtering to make sense of maximal coomplexity.milk",
+  bitstorm: "MilkTop HDFX Presets  Ft Aderrasi,AdamFX,RovaStar,ShadowHarlequin,Martin n Flexi ft Baked  - BitStorm AftermathFX Beautiful Viral Overload A.milk",
   suksma: "suksma - gammaantilattice --- Isosceles edit.milk",
-  geiss: "Flexi + Geiss - I dont know how to call this mashup.milk",
+  squamous: "Geiss - Reaction Diffusion - Simple Squamous Mix (Reverse Jelly).milk",
 };
 
-export const LIBRARY = [PRESETS.royal, PRESETS.cope, PRESETS.rovastar, PRESETS.luxxx, PRESETS.tokamak, PRESETS.suksma, PRESETS.geiss];
+export const LIBRARY = [PRESETS.palace, PRESETS.bitstorm, PRESETS.rovastar, PRESETS.luxxx, PRESETS.molten, PRESETS.suksma, PRESETS.squamous];

@@ -14,16 +14,16 @@ import { THEMES, tagline } from "./tagline";
 const BPM = 124;
 const BEAT_MS = 60000 / BPM;
 const BARS_PER_CHANGE = 4;
-const SYNC_PRESETS = [PRESETS.luxxx, PRESETS.suksma, PRESETS.cope, PRESETS.rovastar];
+const SYNC_PRESETS = [PRESETS.luxxx, PRESETS.suksma, PRESETS.bitstorm, PRESETS.rovastar];
 const HIT = 1.35;
 const GRADE = 0.85;
 
 const SCENES: Record<string, Scene> = {
-  hero: { preset: PRESETS.royal, palette: "neon", look: { viz: 0.65, art: 1, warp: 0.1, grade: GRADE } },
+  hero: { preset: PRESETS.palace, palette: "neon", look: { viz: 0.65, art: 1, warp: 0.1, grade: GRADE } },
   react: { preset: PRESETS.rovastar, look: { viz: 1 } },
   sync: { preset: SYNC_PRESETS[0], look: { viz: 1 } },
-  artists: { preset: PRESETS.tokamak, cover: covers[0].name, look: { viz: 1, art: 0.95, warp: 1, grade: 0.85 } },
-  control: { preset: PRESETS.geiss, cover: "ultraviolet", look: { viz: 1, art: 0.8, warp: 1, grade: 0.7 } },
+  artists: { preset: PRESETS.molten, cover: covers[0].name, look: { viz: 1, art: 0.95, warp: 1, grade: 0.85 } },
+  control: { preset: PRESETS.squamous, cover: "ultraviolet", look: { viz: 1, art: 0.8, warp: 1, grade: 0.7 } },
   cta: { preset: PRESETS.suksma, look: { viz: 0.8 } },
 };
 
