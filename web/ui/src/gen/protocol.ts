@@ -55,6 +55,11 @@ export interface NowPlaying {
 	art: string;
 }
 
+export interface Palette {
+	name: string;
+	colors: string[];
+}
+
 export enum HudMode {
 	Full = "full",
 	Compact = "compact",
@@ -93,6 +98,8 @@ export interface State {
 	art_grade: number;
 	hud_opacity: number;
 	art_follow: boolean;
+	art_palette: string;
+	palettes: Palette[];
 	web: boolean;
 	web_layers: number;
 	link: string;
@@ -127,6 +134,7 @@ export type Action =
 	| { action: "telemetry.unsubscribe", value?: undefined }
 	| { action: "audio.subscribe", value: boolean }
 	| { action: "preset.next", value?: undefined }
+	| { action: "preset.prev", value?: undefined }
 	| { action: "preset.random", value?: undefined }
 	| { action: "preset.auto", value: boolean }
 	| { action: "preset.load", value: string }
@@ -134,6 +142,7 @@ export type Action =
 	| { action: "art.next", value?: undefined }
 	| { action: "art.enabled", value: boolean }
 	| { action: "web.enabled", value: boolean }
+	| { action: "art.palette", value: string }
 	| { action: "art.follow", value: boolean }
 	| { action: "art.effect", value: ArtEffect }
 	| { action: "viz.opacity", value: number }

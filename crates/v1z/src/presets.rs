@@ -8,12 +8,15 @@ pub struct Library {
     rng: u64,
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+fn walk(dir: &Path, out: &mut Vec<PathBuf>, seen: &mut std::collections::HashSet<PathBuf>) {
+    if !dir.canonicalize().is_ok_and(|real| seen.insert(real)) {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
         if p.is_dir() {
-            walk(&p, out);
+            walk(&p, out, seen);
         } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("milk")) {
             out.push(p);
         }
@@ -23,7 +26,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 impl Library {
     pub fn scan(root: &Path, seed: u64) -> Self {
         let mut presets = vec![];
-        walk(root, &mut presets);
+        walk(root, &mut presets, &mut Default::default());
         presets.sort();
         let mut lib = Self { root: root.to_path_buf(), order: (0..presets.len()).collect(), presets, cursor: 0, rng: seed | 1 };
         lib.shuffle();
@@ -65,8 +68,47 @@ impl Library {
         Some(&self.presets[i])
     }
 
+    pub fn step(&self, current: &Path, by: isize) -> Option<&Path> {
+        let folder = current.parent()?;
+        let siblings: Vec<&PathBuf> = self.presets.iter().filter(|p| p.parent() == Some(folder)).collect();
+        let at = siblings.iter().position(|p| p.as_path() == current)? as isize;
+        let n = siblings.len() as isize;
+        Some(siblings[((at + by) % n + n) as usize % n as usize])
+    }
+
+    pub fn find(&self, name: &str) -> Option<&Path> {
+        self.presets.iter().find(|p| self.name(p) == name).map(PathBuf::as_path)
+    }
+
     pub fn name(&self, p: &Path) -> String {
         let rel = p.strip_prefix(&self.root).unwrap_or(p).with_extension("");
         rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_within_folder() {
+        let lib = Library { root: PathBuf::from("/p"), presets: ["/p/a/1.milk", "/p/a/2.milk", "/p/a/3.milk", "/p/b/1.milk"].map(PathBuf::from).to_vec(), order: vec![], cursor: 0, rng: 1 };
+        for (name, from, by, want) in [
+            ("next", "/p/a/1.milk", 1, Some("/p/a/2.milk")),
+            ("prev wraps", "/p/a/1.milk", -1, Some("/p/a/3.milk")),
+            ("next wraps", "/p/a/3.milk", 1, Some("/p/a/1.milk")),
+            ("alone in folder", "/p/b/1.milk", 1, Some("/p/b/1.milk")),
+            ("unknown", "/p/c/1.milk", 1, None),
+        ] {
+            assert_eq!(lib.step(Path::new(from), by), want.map(Path::new), "{name}");
+        }
+    }
+
+    #[test]
+    fn finds_by_name() {
+        let lib = Library { root: PathBuf::from("/p"), presets: ["/p/a/martin - v1.0.milk", "/p/b.MILK"].map(PathBuf::from).to_vec(), order: vec![], cursor: 0, rng: 1 };
+        for (name, want) in [("a/martin - v1.0", Some("/p/a/martin - v1.0.milk")), ("b", Some("/p/b.MILK")), ("a/martin - v1", None)] {
+            assert_eq!(lib.find(name), want.map(Path::new), "{name}");
+        }
     }
 }

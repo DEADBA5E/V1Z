@@ -417,6 +417,10 @@ impl Compositor {
         self.look = look;
     }
 
+    pub fn set_palette(&mut self, name: &str) {
+        self.art.set_palette(art::named_palette(name));
+    }
+
     pub fn set_cursor(&mut self, position: Option<(f32, f32)>, alpha: f32) {
         self.cursor.position = position.filter(|_| alpha > 0.0);
         self.gpu.queue.write_buffer(&self.cursor.uniform, 0, bytemuck::cast_slice(&[alpha, CURSOR_SIZE]));

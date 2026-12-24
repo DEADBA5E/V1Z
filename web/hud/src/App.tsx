@@ -1,7 +1,8 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
-import type { Action, Deck, NowPlaying, Telemetry } from "./gen/protocol";
-import { ArtEffect, HudMode, Level } from "./gen/protocol";
+import type { Action, Deck, NowPlaying, Telemetry } from "@v1z/ui/gen/protocol";
+import { HudMode, Level } from "@v1z/ui/gen/protocol";
 import { type Connection, connect, spectrum, waveform } from "./socket";
+import { SharedHud } from "./shared";
 import { onAudio, startViz, vizAudio, vizOutput, vizStatus, vizWarp } from "./viz";
 
 const view = new URLSearchParams(location.search).get("view");
@@ -21,7 +22,13 @@ export function App() {
       </Show>
       <div class="hud" data-mode={mode()} style={{ opacity: display ? conn.state.hud_opacity || 1 : 1 }}>
         <Show when={mode() === HudMode.Full}>
+          <Show when={!display}>
+            <SharedHud conn={conn} shape="remote" class="remote" picker />
+          </Show>
           <Panel conn={conn} />
+          <Show when={display}>
+            <SharedHud conn={conn} shape="float" class="float" picker />
+          </Show>
         </Show>
         <Show when={mode() === HudMode.Compact}>
           <Strip conn={conn} />
@@ -113,8 +120,6 @@ function Panel(props: { conn: Connection }) {
         <span class="tag">{viz ? vizAudio() : state.audio}</span>
       </div>
       <div class="row named">
-        <button onClick={() => send({ action: "preset.next" })}>Next</button>
-        <button onClick={() => send({ action: "preset.random" })}>Random</button>
         <button classList={{ active: state.auto_switch }} onClick={() => send({ action: "preset.auto", value: !state.auto_switch })}>
           Auto{state.auto_switch && state.switch_seconds ? ` ${Math.round(state.switch_seconds)}s` : ""}
         </button>
@@ -132,9 +137,6 @@ function Panel(props: { conn: Connection }) {
             Follow
           </button>
         </Show>
-        <select value={state.art_effect} onChange={(e) => send({ action: "art.effect", value: e.currentTarget.value as ArtEffect })}>
-          <For each={Object.values(ArtEffect)}>{(fx) => <option value={fx}>{fx}</option>}</For>
-        </select>
         <span class="name" title={state.art_image}>
           {state.art_image || "no artwork"}
         </span>
@@ -144,20 +146,7 @@ function Panel(props: { conn: Connection }) {
           </span>
         </Show>
       </div>
-      <Show when={state.web_layers > 0}>
-        <div class="row named">
-          <button classList={{ active: state.web }} title="web pages drawn over the visuals" onClick={() => send({ action: "web.enabled", value: !state.web })}>
-            Web {state.web ? "On" : "Off"}
-          </button>
-          <span class="name">
-            {state.web_layers} web {state.web_layers === 1 ? "layer" : "layers"}
-          </span>
-        </div>
-      </Show>
       <div class="faders">
-        <Fader label="Viz" value={state.viz_opacity} send={(v) => send({ action: "viz.opacity", value: v })} />
-        <Fader label="Art" value={state.art_opacity} send={(v) => send({ action: "art.opacity", value: v })} />
-        <Fader label="Warp" value={state.art_warp} send={(v) => send({ action: "art.warp", value: v })} />
         <Fader label="Grade" value={state.art_grade} send={(v) => send({ action: "art.grade", value: v })} />
         <Fader label="HUD opacity" value={state.hud_opacity} min={0.1} send={(v) => send({ action: "hud.opacity", value: v })} />
       </div>

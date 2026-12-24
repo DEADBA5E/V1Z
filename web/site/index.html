@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#06070b" />
-    <meta name="description" content="Add live visuals to your DJ set with a few clicks on your browser, laptop, or phone." />
+    <meta name="description" content="Add live visuals to your DJ set with a few clicks on your browser, laptop, and phone." />
     <title>DEADV1Z · Live visuals for your DJ set</title>
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="icon" href="/favicon-192.png" type="image/png" sizes="192x192" />
@@ -37,35 +37,20 @@
         <div class="wide hero-grid">
           <div class="hero-copy">
             <h1>VJ while<br />you&nbsp;DJ</h1>
-            <p class="hero-lead">Live A/V from your browser, laptop, or phone.</p>
+            <p class="hero-lead">Live A/V from your browser, laptop, and phone.</p>
             <div class="actions">
               <a class="button large" href="/play/">Launch Browser App</a>
               <a class="button large ghost" href="#how" data-slot="tour">See how it works (with sound)</a>
             </div>
           </div>
 
-          <form class="hud" data-slot="faders" data-for="hero" aria-label="Live demo controls">
-            <div class="hud-head">
+          <v1z-hud class="hud" data-slot="hud" data-for="hero" shape="card" aria-label="Live demo controls">
+            <div class="hud-head" slot="title">
               <span class="hud-live"><span class="dot"></span>Live</span>
               <span class="meters" aria-hidden="true"><i data-meter="bass"></i><i data-meter="mid"></i><i data-meter="treb"></i></span>
             </div>
-            <div class="hud-preset">
-              <button type="button" class="hud-step" data-preset="-1" aria-label="Previous preset">‹</button>
-              <span class="hud-name" data-slot="hud-preset">Royal - Mashup (461)</span>
-              <button type="button" class="hud-step" data-preset="1" aria-label="Next preset">›</button>
-            </div>
-            <label>Viz<input type="range" name="viz" min="0" max="1" step="0.01" /></label>
-            <label>Art<input type="range" name="art" min="0" max="1" step="0.01" /></label>
-            <label>Warp<input type="range" name="warp" min="0.05" max="1.5" step="0.01" /></label>
-            <div class="hud-themes" role="radiogroup" aria-label="Color">
-              <span>Color</span>
-              <button type="button" role="radio" data-theme="">Off</button>
-              <button type="button" role="radio" data-theme="neon" aria-label="Neon"><i style="--a: #ff3d9a; --b: #8b5cff; --c: #3de0ff"></i></button>
-              <button type="button" role="radio" data-theme="sunset" aria-label="Sunset"><i style="--a: #ff3d6e; --b: #ff8a3d; --c: #ffd23d"></i></button>
-              <button type="button" role="radio" data-theme="acid" aria-label="Acid"><i style="--a: #00b3ff; --b: #1affb2; --c: #c6ff1a"></i></button>
-            </div>
             <p class="hud-status" data-slot="hud-status"></p>
-          </form>
+          </v1z-hud>
         </div>
         <div class="crowd" role="region" aria-label="Used by" data-slot="crowd">
           <p class="crowd-label">Used by&hellip;</p>
@@ -85,8 +70,8 @@
                 <div class="steps-copy"><p>Listen to the Mic, Line In, Pro DJ Link and MIDI in real time to react to beat, phrase and track changes.</p></div>
               </div>
               <div class="steps-entry" style="order: 4" data-slot="steps-entry">
-                <h3><button type="button" data-slot="steps-link"><span class="fill" data-slot="steps-fill">Respect the artists</span></button></h3>
-                <div class="steps-copy"><p>Fetch high res album art from players to make a live music video for the track that is playing.</p></div>
+                <h3><button type="button" data-slot="steps-link"><span class="fill" data-slot="steps-fill">Honor the artists</span></button></h3>
+                <div class="steps-copy"><p>Show track ID and high res art to make a live music video for what's playing.</p></div>
               </div>
               <div class="steps-entry" style="order: 6" data-slot="steps-entry">
                 <h3><button type="button" data-slot="steps-link"><span class="fill" data-slot="steps-fill">Control the visuals</span></button></h3>
@@ -126,20 +111,9 @@
               <div class="steps-visual" style="order: 7" data-slot="steps-visual">
                 <div class="stage screen" data-scene="control">
                   <img class="poster" src="/posters/control.jpg" alt="" loading="lazy" />
-                  <form class="phone" data-slot="faders" data-for="control" aria-label="Remote control">
-                    <div class="phone-head"><b>DEADV1Z</b><span>Main room</span></div>
-                    <label>Viz<input type="range" name="viz" min="0" max="1" step="0.01" /></label>
-                    <label>Art<input type="range" name="art" min="0" max="1" step="0.01" /></label>
-                    <label>Warp<input type="range" name="warp" min="0" max="1.5" step="0.01" /></label>
-                    <label>Grade<input type="range" name="grade" min="0" max="1" step="0.01" /></label>
-                    <div class="phone-effects" role="group" aria-label="Effect">
-                      <button type="button" data-effect="0">None</button>
-                      <button type="button" data-effect="1">Vinyl</button>
-                      <button type="button" data-effect="2">VHS</button>
-                      <button type="button" data-effect="4">Pixel</button>
-                      <button type="button" data-effect="5">ASCII</button>
-                    </div>
-                  </form>
+                  <v1z-hud class="phone" data-slot="hud" data-for="control" shape="remote" aria-label="Remote control">
+                    <div class="phone-head" slot="title"><b>DEADV1Z</b></div>
+                  </v1z-hud>
                 </div>
               </div>
             </div>
@@ -154,12 +128,10 @@
           <p>Everything a night needs from a VJ, from the first record to the last.</p>
         </div>
         <div class="features">
-          <div class="feature"><h3>The real MilkDrop</h3><p>MilkDrop 2.25c's own engine, not a lookalike, so thousands of classic presets look the way their authors made them.</p></div>
-          <div class="feature"><h3>4K at 60</h3><p>Drives the projector directly at 3840×2160 and 60 frames a second, and changes presets without dropping a frame.</p></div>
-          <div class="feature"><h3>Any input</h3><p>Mic, Line In, Pro DJ Link and MIDI. Title, artist and cover art come straight from CDJs, XDJs and rekordbox.</p></div>
-          <div class="feature"><h3>Colour from the cover</h3><p>A nine-colour palette from each record's artwork tints every frame, and follows the mix as tracks change.</p></div>
-          <div class="feature"><h3>A remote for everyone</h3><p>Faders, presets and effects on any phone, in sync for everyone who joins from the code on screen.</p></div>
-          <div class="feature"><h3>Moves on the phrase</h3><p>Presets change in time with the music, skip the ones that don't suit the room, and keep your favourites close.</p></div>
+          <div class="feature"><h3>The real MilkDrop</h3><p>MilkDrop 2.25c's engine, not a lookalike, so thousands of presets look the way their authors made them.</p></div>
+          <div class="feature"><h3>4K at 60 FPS</h3><p>Drive a projector at 3840×2160 and 60 frames a second without dropping a frame.</p></div>
+          <div class="feature"><h3>All your bass</h3><p>Mic, Line In, Pro DJ Link or MIDI. Audio and metadata come straight from CDJs, XDJs or Rekordbox.</p></div>
+          <div class="feature"><h3>Remote control</h3><p>Faders, presets and effects on any phone, in sync for everyone who joins the session.</p></div>
         </div>
       </section>
 
@@ -171,7 +143,7 @@
           <div class="cta-copy">
             <p class="eyebrow">Coming soon</p>
             <h2>A box for your booth</h2>
-            <p>Connect DEADV1Z to the decks and the projector, and the visuals take care of themselves. It's on its way.</p>
+            <p>Connect DEADV1Z to your decks and projector, and recording and visuals take care of themselves. It's on its way.</p>
             <div class="actions center">
               <a class="button large" href="https://github.com/DEADBA5E/V1Z">Follow on GitHub</a>
             </div>

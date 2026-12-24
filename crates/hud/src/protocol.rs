@@ -40,12 +40,22 @@ pub struct State {
     pub art_grade: f32,
     pub hud_opacity: f32,
     pub art_follow: bool,
+    pub art_palette: String,
+    pub palettes: Vec<Palette>,
     pub web: bool,
     pub web_layers: u32,
     pub link: String,
     pub decks: Vec<Deck>,
     pub focus: u32,
     pub now: NowPlaying,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Palette {
+    pub name: String,
+    pub colors: Vec<String>,
 }
 
 #[typeshare]
@@ -188,6 +198,8 @@ pub enum Action {
     AudioSubscribe(bool),
     #[serde(rename = "preset.next")]
     PresetNext,
+    #[serde(rename = "preset.prev")]
+    PresetPrev,
     #[serde(rename = "preset.random")]
     PresetRandom,
     #[serde(rename = "preset.auto")]
@@ -202,6 +214,8 @@ pub enum Action {
     ArtEnabled(bool),
     #[serde(rename = "web.enabled")]
     WebEnabled(bool),
+    #[serde(rename = "art.palette")]
+    ArtPalette(String),
     #[serde(rename = "art.follow")]
     ArtFollow(bool),
     #[serde(rename = "art.effect")]
@@ -308,7 +322,7 @@ mod tests {
 
     #[test]
     fn web_fixture_is_current() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/hud/src/gen/fixture.msgpack");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/ui/src/gen/fixture.msgpack");
         let bytes = rmp_serde::to_vec_named(&fixture()).unwrap();
         if std::env::var_os("UPDATE_FIXTURES").is_some() {
             std::fs::write(&path, &bytes).unwrap();

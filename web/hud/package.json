@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "types": "typeshare ../../crates/hud --lang=typescript --output-file=src/gen/protocol.ts"
+    "types": "typeshare ../../crates/hud --lang=typescript --output-file=../ui/src/gen/protocol.ts"
   },
   "dependencies": {
     "@msgpack/msgpack": "^3.1.3",

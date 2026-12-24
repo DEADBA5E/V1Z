@@ -1,6 +1,5 @@
+import { type Palette, parsePalettes } from "@v1z/ui";
 import { BASE, bytes, encodePath, type Frame, loadRenderer, type Module, seed, type Viz } from "./viz";
-
-export const Effect = { None: 0, Vinyl: 1, Vhs: 2, Bounce: 3, Pixel: 4, Ascii: 5 } as const;
 
 export interface Look {
   viz: number;
@@ -14,6 +13,7 @@ export interface Scene {
   preset: string;
   look: Partial<Look>;
   cover?: string;
+  palette?: string;
 }
 
 export interface Levels {
@@ -28,7 +28,7 @@ const EASE_SECONDS = 0.45;
 const MAX_DPR = 1.5;
 const WARM_MS = 600;
 const WARM_ART_MS = 1600;
-const CALM: Look = { viz: 1, art: 0, warp: 0, grade: 0, effect: Effect.None };
+const CALM: Look = { viz: 1, art: 0, warp: 0, grade: 0, effect: 0 };
 
 export function supported(): boolean {
   return window.isSecureContext && !!navigator.gpu && !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -45,6 +45,7 @@ export class Stage {
   private look: Look = { ...CALM };
   private target: Look = { ...CALM };
   private loaded = "";
+  private shade = "";
   private covers = new Map<string, () => Promise<Uint8Array>>();
   private added = new Set<string>();
   private slot?: HTMLElement;
@@ -91,6 +92,7 @@ export class Stage {
 
   async play(scene: Scene) {
     this.target = { ...CALM, ...scene.look };
+    this.palette(scene.palette ?? "");
     const fresh = this.fresh && !!this.viz;
     if (fresh) {
       this.fresh = false;
@@ -107,6 +109,16 @@ export class Stage {
   set(look: Partial<Look>) {
     Object.assign(this.target, look);
     if (look.effect !== undefined) this.look.effect = look.effect;
+  }
+
+  palette(name: string) {
+    if (!this.viz || name === this.shade) return;
+    this.shade = name;
+    this.viz.set_palette(name);
+  }
+
+  palettes(): Palette[] {
+    return this.wasm ? parsePalettes(this.wasm.Viz.palettes()) : [];
   }
 
   get current(): Look {

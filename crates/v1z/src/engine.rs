@@ -57,6 +57,7 @@ pub struct MilkScene {
     md: Milkdrop,
     pcm: Arc<Pcm>,
     library: Library,
+    current: Option<PathBuf>,
     hub: Arc<Hub>,
     pub auto: bool,
     pub switch_seconds: f32,
@@ -149,7 +150,7 @@ impl MilkScene {
             s.auto_switch = true;
             s.switch_seconds = switch_seconds;
         });
-        let mut me = Self { md, pcm, library, hub, auto: true, switch_seconds, blend, last_switch: Instant::now(), live: false, cost: Cost::default(), window: None, warp: vec![], trace: vec![], switches: 0, switch_missed: 0, slow: (None, 0) };
+        let mut me = Self { md, pcm, library, current: None, hub, auto: true, switch_seconds, blend, last_switch: Instant::now(), live: false, cost: Cost::default(), window: None, warp: vec![], trace: vec![], switches: 0, switch_missed: 0, slow: (None, 0) };
         me.switch(false, 0.0);
         Ok(me)
     }
@@ -163,6 +164,7 @@ impl MilkScene {
             match self.md.load(&p, blend) {
                 Ok(()) => {
                     self.window = Some((Instant::now(), self.window.and_then(|(_, base)| base)));
+                    self.current = Some(p);
                     self.hub.update(|s| s.preset = name.clone());
                     self.hub.log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", t0.elapsed().as_secs_f64() * 1000.0));
                     return;
@@ -207,14 +209,28 @@ impl MilkScene {
         }
     }
 
+    pub fn step(&mut self, by: isize) {
+        match self.current.as_deref().and_then(|c| self.library.step(c, by)).map(Path::to_path_buf) {
+            Some(path) => self.load_path(path),
+            None => self.switch(false, self.blend),
+        }
+    }
+
     pub fn load_named(&mut self, name: &str) {
-        let path = self.library.root.join(name).with_extension("milk");
+        match self.library.find(name) {
+            Some(path) => self.load_path(path.to_path_buf()),
+            None => self.hub.log("milkdrop", Level::Warn, format!("no preset named {name:?} in the library")),
+        }
+    }
+
+    fn load_path(&mut self, path: PathBuf) {
         let t0 = Instant::now();
         match self.md.load(&path, self.blend) {
             Ok(()) => {
                 self.last_switch = Instant::now();
                 self.window = Some((Instant::now(), self.window.and_then(|(_, base)| base)));
                 let name = self.library.name(&path);
+                self.current = Some(path);
                 self.hub.update(|s| s.preset = name.clone());
                 self.hub.log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", t0.elapsed().as_secs_f64() * 1000.0));
             }

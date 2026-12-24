@@ -1,6 +1,7 @@
 import "@fontsource-variable/inter";
 import "@fontsource-variable/unbounded";
 import "./style.css";
+import { ArtEffect, EFFECTS, effectIndex, type Hud, type HudState, LocalController, reduce } from "@v1z/ui";
 import { type Cover, covers, png, url } from "./covers";
 import { crowd } from "./crowd";
 import { Groove } from "./groove";
@@ -18,7 +19,7 @@ const HIT = 1.35;
 const GRADE = 0.85;
 
 const SCENES: Record<string, Scene> = {
-  hero: { preset: PRESETS.royal, look: { viz: 0.65, art: 1, warp: 0.1, grade: GRADE } },
+  hero: { preset: PRESETS.royal, palette: "neon", look: { viz: 0.65, art: 1, warp: 0.1, grade: GRADE } },
   react: { preset: PRESETS.rovastar, look: { viz: 1 } },
   sync: { preset: SYNC_PRESETS[0], look: { viz: 1 } },
   artists: { preset: PRESETS.tokamak, cover: covers[0].name, look: { viz: 1, art: 0.95, warp: 1, grade: 0.85 } },
@@ -42,6 +43,7 @@ let active: HTMLElement | undefined;
 let lastChange = -1;
 let theme = "neon";
 let repaint = () => Promise.resolve();
+const controllers = new Map<string, LocalController>();
 
 const scene = () => active?.dataset.scene ?? "";
 const presetName = (p: string) => p.replace(/\.milk$/, "");
@@ -100,16 +102,14 @@ function retarget() {
   paintForms();
 }
 
+function hudState(name: string): Partial<HudState> {
+  const s = SCENES[name];
+  const look = { viz: 1, art: 0, warp: 0, grade: 0, effect: 0, ...s.look };
+  return { art: true, art_effect: EFFECTS[look.effect] ?? ArtEffect.None, art_grade: look.grade, art_opacity: look.art, art_palette: s.palette ?? "", art_warp: look.warp, preset: presetName(s.preset), viz_opacity: look.viz };
+}
+
 function paintForms() {
-  for (const form of $$<HTMLFormElement>("[data-slot=faders]")) {
-    const s = SCENES[form.dataset.for!];
-    const look = { viz: 1, art: 0, warp: 0, grade: 0, effect: 0, ...s.look };
-    for (const input of $$<HTMLInputElement>("input[type=range]", form)) input.value = String(look[input.name as "viz"]);
-    for (const b of $$<HTMLButtonElement>("[data-effect]", form)) b.classList.toggle("is-on", Number(b.dataset.effect) === look.effect);
-    for (const b of $$<HTMLButtonElement>("[data-theme]", form)) b.setAttribute("aria-checked", String(b.dataset.theme === (look.grade > 0 ? theme : "")));
-    const name = $("[data-slot=hud-preset]", form);
-    if (name) name.textContent = presetName(s.preset);
-  }
+  for (const [name, c] of controllers) c.update(hudState(name));
 }
 
 function update(name: string, look: Scene["look"], replay = false) {
@@ -117,34 +117,38 @@ function update(name: string, look: Scene["look"], replay = false) {
   Object.assign(s.look, look);
   if (scene() !== name) return paintForms();
   if (replay) void stage.play(s);
-  else stage.set(look);
+  else {
+    stage.set(look);
+    stage.palette(s.palette ?? "");
+  }
   paintForms();
 }
 
 function forms() {
-  for (const form of $$<HTMLFormElement>("[data-slot=faders]")) {
-    const name = form.dataset.for!;
-    form.addEventListener("input", (e) => {
-      const input = e.target as HTMLInputElement;
-      update(name, { [input.name]: Number(input.value) });
-    });
-    form.addEventListener("click", (e) => {
-      const target = e.target as HTMLElement;
-      const effect = target.closest<HTMLButtonElement>("[data-effect]");
-      if (effect) update(name, { effect: Number(effect.dataset.effect) });
-      const swatch = target.closest<HTMLButtonElement>("[data-theme]");
-      if (swatch) {
-        theme = swatch.dataset.theme || theme;
-        update(name, { grade: swatch.dataset.theme ? GRADE : 0 });
-        void repaint();
-      }
-      const preset = target.closest<HTMLButtonElement>("[data-preset]");
-      if (preset) {
-        const i = LIBRARY.indexOf(SCENES[name].preset);
-        SCENES[name].preset = LIBRARY[(i + Number(preset.dataset.preset) + LIBRARY.length) % LIBRARY.length];
+  for (const hud of $$<Hud>("[data-slot=hud]")) {
+    const name = hud.dataset.for!;
+    const c = new LocalController(hudState(name), (action, c) => {
+      const s = SCENES[name];
+      const step = (by: number) => {
+        const i = LIBRARY.indexOf(s.preset);
+        s.preset = LIBRARY[(i + by + LIBRARY.length) % LIBRARY.length];
         update(name, {}, true);
+      };
+      if (action.action === "preset.next") return step(1);
+      if (action.action === "preset.prev") return step(-1);
+      if (action.action === "preset.random") return step(1 + Math.floor(Math.random() * (LIBRARY.length - 1)));
+      const patch = reduce(c.state, action);
+      if (!patch) return;
+      c.update(patch);
+      if (action.action === "art.palette") {
+        s.palette = action.value;
+        if (action.value in THEMES) theme = action.value;
       }
+      update(name, { viz: c.state.viz_opacity, art: c.state.art_opacity, warp: c.state.art_warp, grade: c.state.art_grade, effect: effectIndex(c.state.art_effect) });
+      if (name === "hero" && (action.action === "art.palette" || action.action === "art.grade")) void repaint();
     });
+    controllers.set(name, c);
+    hud.controller = c;
   }
 }
 
@@ -257,6 +261,9 @@ async function main() {
   try {
     await headline();
     await stage.start();
+    const palettes = stage.palettes();
+    for (const p of palettes) THEMES[p.name] ??= { glow: p.colors[0], fill: p.colors.slice(1) };
+    for (const c of controllers.values()) c.update({ palettes });
     active = undefined;
     retarget();
   } catch (e) {

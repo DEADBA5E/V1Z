@@ -1,8 +1,8 @@
 import { decode, encode } from "@msgpack/msgpack";
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import type { Action, AudioWindow, LogLine, ServerMessage, State, Telemetry } from "./gen/protocol";
-import { ArtEffect, HudMode } from "./gen/protocol";
+import type { Action, AudioWindow, LogLine, ServerMessage, State, Telemetry } from "@v1z/ui/gen/protocol";
+import { ArtEffect, HudMode } from "@v1z/ui/gen/protocol";
 
 export const PROTOCOL_VERSION = 1;
 const MAX_LOGS = 500;
@@ -44,6 +44,8 @@ const emptyState: State = {
   art_grade: 0,
   hud_opacity: 1,
   art_follow: false,
+  art_palette: "",
+  palettes: [],
   web: false,
   web_layers: 0,
   link: "",
