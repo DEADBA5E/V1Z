@@ -1,0 +1,24 @@
+{
+  "base": "c617d939d695ee04fcaaafa432bf4b7d9d70d8c6",
+  "commit": "cb51d98054495bde25c487311f97c97673e677f0",
+  "cost_usd": 0.6887416999999999,
+  "findings": [
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 76,
+      "message": "`inside` relies on `Path::components`, which silently drops a trailing `.`. So `/presets/Folder/..milk` strips to `Folder/.`, passes the check, and `sibling` then serves `Folder.milk` from the parent folder. That is the 'resolve to some other file' case cb51d98 says it now refuses, and `keeps_paths_inside` doesn't cover it. Checking the raw segments would close it, for example `rel.split('/').all(|s| !s.is_empty() \u0026\u0026 s != \".\" \u0026\u0026 s != \"..\")`.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 52,
+      "message": "`preset_index` copies the symlink-safe walk in `crates/v1z/src/presets.rs`, including the canonicalize/seen loop guard and the `.milk` case check, so the two can drift on what counts as a preset. Also, every `/library/index.json` request walks the whole tree again, while folder listings are cached. Consider one shared walker, and caching the index the same way as the listings.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change adds a shared web HUD and picker, named palettes and prev/next within a folder, and the hub's /library routes with case-insensitive lookup and a per-folder listing cache. It is mostly sound, but one path edge case still lets a malformed preset URL load a different file, which the commit message says is now refused.",
+  "tree": "3098e2432b59572ffd09e6da337d4004012ccdc6",
+  "version": 1
+}
