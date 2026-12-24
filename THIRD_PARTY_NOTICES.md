@@ -370,6 +370,22 @@ The Inter and Unbounded typefaces are licensed under the SIL Open Font License
 
 ## MilkDrop presets
 
-Presets are not part of this repository and are not covered by its license.
-Each preset belongs to its author. V1Z downloads the Cream of the Crop
-collection, compiled by Jason Fletcher, from its published location at run time.
+Presets are not covered by V1Z's license. Each preset belongs to its author.
+
+These presets are included in `web/site/public/presets` and served by the
+site:
+
+- Flexi + Geiss - I dont know how to call this mashup
+- Flexi, AdamFx, Geiss and Rovastar - tokamak TNG [synergy mix]
+- LuxXx - Play v3 (the war within all of us)
+- Rovastar - Explosive Minds - mash0000 - her thoughts felt like peanut butter up my nose aa
+- Royal - Mashup (461)
+- cope - nibbler in an oil spill - neoronal filtering to make sense of maximal coomplexity
+- suksma - gammaantilattice --- Isosceles edit
+
+The reference images in `crates/milkdrop/tests/reference` are frames rendered
+from presets by their authors.
+
+Other presets are not in this repository. V1Z downloads the Cream of the Crop
+collection, compiled by Jason Fletcher, from its published location at run
+time.
