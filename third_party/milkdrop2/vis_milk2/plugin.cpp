@@ -505,6 +505,8 @@ Order of Function Calls
 #include <strsafe.h>
 #include "../nu/AutoCharFn.h"
 
+int bridge_shaders_pending();
+
 #define FRAND ((warand() % 7381)/7380.0f)
 
 void NSEEL_HOSTSTUB_EnterMutex(){}
@@ -4043,7 +4045,8 @@ void CPlugin::MyRenderFn(int redraw)
         m_nFramesSinceResize++;
         if (m_nLoadingPreset > 0) 
         {
-            LoadPresetTick();
+            if (m_nLoadingPreset != 8 || !HoldPresetSwap())
+                LoadPresetTick();
         }
     }
 
@@ -8099,6 +8102,18 @@ void CPlugin::OnFinishedLoadingPreset()
     
     for (int mash=0; mash<MASH_SLOTS; mash++)
         m_nMashPreset[mash] = m_nCurrentPreset;
+}
+
+bool CPlugin::HoldPresetSwap()
+{
+    static int held = 0;
+    if (bridge_shaders_pending() > 0 && held < 90)
+    {
+        held++;
+        return true;
+    }
+    held = 0;
+    return false;
 }
 
 void CPlugin::LoadPresetTick()

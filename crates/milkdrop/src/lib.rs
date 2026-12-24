@@ -68,6 +68,11 @@ extern "C" fn md_gpu_draw(p: *mut c_void, d: *const Draw) {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn md_gpu_pending(p: *mut c_void) -> c_int {
+    ctx(p).pending() as c_int
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn md_gpu_present(p: *mut c_void) {
     ctx(p).present();
 }

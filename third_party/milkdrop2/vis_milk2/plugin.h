@@ -614,6 +614,7 @@ public:
 	    void		LoadRandomPreset(float fBlendTime);
 	    void		LoadPreset(const wchar_t *szPresetFilename, float fBlendTime);
         void        LoadPresetTick();
+        bool        HoldPresetSwap();
         void        FindValidPresetDir();
 	    //char*		GetConfigIniFile() { return m_szConfigIniFile; };
 	    wchar_t*	GetMsgIniFile()    { return m_szMsgIniFile; };
