@@ -242,7 +242,6 @@ svg {
 
   .play[data-mode="full"] .hud,
   .play[data-mode="full"].is-idle .hud {
-    position: static;
     translate: none;
     opacity: 1;
     pointer-events: auto;
@@ -250,6 +249,9 @@ svg {
     padding: calc(1.5rem + var(--safe-t)) calc(1.25rem + var(--safe-r)) calc(1.25rem + var(--safe-b)) 1.25rem;
     border-left: 1px solid var(--line);
     background: #07080c;
+    position: relative;
+    inset: auto;
+    z-index: 21;
   }
 
   .play[data-mode="full"] v1z-picker {
