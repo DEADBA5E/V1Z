@@ -1,8 +1,10 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub struct Library {
     pub root: PathBuf,
     pub presets: Vec<PathBuf>,
+    avoid: Vec<bool>,
     order: Vec<usize>,
     cursor: usize,
     rng: u64,
@@ -28,7 +30,7 @@ impl Library {
         let mut presets = vec![];
         walk(root, &mut presets, &mut Default::default());
         presets.sort();
-        let mut lib = Self { root: root.to_path_buf(), order: (0..presets.len()).collect(), presets, cursor: 0, rng: seed | 1 };
+        let mut lib = Self { root: root.to_path_buf(), avoid: vec![false; presets.len()], order: (0..presets.len()).collect(), presets, cursor: 0, rng: seed | 1 };
         lib.shuffle();
         lib
     }
@@ -48,24 +50,46 @@ impl Library {
         self.cursor = 0;
     }
 
+    pub fn tag(&mut self, tags: &HashMap<String, Vec<String>>, skip: &[String]) -> usize {
+        let avoid: Vec<bool> = self.presets.iter().map(|p| tags.get(&self.name(p)).is_some_and(|t| t.iter().any(|t| skip.contains(t)))).collect();
+        self.avoid = avoid;
+        self.avoided()
+    }
+
+    pub fn avoided(&self) -> usize {
+        self.avoid.iter().filter(|&&a| a).count()
+    }
+
+    fn playable(&self, i: usize) -> bool {
+        !self.avoid.get(i).copied().unwrap_or(false) || self.avoided() == self.presets.len()
+    }
+
     pub fn next(&mut self) -> Option<&Path> {
         if self.presets.is_empty() {
             return None;
         }
-        if self.cursor >= self.order.len() {
-            self.shuffle();
+        loop {
+            if self.cursor >= self.order.len() {
+                self.shuffle();
+            }
+            let i = self.order[self.cursor];
+            self.cursor += 1;
+            if self.playable(i) {
+                return Some(&self.presets[i]);
+            }
         }
-        let i = self.order[self.cursor];
-        self.cursor += 1;
-        Some(&self.presets[i])
     }
 
     pub fn random(&mut self) -> Option<&Path> {
         if self.presets.is_empty() {
             return None;
         }
-        let i = (self.next_u64() % self.presets.len() as u64) as usize;
-        Some(&self.presets[i])
+        loop {
+            let i = (self.next_u64() % self.presets.len() as u64) as usize;
+            if self.playable(i) {
+                return Some(&self.presets[i]);
+            }
+        }
     }
 
     pub fn step(&self, current: &Path, by: isize) -> Option<&Path> {
@@ -92,7 +116,7 @@ mod tests {
 
     #[test]
     fn steps_within_folder() {
-        let lib = Library { root: PathBuf::from("/p"), presets: ["/p/a/1.milk", "/p/a/2.milk", "/p/a/3.milk", "/p/b/1.milk"].map(PathBuf::from).to_vec(), order: vec![], cursor: 0, rng: 1 };
+        let lib = Library { root: PathBuf::from("/p"), avoid: vec![], presets: ["/p/a/1.milk", "/p/a/2.milk", "/p/a/3.milk", "/p/b/1.milk"].map(PathBuf::from).to_vec(), order: vec![], cursor: 0, rng: 1 };
         for (name, from, by, want) in [
             ("next", "/p/a/1.milk", 1, Some("/p/a/2.milk")),
             ("prev wraps", "/p/a/1.milk", -1, Some("/p/a/3.milk")),
@@ -105,8 +129,29 @@ mod tests {
     }
 
     #[test]
+    fn rotation_skips_avoided_presets() {
+        let tags = HashMap::from([("b".to_string(), vec!["strobe".to_string()]), ("c".to_string(), vec!["dim".to_string(), "flashy".to_string()])]);
+        for (name, skip, avoided, never) in [
+            ("strobe skipped", vec!["strobe"], 1, vec!["/p/b.milk"]),
+            ("dim kept", vec!["empty"], 0, vec![]),
+            ("two skipped", vec!["strobe", "flashy"], 2, vec!["/p/b.milk", "/p/c.milk"]),
+        ] {
+            let mut lib = Library { root: PathBuf::from("/p"), avoid: vec![], presets: ["/p/a.milk", "/p/b.milk", "/p/c.milk"].map(PathBuf::from).to_vec(), order: vec![0, 1, 2], cursor: 0, rng: 1 };
+            let skip: Vec<String> = skip.into_iter().map(String::from).collect();
+            assert_eq!(lib.tag(&tags, &skip), avoided, "{name}");
+            for _ in 0..30 {
+                for p in [lib.next().unwrap().to_path_buf(), lib.random().unwrap().to_path_buf()] {
+                    assert!(!never.iter().any(|n| p == Path::new(n)), "{name}: played {}", p.display());
+                }
+            }
+        }
+        let mut lib = Library { root: PathBuf::from("/p"), avoid: vec![true; 2], presets: ["/p/a.milk", "/p/b.milk"].map(PathBuf::from).to_vec(), order: vec![0, 1], cursor: 0, rng: 1 };
+        assert!(lib.next().is_some() && lib.random().is_some(), "everything avoided still plays");
+    }
+
+    #[test]
     fn finds_by_name() {
-        let lib = Library { root: PathBuf::from("/p"), presets: ["/p/a/martin - v1.0.milk", "/p/b.MILK"].map(PathBuf::from).to_vec(), order: vec![], cursor: 0, rng: 1 };
+        let lib = Library { root: PathBuf::from("/p"), avoid: vec![], presets: ["/p/a/martin - v1.0.milk", "/p/b.MILK"].map(PathBuf::from).to_vec(), order: vec![], cursor: 0, rng: 1 };
         for (name, want) in [("a/martin - v1.0", Some("/p/a/martin - v1.0.milk")), ("b", Some("/p/b.MILK")), ("a/martin - v1", None)] {
             assert_eq!(lib.find(name), want.map(Path::new), "{name}");
         }
