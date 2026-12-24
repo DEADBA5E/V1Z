@@ -1,0 +1,36 @@
+{
+  "base": "c617d939d695ee04fcaaafa432bf4b7d9d70d8c6",
+  "commit": "76f7a8466b45bccdfd8d0900dc9878d2ca7423c8",
+  "cost_usd": 1.2419829,
+  "findings": [
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 102,
+      "message": "A request for `/presets/.milk` or `/library/thumbs/.jpg` leaves an empty relative path. `inside` accepts it and returns `root`, so `sibling` lists the presets directory's parent and can serve a file such as `\u003cpresets-dir-name\u003e.milk` or `.jpg` from outside the library. Reject an empty `rel` in `inside`, and add that case to `keeps_paths_inside`.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 84,
+      "message": "`sibling` reads the whole folder for every thumbnail and preset request. When the picker opens a folder with thousands of presets, the lazy-loaded tiles each list that folder again, so the work grows with the square of the folder size on the nuc. Try the exact `stem.\u003cext\u003e` paths first and only fall back to the directory scan when none of them exist.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/server.rs",
+      "line": 121,
+      "message": "The new `art.palette` rule (accept an empty name or a known palette, ignore anything else) has no test in the hub. The TypeScript `reduce` covers the same rule for local controllers, but a regression here would let remotes put an unknown palette name into the shared state.",
+      "severity": "advice"
+    },
+    {
+      "file": "6d9264b",
+      "line": 0,
+      "message": "The message for \"web: keep the hero headline in the chosen palette\" also covers the symlinked-preset-folder and loop fixes in crates/v1z and crates/hud, plus the new HUD tests. Those are separate user-facing changes under a `web:` subject, so the release notes hide the crash fix. Split them into their own `crates:` commit, or name them in the subject.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The range adds named palettes, a previous-preset action, and hub-served /library routes that find presets and thumbnails whatever the case of their extension. It also moves the site, /play, the display and the remote onto one shared HUD and picker. It looks safe overall, with one small path-containment gap and a thumbnail lookup that gets slow on large folders.",
+  "tree": "fcbdbb9587892c2fdb93b2eba8b60355250c5604",
+  "version": 1
+}
