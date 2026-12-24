@@ -16,14 +16,15 @@ others under the licenses below. Their licenses, not V1Z's, govern those parts.
 | stb_image 2.34, Sean Barrett | `third_party/stb` | MIT or public domain | |
 | wgpu-hal 31.0.1, the gfx-rs developers | `third_party/wgpu-hal` | MIT or Apache-2.0 | Modified: `third_party/wgpu-hal.patch` |
 | vkd3d-shader 2.2, the vkd3d project authors | Downloaded by `make` from <https://dl.winehq.org/vkd3d/source/vkd3d-2.2.tar.xz> | LGPL-2.1-or-later | Modified: `third_party/vkd3d.patch` |
-| projectM, the projectM Team | `third_party/projectm` (submodule, used only by `backend` built with `-tags projectm`) | LGPL-2.1 | |
+| projectM, the projectM Team | `third_party/projectm` (submodule, used by `backend` built with `-tags projectm` and by the macOS `frontend`) | LGPL-2.1 | |
 
 vkd3d-shader is linked as a shared library on macOS and Linux, and statically
-in the WebAssembly, iOS and Windows builds. The `backend` links projectM
-statically. In both cases the complete source of V1Z and its build scripts is
-in this repository, and the library source is the upstream release above plus
-the patch in `third_party`, so you can rebuild and relink V1Z against your own
-version of either library. The text of the LGPL is in
+in the WebAssembly, iOS and Windows builds. The `backend` and the macOS
+`frontend` link projectM statically. In every case the complete source of V1Z
+and its build scripts is in this repository. The vkd3d-shader source is the
+upstream release above plus `third_party/vkd3d.patch`, and the projectM source
+is the unmodified commit the submodule points to, so you can rebuild and
+relink V1Z against your own version of either library. The text of the LGPL is in
 `third_party/LGPL-2.1.txt`.
 
 The Linux `wpe` feature and the `cef` feature load WPE WebKit and the Chromium
