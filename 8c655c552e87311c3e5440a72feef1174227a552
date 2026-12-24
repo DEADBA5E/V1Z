@@ -1,0 +1,24 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "c33c3288b1a31e0f91fef1347f88ca3be6c655a3",
+  "cost_usd": 1.3355953999999999,
+  "findings": [
+    {
+      "file": "third_party/milkdrop2/vis_milk2/plugin.cpp",
+      "line": 8109,
+      "message": "`held` is a function-static counter that only resets when a hold ends. If the user picks another preset while a swap is held, the next load starts with the leftover count, so its hold is shorter than 90 frames and can freeze on uncompiled shaders again. Reset the counter when a load starts (`m_nLoadingPreset` going to 1), or keep it as a member that `LoadPreset` clears.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 103,
+      "message": "`Pcm::window` only returns `None` when `frames \u003c n`. A track exactly `n` frames long reaches `% (frames - n)`, which is a modulo by zero, and the survey panics. Use `frames \u003c= n` in the guard.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The range adds the md-survey and md-classify tools, holds a blended preset swap until the new preset's shaders are built, keeps tagged presets out of native auto-switch, and limits /play to trusted presets. The change is sound: preset names match across the survey, the native library and the web index, and a fully avoided library still plays. I found only two minor edge cases.",
+  "tree": "8c655c552e87311c3e5440a72feef1174227a552",
+  "version": 1
+}
