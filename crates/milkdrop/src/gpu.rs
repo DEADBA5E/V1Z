@@ -96,6 +96,7 @@ enum ShaderSlot {
     Failed,
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 struct Job {
     id: u32,
     spirv: Vec<u8>,
@@ -119,7 +120,7 @@ fn spawn_worker(shared: Arc<Shared>, jobs: mpsc::Receiver<Job>, done: mpsc::Send
 #[cfg(target_arch = "wasm32")]
 fn spawn_worker(_: Arc<Shared>, _: mpsc::Receiver<Job>, _: mpsc::Sender<Done>) {}
 
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[cfg(not(target_arch = "wasm32"))]
 fn worker(shared: Arc<Shared>, jobs: mpsc::Receiver<Job>, done: mpsc::Sender<Done>) {
     for job in jobs {
         let shader = shared.pixel_shader(&job.spirv).map(Arc::new);
