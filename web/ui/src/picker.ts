@@ -91,6 +91,7 @@ export class PresetPicker extends HTMLElement {
   private current = "";
   private broken = new Set<string>();
   private shown = "";
+  private scrolledTo = "";
   private input = el("input", { type: "search", placeholder: "Search presets", autocomplete: "off", spellcheck: false, enterKeyHint: "search" });
   private crumbs = el("nav", { ariaLabel: "Folders" });
   private folders = el("ul", { className: "folders" });
@@ -149,8 +150,10 @@ export class PresetPicker extends HTMLElement {
       this.setAttribute("open", "");
       this.inert = false;
       if (this.lib && !this.input.value && this.current) this.folder = this.lib.folders.get(folderOf(this.current)) ?? this.lib.root;
-      if (this.view() !== this.shown) {
-        this.render();
+      const stale = this.view() !== this.shown;
+      if (stale) this.render();
+      if (stale || this.scrolledTo !== this.current) {
+        this.scrolledTo = this.current;
         this.grid.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ block: "center" });
       }
       this.dispatchEvent(new Event("toggle"));
