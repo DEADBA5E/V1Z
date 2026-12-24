@@ -52,6 +52,12 @@ export function buildLibrary(presets: string[], textures: string[] = [], base = 
   return { base, root, presets, textures, folders, leaves };
 }
 
+export function trustedLibrary(lib: Library, trusted: string[]): Library {
+  const keep = new Set(trusted);
+  const presets = lib.presets.filter((p) => keep.has(p));
+  return presets.length ? buildLibrary(presets, lib.textures, lib.base) : lib;
+}
+
 export async function loadLibrary(base = LIBRARY): Promise<Library> {
   let r: Response | undefined;
   for (let attempt = 0; attempt < 20; attempt++) {

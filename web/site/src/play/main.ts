@@ -1,6 +1,6 @@
 import "@fontsource-variable/inter";
 import "./play.css";
-import { type Hud, type Library, LocalController, buildLibrary, folderOf, loadLibrary, nameOf, reduce } from "@v1z/ui";
+import { type Hud, type Library, LocalController, folderOf, loadLibrary, nameOf, reduce, trustedLibrary } from "@v1z/ui";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
 import { Renderer, supported } from "./renderer";
 import { Rings } from "./rings";
@@ -87,7 +87,7 @@ async function start() {
   const specs = parseLayers(query.get("layers"), [{ id: "milkdrop" }, { blend: "screen", id: "rings", opacity: 0.8, visible: false }]);
   const library = specs.some((s) => s.id === "milkdrop") ? loadPlayable(query.has("all")) : undefined;
   const make: Record<string, () => Layer> = {
-    milkdrop: () => new Renderer(library!, setStatus),
+    milkdrop: () => new Renderer(library!.then((l) => l.lib), setStatus),
     rings: () => new Rings(),
   };
   const stack = new Stack(screen);
@@ -111,7 +111,8 @@ async function start() {
   const renderer = stack.layers.find((l): l is Renderer => l instanceof Renderer);
   if (renderer && library) {
     api.preset = () => renderer.preset;
-    wire(await library, renderer, layers(stack));
+    const { lib, every } = await library;
+    wire(lib, every, renderer, layers(stack));
   } else {
     hud.hidden = true;
     mini.hidden = true;
@@ -121,8 +122,7 @@ async function start() {
   api.ready = true;
 }
 
-function wire(lib: Library, renderer: Renderer, web: ReturnType<typeof layers>) {
-  const known = new Set(lib.presets);
+function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnType<typeof layers>) {
   const leafIndex = new Map(lib.leaves.map((f, i) => [f.path, i]));
   picker.library = lib;
 
@@ -159,7 +159,8 @@ function wire(lib: Library, renderer: Renderer, web: ReturnType<typeof layers>) 
   const step = (by: number) => {
     const current = renderer.preset;
     if (!current) return random();
-    const folder = lib.folders.get(folderOf(current))!;
+    const folder = lib.folders.get(folderOf(current));
+    if (!folder?.presets.includes(current)) return random();
     const i = folder.presets.indexOf(current);
     return go(folder.presets[(i + by + folder.presets.length) % folder.presets.length]);
   };
@@ -246,14 +247,12 @@ function wire(lib: Library, renderer: Renderer, web: ReturnType<typeof layers>) 
   void (known.has(initial) ? go(initial) : random());
 }
 
-async function loadPlayable(all: boolean): Promise<Library> {
-  const [lib, trusted] = await Promise.all([
+async function loadPlayable(all: boolean): Promise<{ lib: Library; every: Set<string> }> {
+  const [full, trusted] = await Promise.all([
     loadLibrary(),
     all ? [] : fetch(`${import.meta.env.BASE_URL}milkdrop/trusted.json`).then((r) => (r.ok ? (r.json() as Promise<string[]>) : []), () => []),
   ]);
-  const keep = new Set(trusted);
-  const presets = lib.presets.filter((p) => keep.has(p));
-  return presets.length ? buildLibrary(presets, lib.textures, lib.base) : lib;
+  return { lib: trustedLibrary(full, trusted), every: new Set(full.presets) };
 }
 
 start().catch((e) => {
