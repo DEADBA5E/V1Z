@@ -22,11 +22,11 @@ pub fn router(files: Files) -> Router {
         .route("/art/{name}", get(art))
         .route("/library/index.json", get(index))
         .route("/library/thumbs/{*path}", get(thumb))
+        .route("/library/presets/{*path}", get(preset))
+        .route("/presets/{*path}", get(preset))
         .with_state(shared)
-        .nest_service("/library/presets", ServeDir::new(&files.presets))
         .nest_service("/milkdrop/data", ServeDir::new(&files.milkdrop_data))
         .nest_service("/milkdrop/textures", ServeDir::new(&files.milkdrop_textures))
-        .nest_service("/presets", ServeDir::new(&files.presets))
 }
 
 fn names(dir: &Path) -> Vec<String> {
@@ -82,18 +82,41 @@ async fn index(State(files): State<Arc<Files>>) -> Response {
     }
 }
 
-async fn thumb(State(files): State<Arc<Files>>, UrlPath(path): UrlPath<String>) -> Response {
-    let Some(stem) = path.strip_suffix(".jpg").and_then(|p| inside(&files.presets, p)) else {
+fn sibling(stem: &Path, exts: &[&str]) -> Option<(PathBuf, usize)> {
+    let name = stem.file_name()?;
+    std::fs::read_dir(stem.parent()?)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_stem() == Some(name) && p.is_file())
+        .filter_map(|p| {
+            let ext = p.extension()?.to_str()?.to_ascii_lowercase();
+            Some((exts.iter().position(|x| *x == ext)?, p))
+        })
+        .min()
+        .map(|(i, p)| (p, i))
+}
+
+async fn serve(root: &Path, path: &str, url_ext: &str, exts: &'static [(&'static str, &'static str)]) -> Response {
+    let Some(stem) = path.strip_suffix(url_ext).and_then(|p| inside(root, p)) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    for (ext, mime) in [("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("png", "image/png")] {
-        let mut file = stem.clone().into_os_string();
-        file.push(format!(".{ext}"));
-        if let Ok(bytes) = tokio::fs::read(&file).await {
-            return ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "max-age=3600")], bytes).into_response();
-        }
+    let names: Vec<&str> = exts.iter().map(|(ext, _)| *ext).collect();
+    let Ok(Some((file, i))) = tokio::task::spawn_blocking(move || sibling(&stem, &names)).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::fs::read(&file).await {
+        Ok(bytes) => ([(header::CONTENT_TYPE, exts[i].1), (header::CACHE_CONTROL, "max-age=3600")], bytes).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
-    StatusCode::NOT_FOUND.into_response()
+}
+
+async fn thumb(State(files): State<Arc<Files>>, UrlPath(path): UrlPath<String>) -> Response {
+    serve(&files.presets, &path, ".jpg", &[("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("png", "image/png")]).await
+}
+
+async fn preset(State(files): State<Arc<Files>>, UrlPath(path): UrlPath<String>) -> Response {
+    serve(&files.presets, &path, ".milk", &[("milk", "text/plain; charset=utf-8")]).await
 }
 
 async fn art(State(files): State<Arc<Files>>, UrlPath(name): UrlPath<String>) -> Response {
@@ -126,6 +149,28 @@ mod tests {
         }
         std::os::unix::fs::symlink(&dir, dir.join("Folder/loop")).unwrap();
         assert_eq!(preset_index(&dir), ["Folder/c", "a", "b"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn finds_siblings_by_extension() {
+        let dir = std::env::temp_dir().join(format!("hud-sibling-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Folder")).unwrap();
+        for f in ["Upper.MILK", "both.png", "both.JPG", "v1.0.milk", "v1.milk.txt"] {
+            std::fs::write(dir.join("Folder").join(f), "").unwrap();
+        }
+        let exts = ["jpg", "jpeg", "png"];
+        for (name, stem, exts, want) in [
+            ("upper case preset", "Upper", &["milk"][..], Some("Upper.MILK")),
+            ("preferred image", "both", &exts[..], Some("both.JPG")),
+            ("dotted name", "v1.0", &["milk"][..], Some("v1.0.milk")),
+            ("other extension", "v1.milk", &["milk"][..], None),
+            ("missing", "none", &["milk"][..], None),
+        ] {
+            let got = sibling(&dir.join("Folder").join(stem), exts).map(|(p, _)| p);
+            assert_eq!(got, want.map(|f| dir.join("Folder").join(f)), "{name}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
