@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
@@ -13,6 +14,11 @@ const mounts: [string, string][] = [
   ["viz/", viz],
   ["milkdrop/data/", data],
 ];
+const version = () => {
+  const hash = createHash("sha256");
+  for (const name of ["web.js", "web_bg.wasm"]) if (fs.existsSync(path.join(viz, name))) hash.update(fs.readFileSync(path.join(viz, name)));
+  return hash.digest("hex").slice(0, 12);
+};
 const types: Record<string, string> = { ".js": "text/javascript", ".wasm": "application/wasm" };
 
 function renderer(): Plugin {
@@ -56,6 +62,7 @@ function renderer(): Plugin {
 
 export default defineConfig({
   plugins: [renderer()],
+  define: { "import.meta.env.VITE_VIZ_VERSION": JSON.stringify(version()) },
   resolve: { alias: { "@v1z/ui": path.resolve(__dirname, "../ui/src") } },
   build: {
     target: "es2022",
