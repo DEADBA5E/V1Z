@@ -73,9 +73,8 @@ pub fn preset_index(root: &Path) -> Vec<String> {
 }
 
 fn inside(root: &Path, rel: &str) -> Option<PathBuf> {
-    let named = !rel.is_empty() && !rel.ends_with('/');
-    let rel = Path::new(rel);
-    (named && rel.components().all(|c| matches!(c, std::path::Component::Normal(_)))).then(|| root.join(rel))
+    let segments = rel.split('/').all(|s| !s.is_empty() && s != "." && s != ".." && !s.contains('\\'));
+    (segments && Path::new(rel).components().all(|c| matches!(c, std::path::Component::Normal(_)))).then(|| root.join(rel))
 }
 
 async fn index(State(files): State<Arc<Files>>) -> Response {
@@ -206,6 +205,8 @@ mod tests {
             ("dot", "./a", None),
             ("empty", "", None),
             ("folder only", "a/", None),
+            ("trailing dot", "a/.", None),
+            ("backslash", "a\\..\\b", None),
         ] {
             assert_eq!(inside(root, rel), want.map(PathBuf::from), "{name}");
         }
