@@ -217,8 +217,10 @@ impl MilkScene {
     }
 
     pub fn load_named(&mut self, name: &str) {
-        let path = self.library.find(name).map(Path::to_path_buf).unwrap_or_else(|| self.library.root.join(format!("{name}.milk")));
-        self.load_path(path);
+        match self.library.find(name) {
+            Some(path) => self.load_path(path.to_path_buf()),
+            None => self.hub.log("milkdrop", Level::Warn, format!("no preset named {name:?} in the library")),
+        }
     }
 
     fn load_path(&mut self, path: PathBuf) {
