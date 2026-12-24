@@ -98,7 +98,7 @@ struct Pcm(Vec<i16>);
 impl Pcm {
     fn window(&self, t: f64, n: usize) -> Option<(Vec<u8>, Vec<u8>)> {
         let frames = self.0.len() / 2;
-        if frames < n {
+        if frames <= n {
             return None;
         }
         let end = (t * RATE).round() as usize % (frames - n) + n;

@@ -234,7 +234,7 @@ index f596810..8677a51 100644
  					shade[i][k] = shade[i][k]*(fShaderAmount) + 1.0f*(1.0f - fShaderAmount);
  				}
 diff --git a/vis_milk2/plugin.cpp b/vis_milk2/plugin.cpp
-index 8be69a2..8e9f3a9 100644
+index 8be69a2..a7fc5c5 100644
 --- a/vis_milk2/plugin.cpp
 +++ b/vis_milk2/plugin.cpp
 @@ -505,6 +505,8 @@ Order of Function Calls
@@ -246,7 +246,15 @@ index 8be69a2..8e9f3a9 100644
  #define FRAND ((warand() % 7381)/7380.0f)
  
  void NSEEL_HOSTSTUB_EnterMutex(){}
-@@ -1085,7 +1087,7 @@ void CPlugin::MyPreInitialize()
+@@ -1023,6 +1025,7 @@ void CPlugin::MyPreInitialize()
+ 	m_fPresetStartTime = 0.0f;
+ 	m_fNextPresetTime  = -1.0f;	// negative value means no time set (...it will be auto-set on first call to UpdateTime)
+     m_nLoadingPreset   = 0;
++    m_nSwapHeld        = 0;
+     m_nPresetsLoadedTotal = 0;
+     m_fSnapPoint = 0.5f;
+ 	m_pState    = &m_state_DO_NOT_USE[0];
+@@ -1085,7 +1088,7 @@ void CPlugin::MyPreInitialize()
  	m_lpVS[0]				= NULL;
  	m_lpVS[1]				= NULL;
      #if (NUM_BLUR_TEX>0)
@@ -255,7 +263,7 @@ index 8be69a2..8e9f3a9 100644
              m_lpBlur[i] = NULL;
      #endif
      m_lpDDSTitle			= NULL;
-@@ -1479,7 +1481,7 @@ void CPlugin::CleanUpMyNonDx9Stuff()
+@@ -1479,7 +1482,7 @@ void CPlugin::CleanUpMyNonDx9Stuff()
  	m_menuPost    .Finish();
      for (int i=0; i<MAX_CUSTOM_WAVES; i++)
  	    m_menuWavecode[i].Finish();
@@ -264,7 +272,7 @@ index 8be69a2..8e9f3a9 100644
  	    m_menuShapecode[i].Finish();
  
      SetScrollLock(m_bOrigScrollLockState, m_bPreventScollLockHandling);
-@@ -2268,7 +2270,7 @@ int CPlugin::AllocateMyDX9Stuff()
+@@ -2268,7 +2271,7 @@ int CPlugin::AllocateMyDX9Stuff()
  	int nVert = 0;
  	float texel_offset_x = 0.5f / (float)m_nTexSizeX;
  	float texel_offset_y = 0.5f / (float)m_nTexSizeY;
@@ -273,7 +281,7 @@ index 8be69a2..8e9f3a9 100644
  	{
  		for (int x=0; x<=m_nGridX; x++)
  		{
-@@ -2477,7 +2479,7 @@ bool CPlugin::AddNoiseTex(const wchar_t* szTexName, int size, int zoom_factor)
+@@ -2477,7 +2480,7 @@ bool CPlugin::AddNoiseTex(const wchar_t* szTexName, int size, int zoom_factor)
                       (((DWORD)(warand() % RANGE)+RANGE/2)      ); 
          }
          // swap some pixels randomly, to improve 'randomness'
@@ -282,7 +290,7 @@ index 8be69a2..8e9f3a9 100644
          {
              int x1 = (warand() ^ q.LowPart ) % size;
              int x2 = (warand() ^ q.HighPart) % size;
-@@ -2611,7 +2613,7 @@ bool CPlugin::AddNoiseVol(const wchar_t* szTexName, int size, int zoom_factor)
+@@ -2611,7 +2614,7 @@ bool CPlugin::AddNoiseVol(const wchar_t* szTexName, int size, int zoom_factor)
                           (((DWORD)(warand() % RANGE)+RANGE/2)      ); 
              }
              // swap some pixels randomly, to improve 'randomness'
@@ -291,7 +299,7 @@ index 8be69a2..8e9f3a9 100644
              {
                  int x1 = (warand() ^ q.LowPart ) % size;
                  int x2 = (warand() ^ q.HighPart) % size;
-@@ -2648,7 +2650,7 @@ bool CPlugin::AddNoiseVol(const wchar_t* szTexName, int size, int zoom_factor)
+@@ -2648,7 +2651,7 @@ bool CPlugin::AddNoiseVol(const wchar_t* szTexName, int size, int zoom_factor)
                      }
          
          // next go down, doing cubic interp along Y, on the main slices.
@@ -300,7 +308,7 @@ index 8be69a2..8e9f3a9 100644
              for (int x=0; x<size; x++) 
                  for (int y=0; y<size; y++)
                      if (y % zoom_factor)
-@@ -2804,7 +2806,7 @@ bool CPlugin::EvictSomeTexture()
+@@ -2804,7 +2807,7 @@ bool CPlugin::EvictSomeTexture()
      // are HALF as big as the oldest textures, and thus, less likely to get booted.
      int biggest_bytes = 0;
      int biggest_index = -1;
@@ -309,7 +317,7 @@ index 8be69a2..8e9f3a9 100644
          if (m_textures[i].bEvictable && m_textures[i].nSizeInBytes>0 && m_textures[i].nAge < m_nPresetsLoadedTotal-1) // note: -1 here keeps images around for the blend-from preset, too...
          {
              float size_mult = 1.0f + (m_textures[i].nAge - newest)/(float)(oldest-newest);
-@@ -2824,7 +2826,7 @@ bool CPlugin::EvictSomeTexture()
+@@ -2824,7 +2827,7 @@ bool CPlugin::EvictSomeTexture()
  
      // notify all CShaderParams classes that we're releasing a bindable texture!!
      N = global_CShaderParams_master_list.size();
@@ -318,7 +326,7 @@ index 8be69a2..8e9f3a9 100644
          global_CShaderParams_master_list[i]->OnTextureEvict( m_textures[biggest_index].texptr );
  
      // 2. erase the texture itself
-@@ -2898,7 +2900,8 @@ bool PickRandomTexture(const wchar_t* prefix, wchar_t* szRetTextureFilename)  //
+@@ -2898,7 +2901,8 @@ bool PickRandomTexture(const wchar_t* prefix, wchar_t* szRetTextureFilename)  //
          StringVec temp_list;
          int N = texfiles.size();
          int len = lstrlenW(prefix);
@@ -328,7 +336,7 @@ index 8be69a2..8e9f3a9 100644
              if (!_wcsnicmp(prefix, texfiles[i].c_str(), len))
                  temp_list.push_back(texfiles[i]);
          N = temp_list.size();
-@@ -3218,7 +3221,7 @@ void CShaderParams::CacheParams(LPD3DXCONSTANTTABLE pCT, bool bHardErrors)
+@@ -3218,7 +3222,7 @@ void CShaderParams::CacheParams(LPD3DXCONSTANTTABLE pCT, bool bHardErrors)
      }
  
      // pass 2: bind all the float4's.  "texsize_XYZ" params will be filled out via knowledge of loaded texture sizes.
@@ -337,7 +345,7 @@ index 8be69a2..8e9f3a9 100644
      {
          D3DXHANDLE h = pCT->GetConstant(NULL, i);
          unsigned int count = 1;
-@@ -3460,9 +3463,9 @@ bool CPlugin::LoadShaderFromFile( char* szFile, char* szFn, char* szProfile,
+@@ -3460,9 +3464,9 @@ bool CPlugin::LoadShaderFromFile( char* szFile, char* szFn, char* szProfile,
  
      HRESULT hr = 1;
      if (szProfile[0] == 'v')
@@ -349,7 +357,7 @@ index 8be69a2..8e9f3a9 100644
      if (hr != D3D_OK)
      {
  		sprintf(buf, "error creating shader:\n");
-@@ -3695,11 +3698,11 @@ bool CPlugin::LoadShaderFromMemory( const char* szOrigShaderText, char* szFn, ch
+@@ -3695,11 +3699,11 @@ bool CPlugin::LoadShaderFromMemory( const char* szOrigShaderText, char* szFn, ch
      HRESULT hr = 1;
      if (szProfile[0] == 'v') 
      {
@@ -363,7 +371,7 @@ index 8be69a2..8e9f3a9 100644
      }
  
      if (hr != D3D_OK)
-@@ -3778,7 +3781,7 @@ void CPlugin::CleanUpMyDX9Stuff(int final_cleanup)
+@@ -3778,7 +3782,7 @@ void CPlugin::CleanUpMyDX9Stuff(int final_cleanup)
  
      // DON'T RELEASE blur textures - they were already released because they're in m_textures[].
      #if (NUM_BLUR_TEX>0)
@@ -372,7 +380,7 @@ index 8be69a2..8e9f3a9 100644
              m_lpBlur[i] = NULL;//SafeRelease(m_lpBlur[i]);
      #endif
  
-@@ -4042,7 +4045,8 @@ void CPlugin::MyRenderFn(int redraw)
+@@ -4042,7 +4046,8 @@ void CPlugin::MyRenderFn(int redraw)
          m_nFramesSinceResize++;
          if (m_nLoadingPreset > 0) 
          {
@@ -382,7 +390,7 @@ index 8be69a2..8e9f3a9 100644
          }
      }
  
-@@ -4878,12 +4882,12 @@ void CPlugin::MyRenderUI(
+@@ -4878,12 +4883,12 @@ void CPlugin::MyRenderUI(
                      int h = 0;
  
                      int start_y = orig_rect.top;
@@ -397,7 +405,7 @@ index 8be69a2..8e9f3a9 100644
                          RECT r2 = orig_rect;
                          r2.top += h;
                          h += m_text.DrawTextW(GetFont(SIMPLE_FONT), buf, -1, &r2, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX | (pass==0 ? DT_CALCRECT : 0), (mash==m_nMashSlot) ? PLAYLIST_COLOR_HILITE_TRACK : PLAYLIST_COLOR_NORMAL, false);
-@@ -4905,7 +4909,7 @@ void CPlugin::MyRenderUI(
+@@ -4905,7 +4910,7 @@ void CPlugin::MyRenderUI(
                  box.bottom = box.top;
  
                  // draw a directory listing box right after...
@@ -406,7 +414,7 @@ index 8be69a2..8e9f3a9 100644
                  {   
                      //if (pass==1)
                      //    GetFont(SIMPLE_FONT)->Begin();
-@@ -7463,7 +7467,7 @@ void CPlugin::BuildMenus()
+@@ -7463,7 +7468,7 @@ void CPlugin::BuildMenus()
          swprintf(buf, WASABI_API_LNGSTRINGW(IDS_CUSTOM_WAVE_X), i+1);
  	    m_menuWavecode[i].Init(buf);
      }
@@ -415,7 +423,7 @@ index 8be69a2..8e9f3a9 100644
      {
          swprintf(buf, WASABI_API_LNGSTRINGW(IDS_CUSTOM_SHAPE_X), i+1);
  	    m_menuShapecode[i].Init(buf);
-@@ -7480,9 +7484,9 @@ void CPlugin::BuildMenus()
+@@ -7480,9 +7485,9 @@ void CPlugin::BuildMenus()
      m_menuPreset.AddChildMenu(&m_menuAugment);
      m_menuPreset.AddChildMenu(&m_menuPost);
  
@@ -427,7 +435,7 @@ index 8be69a2..8e9f3a9 100644
  	    m_menuCustomWave.AddChildMenu(&m_menuWavecode[i]);
      
  	// NOTE: all of the eval menuitems use a CALLBACK function to register the user's changes (see last param)
-@@ -7599,7 +7603,7 @@ void CPlugin::BuildMenus()
+@@ -7599,7 +7604,7 @@ void CPlugin::BuildMenus()
  	m_menuPost.AddItem(MEN_T(IDS_MENU_BLUR3_MIN_COLOR_VALUE),	&m_pState->m_fBlur3Min,			MENUITEMTYPE_FLOAT, MEN_TT(IDS_MENU_BLUR3_MIN_COLOR_VALUE_TT), 0.0f, 1.0f);
  	m_menuPost.AddItem(MEN_T(IDS_MENU_BLUR3_MAX_COLOR_VALUE),	&m_pState->m_fBlur3Max,			MENUITEMTYPE_FLOAT, MEN_TT(IDS_MENU_BLUR3_MAX_COLOR_VALUE_TT), 0.0f, 1.0f);
  
@@ -436,7 +444,7 @@ index 8be69a2..8e9f3a9 100644
      {
          // blending: do both; fade opacities in/out (w/exagerrated weighting)
          m_menuWavecode[i].AddItem(MEN_T(IDS_MENU_ENABLED),			&m_pState->m_wave[i].enabled,	MENUITEMTYPE_BOOL,	MEN_TT(IDS_MENU_ENABLED_TT)); // bool
-@@ -7622,7 +7626,7 @@ void CPlugin::BuildMenus()
+@@ -7622,7 +7627,7 @@ void CPlugin::BuildMenus()
          m_menuWavecode[i].AddItem(MEN_T(IDS_MENU_EDIT_PER_POINT_CODE),	&m_pState->m_wave[i].m_szPerPoint,  MENUITEMTYPE_STRING, MEN_TT(IDS_MENU_EDIT_PER_POINT_CODE_TT), 256, 0, &OnUserEditedWavecode, sizeof(m_pState->m_wave[i].m_szPerPoint), 0);
      }
  
@@ -445,19 +453,25 @@ index 8be69a2..8e9f3a9 100644
      {
          // blending: do both; fade opacities in/out (w/exagerrated weighting)
          m_menuShapecode[i].AddItem(MEN_T(IDS_MENU_ENABLED),				&m_pState->m_shape[i].enabled,	MENUITEMTYPE_BOOL,	MEN_TT(IDS_MENU_ENABLED_SHAPE_TT)); // bool
-@@ -8100,6 +8104,18 @@ void CPlugin::OnFinishedLoadingPreset()
+@@ -8083,6 +8088,7 @@ void CPlugin::LoadPreset(const wchar_t *szPresetFilename, float fBlendTime)
+         m_pNewState->Import(szPresetFilename, GetTime(), m_pOldState, ApplyFlags);
+         
+         m_nLoadingPreset = 1;   // this will cause LoadPresetTick() to get called over the next few frames...
++        m_nSwapHeld = 0;
+ 
+         m_fLoadingPresetBlendTime = fBlendTime;
+         lstrcpyW(m_szLoadingPreset, szPresetFilename);
+@@ -8100,6 +8106,16 @@ void CPlugin::OnFinishedLoadingPreset()
          m_nMashPreset[mash] = m_nCurrentPreset;
  }
  
 +bool CPlugin::HoldPresetSwap()
 +{
-+    static int held = 0;
-+    if (bridge_shaders_pending() > 0 && held < 90)
++    if (bridge_shaders_pending() > 0 && m_nSwapHeld < 90)
 +    {
-+        held++;
++        m_nSwapHeld++;
 +        return true;
 +    }
-+    held = 0;
 +    return false;
 +}
 +
@@ -483,7 +497,7 @@ index 8be69a2..8e9f3a9 100644
          float rate;
  
 diff --git a/vis_milk2/plugin.h b/vis_milk2/plugin.h
-index 6679869..aa4b081 100644
+index 6679869..36133d1 100644
 --- a/vis_milk2/plugin.h
 +++ b/vis_milk2/plugin.h
 @@ -198,6 +198,7 @@ typedef struct
@@ -494,7 +508,15 @@ index 6679869..aa4b081 100644
  typedef Vector<CShaderParams*> CShaderParamsList;
  
  class CShaderParams
-@@ -613,6 +614,7 @@ public:
+@@ -417,6 +418,7 @@ public:
+         CState		*m_pOldState;			// points to previous CState
+         CState		*m_pNewState;			// points to the coming CState - we're not yet blending to it b/c we're still compiling the shaders for it!
+         int         m_nLoadingPreset;
++        int         m_nSwapHeld;
+         wchar_t     m_szLoadingPreset[MAX_PATH];
+         float       m_fLoadingPresetBlendTime;
+         int         m_nPresetsLoadedTotal; //important for texture eviction age-tracking...
+@@ -613,6 +615,7 @@ public:
  	    void		LoadRandomPreset(float fBlendTime);
  	    void		LoadPreset(const wchar_t *szPresetFilename, float fBlendTime);
          void        LoadPresetTick();

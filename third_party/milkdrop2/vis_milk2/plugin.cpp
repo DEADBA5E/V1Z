@@ -1025,6 +1025,7 @@ void CPlugin::MyPreInitialize()
 	m_fPresetStartTime = 0.0f;
 	m_fNextPresetTime  = -1.0f;	// negative value means no time set (...it will be auto-set on first call to UpdateTime)
     m_nLoadingPreset   = 0;
+    m_nSwapHeld        = 0;
     m_nPresetsLoadedTotal = 0;
     m_fSnapPoint = 0.5f;
 	m_pState    = &m_state_DO_NOT_USE[0];
@@ -8087,6 +8088,7 @@ void CPlugin::LoadPreset(const wchar_t *szPresetFilename, float fBlendTime)
         m_pNewState->Import(szPresetFilename, GetTime(), m_pOldState, ApplyFlags);
         
         m_nLoadingPreset = 1;   // this will cause LoadPresetTick() to get called over the next few frames...
+        m_nSwapHeld = 0;
 
         m_fLoadingPresetBlendTime = fBlendTime;
         lstrcpyW(m_szLoadingPreset, szPresetFilename);
@@ -8106,13 +8108,11 @@ void CPlugin::OnFinishedLoadingPreset()
 
 bool CPlugin::HoldPresetSwap()
 {
-    static int held = 0;
-    if (bridge_shaders_pending() > 0 && held < 90)
+    if (bridge_shaders_pending() > 0 && m_nSwapHeld < 90)
     {
-        held++;
+        m_nSwapHeld++;
         return true;
     }
-    held = 0;
     return false;
 }
 

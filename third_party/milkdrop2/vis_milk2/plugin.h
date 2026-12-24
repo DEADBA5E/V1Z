@@ -418,6 +418,7 @@ public:
         CState		*m_pOldState;			// points to previous CState
         CState		*m_pNewState;			// points to the coming CState - we're not yet blending to it b/c we're still compiling the shaders for it!
         int         m_nLoadingPreset;
+        int         m_nSwapHeld;
         wchar_t     m_szLoadingPreset[MAX_PATH];
         float       m_fLoadingPresetBlendTime;
         int         m_nPresetsLoadedTotal; //important for texture eviction age-tracking...
