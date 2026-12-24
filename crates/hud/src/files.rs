@@ -3,8 +3,11 @@ use axum::extract::{Path as UrlPath, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 use tower_http::services::ServeDir;
 
 #[derive(Clone, Debug, Default)]
@@ -70,8 +73,9 @@ pub fn preset_index(root: &Path) -> Vec<String> {
 }
 
 fn inside(root: &Path, rel: &str) -> Option<PathBuf> {
+    let named = !rel.is_empty() && !rel.ends_with('/');
     let rel = Path::new(rel);
-    rel.components().all(|c| matches!(c, std::path::Component::Normal(_))).then(|| root.join(rel))
+    (named && rel.components().all(|c| matches!(c, std::path::Component::Normal(_)))).then(|| root.join(rel))
 }
 
 async fn index(State(files): State<Arc<Files>>) -> Response {
@@ -82,19 +86,37 @@ async fn index(State(files): State<Arc<Files>>) -> Response {
     }
 }
 
+type Listing = Arc<HashMap<OsString, Vec<(String, PathBuf)>>>;
+
+fn listing(dir: &Path) -> Option<Listing> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (SystemTime, Listing)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let modified = std::fs::metadata(dir).ok()?.modified().ok()?;
+    if let Some((at, l)) = cache.lock().unwrap().get(dir)
+        && *at == modified
+    {
+        return Some(l.clone());
+    }
+    let mut map: HashMap<OsString, Vec<(String, PathBuf)>> = HashMap::new();
+    for p in std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()) {
+        if let (Some(stem), Some(ext)) = (p.file_stem(), p.extension().and_then(|x| x.to_str()))
+            && p.is_file()
+        {
+            map.entry(stem.to_owned()).or_default().push((ext.to_ascii_lowercase(), p.clone()));
+        }
+    }
+    let l = Arc::new(map);
+    cache.lock().unwrap().insert(dir.to_owned(), (modified, l.clone()));
+    Some(l)
+}
+
 fn sibling(stem: &Path, exts: &[&str]) -> Option<(PathBuf, usize)> {
-    let name = stem.file_name()?;
-    std::fs::read_dir(stem.parent()?)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.file_stem() == Some(name) && p.is_file())
-        .filter_map(|p| {
-            let ext = p.extension()?.to_str()?.to_ascii_lowercase();
-            Some((exts.iter().position(|x| *x == ext)?, p))
-        })
+    listing(stem.parent()?)?
+        .get(stem.file_name()?)?
+        .iter()
+        .filter_map(|(ext, p)| Some((exts.iter().position(|x| x == ext)?, p)))
         .min()
-        .map(|(i, p)| (p, i))
+        .map(|(i, p)| (p.clone(), i))
 }
 
 async fn serve(root: &Path, path: &str, url_ext: &str, exts: &'static [(&'static str, &'static str)]) -> Response {
@@ -158,7 +180,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Folder")).unwrap();
         for f in ["Upper.MILK", "both.png", "both.JPG", "v1.0.milk", "v1.milk.txt"] {
-            std::fs::write(dir.join("Folder").join(f), "").unwrap();
+            std::fs::write(dir.join("Folder").join(f), f).unwrap();
         }
         let exts = ["jpg", "jpeg", "png"];
         for (name, stem, exts, want) in [
@@ -168,8 +190,8 @@ mod tests {
             ("other extension", "v1.milk", &["milk"][..], None),
             ("missing", "none", &["milk"][..], None),
         ] {
-            let got = sibling(&dir.join("Folder").join(stem), exts).map(|(p, _)| p);
-            assert_eq!(got, want.map(|f| dir.join("Folder").join(f)), "{name}");
+            let got = sibling(&dir.join("Folder").join(stem), exts).map(|(p, _)| std::fs::read_to_string(p).unwrap());
+            assert_eq!(got.as_deref(), want, "{name}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -182,6 +204,8 @@ mod tests {
             ("parent", "../etc/passwd", None),
             ("absolute", "/etc/passwd", None),
             ("dot", "./a", None),
+            ("empty", "", None),
+            ("folder only", "a/", None),
         ] {
             assert_eq!(inside(root, rel), want.map(PathBuf::from), "{name}");
         }

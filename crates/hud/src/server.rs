@@ -224,3 +224,18 @@ async fn client(socket: WebSocket, hub: Arc<Hub>, json: bool) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{Palette, State};
+
+    #[test]
+    fn palette_must_be_known() {
+        let (hub, _rx) = Hub::new(State { art_palette: "neon".into(), palettes: vec![Palette { name: "neon".into(), colors: vec![] }, Palette { name: "ice".into(), colors: vec![] }], ..Default::default() });
+        for (name, value, want) in [("known", "ice", "ice"), ("unknown", "bogus", "ice"), ("artwork", "", "")] {
+            apply(&hub, Action::ArtPalette(value.into()));
+            assert_eq!(hub.state().art_palette, want, "{name}");
+        }
+    }
+}
