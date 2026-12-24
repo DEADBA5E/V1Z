@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "bd4a78e65cb32d62737954ef7012473321f26348",
+  "cost_usd": 1.1894915,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 88,
+      "message": "Without ?all, `known` holds only trusted presets. So a /play#\u003cpreset\u003e link to any of the ~350 untrusted presets (an old shared link, or one copied from the native HUD) now silently opens a random preset, because `go` and the initial-hash check both reject it. Consider keeping a hash-named preset playable even when it isn't trusted, or say in the commit message that such links no longer work.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change holds each blended preset switch until its shaders are built, for up to 90 frames per switch. It also adds the md-survey and md-classify tools, keeps survey-tagged presets out of auto-switch, and limits /play to trusted presets. The native and engine changes look correct; the one real problem is that /play deep links to untrusted presets now open a random preset instead.",
+  "tree": "bae438130ad5c1e716587de1ca51c377d246a313",
+  "version": 1
+}
