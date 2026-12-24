@@ -2,6 +2,15 @@
 
 Audio reactive visuals for DJs with Web / Mac / Linux / Windows apps.
 
+![One MilkDrop frame, stage by stage](docs/pipeline.gif)
+
+*Each tile is a stage of one frame, captured from the GPU. The preset is
+"cope - the drain to heaven" (Cream of the Crop). The audio is The Rapture,
+"Sister Saviour (Blackstrobe Remix)", from
+[The WIRED CD](https://archive.org/details/The_WIRED_CD_Rip_Sample_Mash_Share-2769)
+([CC Sampling Plus NC 1.0](http://creativecommons.org/licenses/nc-sampling+/1.0/)).
+`make pipeline-gif` regenerates the movie.*
+
 ## Motivation
 
 MilkDrop presets are small programs written for Nullsoft's
@@ -12,9 +21,9 @@ on Windows, Mac, Linux and a browser.
 
 Visit [https://deadv1z.com](https://deadv1z.com) for demos and downloads.
 
-## GPU Pipeline
+## How it works
 
-### Overview
+### GPU pipeline
 
 MilkDrop 2 shipped as a Winamp plugin, `vis_milk2.dll`. It is C++ written
 for Windows, and it leans on four Windows-only pieces:
@@ -29,7 +38,7 @@ Nullsoft published the source under a BSD licence. V1Z compiles that source
 clang, with small patches so it builds outside Microsoft's compiler. The
 renderer's logic is untouched.
 
-### Translators
+#### Translators
 
 MilkDrop still believes it's running on Windows with a Direct3D 9 graphics
 card. Each of the four pieces is swapped for a stand-in that speaks the same
@@ -61,18 +70,9 @@ flowchart LR
   WG --> WIN["Windows (Vulkan)"]
 ```
 
-## Audio/Visual Pipeline
+### Audio/visual pipeline
 
-![One MilkDrop frame, stage by stage](docs/pipeline.gif)
-
-*Each tile is a stage of one frame, captured from the GPU. The preset is
-"cope - the drain to heaven" (Cream of the Crop). The audio is The Rapture,
-"Sister Saviour (Blackstrobe Remix)", from
-[The WIRED CD](https://archive.org/details/The_WIRED_CD_Rip_Sample_Mash_Share-2769)
-([CC Sampling Plus NC 1.0](http://creativecommons.org/licenses/nc-sampling+/1.0/)).
-`make pipeline-gif` regenerates the movie.*
-
-MilkDrop never draws a frame from scratch. It takes **last frame**, moves it a
+The movie at the top shows one frame. MilkDrop never draws it from scratch. It takes **last frame**, moves it a
 little, draws new things on top, and keeps the result for next time. Small
 moves compound into tunnels, smears and trails.
 
