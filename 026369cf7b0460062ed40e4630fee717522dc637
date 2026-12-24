@@ -1,0 +1,11 @@
+{
+  "base": "d374af58b6d88624617485c2dd75cd37a89982d1",
+  "commit": "56b2bbb13b56699d231f35b7885219fdb1261c85",
+  "cost_usd": 0.7144883,
+  "findings": [],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change puts the /play HUD in a docked right-hand column on screens 900px and wider. It also adds a content-hash `?v=` to the renderer's JS and wasm URLs, so a browser fetches the new renderer after a deploy instead of its day-old cached copy. Both parts look correct and safe to ship.",
+  "tree": "026369cf7b0460062ed40e4630fee717522dc637",
+  "version": 1
+}
