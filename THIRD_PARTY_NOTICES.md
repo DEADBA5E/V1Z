@@ -383,8 +383,12 @@ site:
 - cope - nibbler in an oil spill - neoronal filtering to make sense of maximal coomplexity
 - suksma - gammaantilattice --- Isosceles edit
 
-The reference images in `crates/milkdrop/tests/reference` are frames rendered
-from presets by their authors.
+`web/site/public/milkdrop/textures/lichen.jpg` is a texture from the Cream of
+the Crop collection, loaded by one of those presets.
+
+The reference images in `crates/milkdrop/tests/reference` and
+`docs/pipeline.gif` are frames rendered from presets by their authors. The GIF
+shows "cope - the drain to heaven".
 
 Other presets are not in this repository. V1Z downloads the Cream of the Crop
 collection, compiled by Jason Fletcher, from its published location at run
