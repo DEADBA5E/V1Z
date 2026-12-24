@@ -1,0 +1,30 @@
+{
+  "base": "d374af58b6d88624617485c2dd75cd37a89982d1",
+  "commit": "a0a15a0bc0891bdd97f553034d907439323b486b",
+  "cost_usd": 0.30547359999999996,
+  "findings": [
+    {
+      "file": "web/ui/src/picker.ts",
+      "line": 154,
+      "message": "The drawer only scrolls to the playing tile when the preset has changed, even when `open()` has just rebuilt the grid because the folder or library changed. If you browse to another folder, scroll it, close the drawer and reopen it, you get the playing preset's folder at a leftover scroll position with its tile not centred. The drawer should also scroll whenever it re-renders.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/vite.config.ts",
+      "line": 19,
+      "message": "If the renderer files are missing, `version()` falls back to the hash of empty input, and the dev server keeps that value until it restarts. The build is still protected by `generateBundle`, but a version that never changes would silently bring back the stale-renderer bug. It would be better to fail, or at least warn, when the renderer files aren't there.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/hud/src/viz.ts",
+      "line": 90,
+      "message": "The HUD app still imports `/viz/web.js` without a version, so if it is served with the same one-day cache it can still pair an old renderer with a new page after a deploy. That is the bug this change fixes for the site, and the fix should go here too, or be shared.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "The changes add a desktop HUD column on /play, put a version on the renderer's URLs so browsers fetch it fresh after a deploy, stop long HUD names from shifting the layout, and cache the preset drawer's grid between openings. It is mostly safe, but the drawer's new scroll guard can reopen it away from the playing preset.",
+  "tree": "9d1402acd7cf7dc08e67d129fe957bfec5e145a7",
+  "version": 1
+}

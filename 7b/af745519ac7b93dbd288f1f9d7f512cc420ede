@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "842f2a7807594bb65715730c7320230e310ed8c6",
+  "cost_usd": 1.3326084999999999,
+  "findings": [
+    {
+      "file": "web/server/cmd/server/main.go",
+      "line": 89,
+      "message": "requestHost uses the whole X-Forwarded-Host value. When a request passes through more than one proxy, that header holds a comma-separated list such as \"vizlab.app, deadv1z.exe.xyz\", which matches no entry, so those visitors stay on the old domain. Taking the first entry, trimmed, would fix this.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The range adds the preset survey and tagging tools, uses the tags to filter auto-switch and /play, holds a preset swap until its shaders are ready, and makes the Go server permanently redirect the old hosts to https://deadv1z.com. I found nothing blocking, and the redirect is tested for proxied, direct, www and local requests.",
+  "tree": "7baf745519ac7b93dbd288f1f9d7f512cc420ede",
+  "version": 1
+}

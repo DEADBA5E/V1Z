@@ -1,0 +1,30 @@
+{
+  "base": "c617d939d695ee04fcaaafa432bf4b7d9d70d8c6",
+  "commit": "3d078344cf63bb3e15c629f888980c50bcd8b345",
+  "cost_usd": 0.7835179,
+  "findings": [
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 87,
+      "message": "The exact-name loop returns the first extension that exists as typed, so on a case-sensitive disk `both.png` wins over `both.JPG` even though jpg is listed first. The `preferred image` case in `finds_siblings_by_extension` fails on Linux (CI runs ubuntu-latest), and the nuc serves a different thumbnail than the Mac does. To fix, only take the exact-name shortcut for the first extension, or keep the ranked `min` across both passes.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 95,
+      "message": "Any preset without a thumbnail misses all three exact names and still falls through to `read_dir` of the whole folder. Most presets have no thumbnail, so opening a folder of thousands still lists it once per tile, which is the slowdown the commit says is fixed. Remembering negative lookups or caching each folder's listing would fix the common case.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 74,
+      "message": "`inside` only rejects a fully empty path. A request such as `/presets/Folder/.milk` becomes the stem `root/Folder/`, and the fallback then serves `root/Folder.milk`. It stays inside the library, but an empty name under a folder still resolves to another file. That contradicts the commit message, so reject a trailing empty segment too (for example, a `rel` ending in '/').",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The commit makes the hub refuse empty preset names and look for a file's exact name before listing its folder. On a case-sensitive disk the new lookup returns a different file than before, which breaks the new test on Linux CI. It also still lists the folder for every tile that has no thumbnail, so the speed fix misses the common case.",
+  "tree": "facc5a09402ef667c211e20d0ab4445dc52b077f",
+  "version": 1
+}

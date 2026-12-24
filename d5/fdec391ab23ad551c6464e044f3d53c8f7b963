@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "101671af8c76e472eb0a1f29c191c28edd3887f1",
+  "cost_usd": 0.38115869999999996,
+  "findings": [
+    {
+      "file": "THIRD_PARTY_NOTICES.md",
+      "line": 19,
+      "message": "The notices say projectM is \"used only by `backend`\" and that \"The `backend` links projectM statically\". But the macOS Swift `frontend` also links `projectM-4` statically: the Makefile has `frontend: $(PM_LIB)`, and frontend/Package.swift has `.linkedLibrary(\"projectM-4\")`. The V1Z.app bundle therefore ships LGPL code without being named here. The paragraph also says each library is \"the upstream release above plus the patch\", which doesn't fit projectM: it is an unpinned submodule with no patch.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Relicenses V1Z as MIT under DEADBA5E and adds THIRD_PARTY_NOTICES.md and the LGPL-2.1 text, crediting vendored code, crates, Go and JS packages, and presets. Nothing changes at run time and the change is safe, but the projectM notice leaves out one binary that links it statically.",
+  "tree": "d5fdec391ab23ad551c6464e044f3d53c8f7b963",
+  "version": 1
+}

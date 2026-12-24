@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "a128d831ed5fe88cbd6ab823c074e50202ab1840",
+  "cost_usd": 0.9746175,
+  "findings": [
+    {
+      "file": "crates/milkdrop/examples/md-classify.rs",
+      "line": 57,
+      "message": "md-classify and v1z build preset names differently. md-classify strips only \".milk\" or \".MILK\" and keeps md-survey's OS path separator, a backslash on Windows. Library::name strips any extension and always joins with '/'. So a survey run on nuc-win, or a preset ending \".Milk\", yields names that match nothing in Library::tag or the web trusted list, and those presets go untagged with no warning. Build names the same way in both places, ideally in md-survey's rel.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change adds the md-survey and md-classify tools and ships survey tags in assets/presets.json. Auto-switch now skips tagged presets, /play shows only trusted presets, and a preset switch waits for its pending shaders. The Makefile writes presets.json through a temp file, so a failed md-classify run no longer wipes it. It looks safe.",
+  "tree": "988038f4282a7c01e1436e173452fefea250610d",
+  "version": 1
+}

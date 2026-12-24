@@ -1,0 +1,18 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "63d1e156fa35dc528b5367e4e4744e74f8aed1b7",
+  "cost_usd": 0.5490411000000001,
+  "findings": [
+    {
+      "file": "web/server/cmd/server/main.go",
+      "line": 62,
+      "message": "The site handler sets Cache-Control from the path before it knows whether the file exists, so a 404 under /presets/, /milkdrop/, /viz/ or /acts/ is cached as public for a day. This is the same failure the commit fixes in the library: a file that is missing briefly, or added by a later deploy, stays broken for browsers and proxies. Set the header only when the response is a success, and add a test case for a missing daily path.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "The change adds the Go server that serves the site and the Cream of the Crop library, plus /play and the Linux build and deploy targets. The last commit stops the library from caching 404, 500 and 503 responses. It looks safe; the only gap is that the site handler still caches its own 404s.",
+  "tree": "1acc6e7c7a169d11c2259b51d6c79737b43a8abb",
+  "version": 1
+}

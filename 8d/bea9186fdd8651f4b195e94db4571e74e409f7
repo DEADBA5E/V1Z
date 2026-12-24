@@ -1,0 +1,24 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "892860acba2b3f14da9fdab9fa962a60cab156a6",
+  "cost_usd": 0.39846020000000004,
+  "findings": [
+    {
+      "file": "THIRD_PARTY_NOTICES.md",
+      "line": 372,
+      "message": "The site also serves `web/site/public/milkdrop/textures/lichen.jpg`, a MilkDrop texture that the shipped 'cope - nibbler in an oil spill' preset loads, and no notice mentions it. The section says it covers what the site ships, so this third-party image is served with no credit, and readers could assume it falls under V1Z's MIT license.",
+      "severity": "advice"
+    },
+    {
+      "file": "THIRD_PARTY_NOTICES.md",
+      "line": 385,
+      "message": "`docs/pipeline.gif` is also built from frames of a preset ('cope - the drain to heaven', per the README), but only `crates/milkdrop/tests/reference` is credited. That GIF is the most visible derived artwork in the repo, so it should be named alongside the reference frames.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "The change relicenses V1Z as MIT under DEADBA5E and adds THIRD_PARTY_NOTICES.md, the LGPL text, and credits for the shipped presets. It changes no code and is safe, but two third-party preset assets in the repo are still left out of the notices.",
+  "tree": "8dbea9186fdd8651f4b195e94db4571e74e409f7",
+  "version": 1
+}

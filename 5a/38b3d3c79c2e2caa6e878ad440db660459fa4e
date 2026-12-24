@@ -1,0 +1,11 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "45f8148b34e2e66d0c5529bee7405b16ff717d62",
+  "cost_usd": 0.45627209999999996,
+  "findings": [],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change switches V1Z's LICENSE to plain MIT (copyright DEADBA5E), adds THIRD_PARTY_NOTICES.md crediting every vendored, built and linked project and the preset authors, and adds the LGPL-2.1 text. It's documentation only, and its claims about linking and patching match the Makefile, Package.swift, backend cgo flags and milkdrop build.rs, so it is safe.",
+  "tree": "5a38b3d3c79c2e2caa6e878ad440db660459fa4e",
+  "version": 1
+}

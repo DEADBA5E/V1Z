@@ -1,0 +1,42 @@
+{
+  "base": "9c5f6a18c7734b4aca8ff6598f79ac052aa19351",
+  "commit": "b728385df9ded8dae3e54d2c4dee30c0d955051a",
+  "cost_usd": 0.5627514,
+  "findings": [
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 377,
+      "message": "With no --art images, ArtLayer::next returns early and leaves `external` set. This handler then sets `followed = None` and `art_follow = false`, so the loop's want/followed comparison sees None == None and never calls release_artwork. The DJ's cover stays on screen even though Follow is off. art_image also becomes the bare hash (from art_name of \"now/\u003chash\u003e\"), so /viz requests /art/\u003chash\u003e and gets a 404. Call comp.release_artwork() here instead of only clearing `followed`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/hud/src/link.rs",
+      "line": 256,
+      "message": "The session drops the stream after 15s with no bytes (SILENCE). Unless L1NK sends SSE keepalive comments, an idle setup (decks stopped) will disconnect every 15s. Each disconnect clears link, decks and now, calls set_followed(None) so the projector drops the cover and then puts it back, and logs a fresh lost/following pair because connecting resets `quiet`. Confirm the watcher sends heartbeats or use a longer timeout, and keep the state and cover until a reconnect actually fails.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/link.rs",
+      "line": 285,
+      "message": "`self.art` is updated before the fetch, so a failed cover fetch (timeout, 5xx, decode error) is never retried while that track stays in focus. The cover stays blank for the whole track. Only record the hash once the fetch succeeds, or retry it on the next event.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/Cargo.toml",
+      "line": 18,
+      "message": "reqwest is built with default-features = false, so it has no TLS support, yet base_url accepts any scheme via `--link https://...`. Such a link fails at connect time with an opaque error. Reject non-http schemes up front or enable a TLS feature.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 149,
+      "message": "When hostname() fails, `host` falls back to the LAN IP. Mdns::announce then builds the mDNS host from the part before the first dot, so 192.168.1.5 is advertised as \"192.local.\", which resolves to nothing. Use a fixed fallback name in that case.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This change lets V1Z follow a L1NK watcher: it shows the on-air cover on the art layer and in the HUD, and advertises the hub over mDNS. Most of it is sound, but pressing Art doesn't clear the DJ's cover when no --art images are loaded, and an idle watcher may cause repeated reconnects that make the cover flicker.",
+  "tree": "f16db02789a0d1a0b80ba617ffd64badd0c69f84",
+  "version": 1
+}

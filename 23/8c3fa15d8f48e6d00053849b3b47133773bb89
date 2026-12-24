@@ -1,0 +1,54 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "c44bcd1e5044140e3767cd02c8a9390cfb18ad20",
+  "cost_usd": 2.8277327000000003,
+  "findings": [
+    {
+      "file": "crates/v1z/src/engine.rs",
+      "line": 201,
+      "message": "`load_named` builds the path with `root.join(name).with_extension(\"milk\")`. `with_extension` replaces everything after the last dot, so `preset.load` for a name like \"Flexi - mindblob 2.0\" looks for \"Flexi - mindblob 2.milk\" and fails. Many MilkDrop preset names contain dots. Append \".milk\" to the name instead of calling `with_extension`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/v1z/src/engine.rs",
+      "line": 201,
+      "message": "The `preset.load` name comes from unauthenticated LAN clients through `/api/action` and `/ws`, and it is joined onto the presets root without checks. A name with `../` or an absolute path loads any `.milk` file on the machine. Reject names that leave `library.root`, or look the name up in `library.presets`.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/engine.rs",
+      "line": 0,
+      "message": "`Library` (shuffle and next/random) and `load_named` have no tests, so the dotted-name bug above went uncaught. A small unit test on name/path round-tripping would cover it.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/milkdrop/cpp/d3d9/device.cpp",
+      "line": 253,
+      "message": "`shaderWords` scans for the 0x0000FFFF end token without skipping comment blocks. If a CTAB comment contains that dword, the shader is cut short and translation fails. Skip comment tokens the way `d3dbcInputs` in bridge.cpp already does.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/server.rs",
+      "line": 111,
+      "message": "The opacity, warp and grade actions use `clamp`, which passes NaN through unchanged. A msgpack client can send NaN, and it reaches the compositor's look uniforms and can blank the output. Treat non-finite values as invalid before clamping.",
+      "severity": "advice"
+    },
+    {
+      "file": "Makefile",
+      "line": 22,
+      "message": "`V1Z_ARGS` and the WPE/VKD3D prefixes hardcode paths from one developer's machines (`$HOME/hud-spike/...`, `$HOME/src/V1Z-deps/...`). The new targets will fail for anyone else unless they override these variables, and nothing says so.",
+      "severity": "advice"
+    },
+    {
+      "file": "c44bcd1",
+      "line": 0,
+      "message": "This one commit adds about 143k lines: vendored wgpu-hal, MilkDrop2, projectm-eval and stb, plus four new crates and a web app. It is far beyond one or two vertical slices; split out the vendored third_party imports and the HUD/remote from the renderer. The message also has no body explaining what changes for users: how to run the new binary, what happens to the Go/projectM path, and the new build dependencies (vkd3d, WPE, wasm toolchain).",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The commit replaces the Go/projectM stack with a Rust workspace: MilkDrop runs natively on wgpu, the projector gets a WPE web HUD overlay, and a phone remote talks to it over a msgpack WebSocket. The core paths look sound, but loading a preset by name breaks when the name contains a dot, and the change is too large to review as one unit.",
+  "tree": "238c3fa15d8f48e6d00053849b3b47133773bb89",
+  "version": 1
+}

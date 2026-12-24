@@ -1,0 +1,24 @@
+{
+  "base": "5fa722f89c8fa3bb88188aa6c2fd7aa37f719707",
+  "commit": "3109c3b92806c2fa01ded030d171d883d488227d",
+  "cost_usd": 0.706189,
+  "findings": [
+    {
+      "file": "spikes/cef-layer/src/main.rs",
+      "line": 83,
+      "message": "The copy size now comes only from `info.extra.visible_rect`, with no check that the rect is non-empty or fits inside `coded_size`. An empty or missing rect makes wgpu create a zero-sized texture or run an out-of-bounds copy. That is a wgpu validation error, which panics through the uncaptured-error handler instead of reaching `Paint.error`. Fall back to `coded_size` when the rect is empty, and bail when it goes past the coded size.",
+      "severity": "advice"
+    },
+    {
+      "file": "spikes/cef-layer/src/main.rs",
+      "line": 86,
+      "message": "The texture is reused when only its size matches, not its format. If CEF switches between BGRA and RGBA at the same size, which `import` explicitly allows, `copy_texture_to_texture` gets mismatched formats and wgpu panics. Also compare `t.format() == shared.format()` before reusing it.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds macOS support to the CEF layer spike: CEF frames arrive as IOSurfaces and are copied into wgpu as Metal textures, bundle.sh builds the .app layout CEF needs, and the spike now copies only the visible part of each frame. It is safe for a spike, but two edge cases in the frame copy can make wgpu panic instead of logging an error.",
+  "tree": "0e18bd7c60c46bf57a1631cfe3f691554b5cb246",
+  "version": 1
+}

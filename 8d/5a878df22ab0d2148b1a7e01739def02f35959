@@ -1,0 +1,24 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "cf203834e53dd7731db40565e446e4f6283fc310",
+  "cost_usd": 0.5886606999999999,
+  "findings": [
+    {
+      "file": "web/site/src/play/play.css",
+      "line": 77,
+      "message": "The `.screen canvas { display: block }` rule overrides the `[hidden]` attribute, so `Stack.place`'s `canvas.hidden = true` has no effect. With ?layers=milkdrop:hidden,rings the MilkDrop canvas stays on screen, and hidden non-source layers keep showing their last frame. That breaks what cf20383 promises. Add `.screen canvas[hidden] { display: none; }` or set `style.display` in place().",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/server/cmd/server/main.go",
+      "line": 61,
+      "message": "Cache-Control is set from the path before FileServer runs, so 404s get it too. A missing /assets/… file is cached as immutable for a year, and a missing /acts/… file or a refused directory listing for a day. That repeats the missing-file caching that 63d1e15 removed from /library. Set the header only when the file exists, or wrap the ResponseWriter so it drops the header on non-2xx responses.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This range adds the Go deadv1z server, which serves the site and the preset library from the zip, plus the /play layer stack and the Linux/VM build and deploy targets. The server and library code look sound, but ?layers=…:hidden doesn't actually hide a layer, and the site handler tells browsers to cache its own 404s.",
+  "tree": "8d5a878df22ab0d2148b1a7e01739def02f35959",
+  "version": 1
+}

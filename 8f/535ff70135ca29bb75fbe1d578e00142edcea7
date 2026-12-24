@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "0142b128788b445a5500d0273323d6366b6ec49f",
+  "cost_usd": 0.7334263,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 250,
+      "message": "No test covers the fallback this commit adds. The cases are a non-OK response, a body that isn't JSON, a JSON value that isn't an array, and a failed fetch. They all sit in an inline promise chain in main.ts, so a later edit could break any of them without anything noticing. Moving the fetch-and-normalise step into a small function in @v1z/ui next to trustedLibrary would let library.test.ts cover them.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The commit makes /play fall back to the whole preset library when trusted.json is missing, fails to parse, or isn't a JSON array (for example, a host serving index.html in its place). The change is small and safe: every failure path ends in an empty list, and trustedLibrary already treats an empty list as the full library.",
+  "tree": "8f535ff70135ca29bb75fbe1d578e00142edcea7",
+  "version": 1
+}
