@@ -108,7 +108,10 @@ input[type=range]::-moz-range-thumb { width: 1.1em; height: 1.1em; border-radius
 :host([shape=dock]) .hud, :host([shape=remote]) .hud { gap: 1em; }
 :host([shape=dock]) .transport, :host([shape=remote]) .transport { justify-content: space-between; border-radius: 1.25em; }
 :host([shape=dock]) .transport button, :host([shape=remote]) .transport button, :host([shape=dock]) .transport ::slotted(button), :host([shape=remote]) .transport ::slotted(button) { flex: 1; height: 3.25em; }
-:host([shape=dock]) .now b, :host([shape=remote]) .now b { font-size: 1.15em; white-space: normal; overflow-wrap: anywhere; }
+:host([shape=dock]) .now b, :host([shape=remote]) .now b {
+  font-size: 1.15em; line-height: 1.3; height: 2.6em;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
+}
 :host([shape=dock]) .tune-toggle, :host([shape=remote]) .tune-toggle, :host([shape=card]) .tune-toggle, :host([shape=mini]) .tune-toggle { display: none; }
 :host([shape=remote]) .hud { padding: 1em; border-radius: 1.5em; border: 1px solid var(--line); background: var(--glass); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); }
 :host([shape=dock]) .tune, :host([shape=remote]) .tune { padding: 1em; border-radius: 1.25em; }

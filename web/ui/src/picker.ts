@@ -16,9 +16,9 @@ const css = sheet(`
   box-sizing: border-box;
   padding: calc(0.75rem + env(safe-area-inset-top, 0px)) calc(0.75rem + env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) 0.75rem;
   border-left: 1px solid var(--v1z-line, rgb(255 255 255 / 0.12));
-  background: rgb(8 9 14 / 0.86);
-  backdrop-filter: blur(24px) saturate(1.3);
-  -webkit-backdrop-filter: blur(24px) saturate(1.3);
+  background: rgb(8 9 14);
+  contain: layout paint;
+  will-change: translate;
   color: var(--v1z-fg, #eef1f7);
   font: 400 15px/1.4 var(--v1z-font, "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif);
   translate: 100% 0;
@@ -74,13 +74,14 @@ ul { list-style: none; margin: 0; padding: 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 0.6rem; margin-top: 0.75rem; }
 @media (max-width: 720px) { .grid { grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); } }
 .tile { display: grid; gap: 0.3rem; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+.grid li { content-visibility: auto; contain-intrinsic-size: auto 9rem; }
 .tile img { display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: 0.6rem; background: rgb(255 255 255 / 0.06); outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 0.2s; }
 .tile img.is-missing { visibility: hidden; }
 .tile:hover img, .tile:focus-visible img { outline-color: var(--v1z-line, rgb(255 255 255 / 0.12)); }
 .tile:focus-visible { outline: none; }
 .tile[aria-current] img { outline-color: var(--v1z-accent, #3de0ff); }
 .tile.is-broken { opacity: 0.4; }
-.name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 0.75rem; line-height: 1.3; overflow-wrap: anywhere; }
+.name { min-height: 2.6em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 0.75rem; line-height: 1.3; overflow-wrap: anywhere; }
 .tile small { font-size: 0.68rem; color: var(--v1z-dim, #9aa3b8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `);
 
@@ -89,6 +90,8 @@ export class PresetPicker extends HTMLElement {
   private folder?: Folder;
   private current = "";
   private broken = new Set<string>();
+  private shown = "";
+  private scrolledTo = "";
   private input = el("input", { type: "search", placeholder: "Search presets", autocomplete: "off", spellcheck: false, enterKeyHint: "search" });
   private crumbs = el("nav", { ariaLabel: "Folders" });
   private folders = el("ul", { className: "folders" });
@@ -129,6 +132,7 @@ export class PresetPicker extends HTMLElement {
   set library(lib: Library | undefined) {
     this.lib = lib;
     this.folder = lib?.root;
+    this.shown = "";
     this.input.placeholder = lib ? `Search ${lib.presets.length.toLocaleString()} presets` : "Search presets";
     if (this.isOpen) this.render();
   }
@@ -146,8 +150,12 @@ export class PresetPicker extends HTMLElement {
       this.setAttribute("open", "");
       this.inert = false;
       if (this.lib && !this.input.value && this.current) this.folder = this.lib.folders.get(folderOf(this.current)) ?? this.lib.root;
-      this.render();
-      this.grid.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ block: "center" });
+      const stale = this.view() !== this.shown;
+      if (stale) this.render();
+      if (stale || this.scrolledTo !== this.current) {
+        this.scrolledTo = this.current;
+        this.grid.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ block: "center" });
+      }
       this.dispatchEvent(new Event("toggle"));
     }
     if (focusSearch) this.input.focus();
@@ -187,12 +195,17 @@ export class PresetPicker extends HTMLElement {
     this.body.scrollTop = 0;
   }
 
+  private view() {
+    return `${this.lib?.presets.length}|${this.folder?.path}|${this.input.value.trim()}`;
+  }
+
   private render() {
     const lib = this.lib;
     if (!lib || !this.folder) {
       this.note.textContent = "Loading presets…";
       return;
     }
+    this.shown = this.view();
     const query = this.input.value.trim();
     if (query) {
       const { results, total } = search(lib, query, SEARCH_LIMIT);

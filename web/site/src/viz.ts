@@ -26,7 +26,7 @@ export interface Viz {
 }
 
 export interface Module {
-  default(): Promise<unknown>;
+  default(init?: { module_or_path: URL }): Promise<unknown>;
   add_file(path: string, data: Uint8Array): void;
   has_file(path: string): boolean;
   window_size(): number;
@@ -46,8 +46,9 @@ export function encodePath(p: string): string {
 }
 
 export async function loadRenderer(): Promise<Module> {
-  const wasm: Module = await import(/* @vite-ignore */ new URL(`${BASE}viz/web.js`, location.href).href);
-  await wasm.default();
+  const v = `?v=${import.meta.env.VITE_VIZ_VERSION}`;
+  const wasm: Module = await import(/* @vite-ignore */ new URL(`${BASE}viz/web.js${v}`, location.href).href);
+  await wasm.default({ module_or_path: new URL(`${BASE}viz/web_bg.wasm${v}`, location.href) });
   const manifest: { data: string[]; textures: string[] } = await (await fetch(`${BASE}milkdrop/manifest.json`)).json();
   const files = [...manifest.data.map((n) => `data/${n}`), ...manifest.textures.map((n) => `textures/${n}`)];
   await Promise.all(files.map(async (f) => wasm.add_file(`/milkdrop/${f}`, await bytes(`${BASE}milkdrop/${f}`))));
