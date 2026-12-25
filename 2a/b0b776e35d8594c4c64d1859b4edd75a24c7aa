@@ -1,0 +1,36 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "4cfb8b3543caf2d28504a130783920d78aee1a5c",
+  "cost_usd": 1.5693372,
+  "findings": [
+    {
+      "file": "web/server/relay/relay.go",
+      "line": 109,
+      "message": "The total is not a hard ceiling as the commit message says: once `total` exceeds `totalBytes`, every peer may still queue up to `fairBytes`. With 1000 rooms of 9 peers, the counted backlog can reach about 64 MB + 560 MB (less in real memory, since phones in a room share buffers). Enforce an absolute cap as well, or correct the message.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/server/relay/relay.go",
+      "line": 283,
+      "message": "A room is only freed at once if its phones left before the display. If the display drops first and the last phone then leaves, Join's cleanup leaves the empty room holding a slot until the 2 minute grace ends. Dropped host and phone pairs can therefore still fill `maxRooms` and block pairing, which this commit says it prevents. Delete the room here when `rm.host == nil` and no remotes remain.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/server/relay/relay_test.go",
+      "line": 214,
+      "message": "\"caps rooms\" does not prove that an empty room is freed at once. It uses a 1s grace and retries under a 5s context, so it would also pass if the room were only freed when the grace expired. Use a grace longer than the test context, such as a minute, so a regression fails.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/ui/src/panel.ts",
+      "line": 187,
+      "message": "The site still requests the apps-only QR image on /remote, contrary to the commit message. Panel creates its `v1z-join` unhidden, and the child paints when connected, before Panel.paint has a controller and sets `join.hidden`. Every phone that opens /remote therefore fetches `/api/qr.svg` and gets a 404. Create the join hidden and repaint it when it is shown.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds selectable audio sources, artwork and shared HUD components, plus a phone remote for /play relayed through private rooms on the site server; the last commit frees empty rooms and tightens the memory limit. I found no blocking bugs, but several claims in the last commit do not fully hold in the code.",
+  "tree": "2ab0b776e35d8594c4c64d1859b4edd75a24c7aa",
+  "version": 1
+}
