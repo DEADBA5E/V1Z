@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -30,11 +31,13 @@ const (
 
 const (
 	helloTimeout = 10 * time.Second
-	hostLimit    = 1 << 20
+	hostLimit    = 256 << 10
 	maxRemotes   = 8
+	peerBytes    = 1 << 20
 	pingEvery    = 30 * time.Second
 	queue        = 256
 	remoteLimit  = 64 << 10
+	totalBytes   = 64 << 20
 	writeTimeout = 10 * time.Second
 )
 
@@ -48,6 +51,7 @@ type Relay struct {
 	maxRooms int
 	mu       sync.Mutex
 	origins  []string
+	queued   atomic.Int64
 	rooms    map[string]*room
 }
 
@@ -81,21 +85,59 @@ type message struct {
 }
 
 type peer struct {
-	conn *websocket.Conn
-	done chan struct{}
-	once sync.Once
-	out  chan message
+	conn   *websocket.Conn
+	done   chan struct{}
+	mu     sync.Mutex
+	once   sync.Once
+	out    chan message
+	queued int64
+	shut   bool
+	total  *atomic.Int64
 }
 
-func newPeer(conn *websocket.Conn) *peer {
-	return &peer{conn: conn, done: make(chan struct{}), out: make(chan message, queue)}
+func newPeer(conn *websocket.Conn, total *atomic.Int64) *peer {
+	return &peer{conn: conn, done: make(chan struct{}), out: make(chan message, queue), total: total}
 }
 
 func (p *peer) send(kind websocket.MessageType, data []byte) {
+	n := int64(len(data))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.shut {
+		return
+	}
+	if p.queued+n > peerBytes || p.total.Load()+n > totalBytes {
+		p.close(websocket.StatusTryAgainLater, "too slow")
+		return
+	}
 	select {
 	case p.out <- message{data: data, kind: kind}:
+		p.queued += n
+		p.total.Add(n)
 	default:
 		p.close(websocket.StatusTryAgainLater, "too slow")
+	}
+}
+
+func (p *peer) sent(n int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.queued -= n
+	p.total.Add(-n)
+}
+
+func (p *peer) drain() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.shut = true
+	for {
+		select {
+		case m := <-p.out:
+			p.queued -= int64(len(m.data))
+			p.total.Add(-int64(len(m.data)))
+		default:
+			return
+		}
 	}
 }
 
@@ -109,6 +151,7 @@ func (p *peer) close(code websocket.StatusCode, reason string) {
 func (p *peer) write(ctx context.Context) {
 	ping := time.NewTicker(pingEvery)
 	defer ping.Stop()
+	defer p.drain()
 	for {
 		select {
 		case <-ctx.Done():
@@ -119,6 +162,7 @@ func (p *peer) write(ctx context.Context) {
 			wctx, cancel := context.WithTimeout(ctx, writeTimeout)
 			err := p.conn.Write(wctx, m.kind, m.data)
 			cancel()
+			p.sent(int64(len(m.data)))
 			if err != nil {
 				p.close(websocket.StatusGoingAway, "write failed")
 				return
@@ -141,7 +185,7 @@ func (r *Relay) accept(w http.ResponseWriter, req *http.Request, limit int64) (*
 		return nil, nil, nil, false
 	}
 	conn.SetReadLimit(limit)
-	p := newPeer(conn)
+	p := newPeer(conn, &r.queued)
 	ctx := req.Context()
 	go p.write(ctx)
 	return conn, p, ctx, true

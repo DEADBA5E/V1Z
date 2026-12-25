@@ -80,7 +80,7 @@ export class HubSocket implements Controller {
     ws.onclose = (e) => {
       this.open = false;
       if (e.code === NO_ROOM) this.missing ||= Date.now();
-      if (FINAL.has(e.code) || (this.missing && Date.now() - this.missing > ROOM_WAIT_MS)) this.ended = e.reason || "closed";
+      if (FINAL.has(e.code) || (e.code === NO_ROOM && Date.now() - this.missing > ROOM_WAIT_MS)) this.ended = e.reason || "closed";
       else setTimeout(() => this.connect(), this.missing ? 3 * RETRY_MS : RETRY_MS);
       this.changes.emit();
     };
