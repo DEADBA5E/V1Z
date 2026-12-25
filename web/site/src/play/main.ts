@@ -208,7 +208,11 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   });
   setInterval(() => {
     const before = rotation.onTrack;
-    if (rotation.due(performance.now(), trackKey(controller.state.now))) void random();
+    const now = performance.now();
+    if (rotation.due(now, trackKey(controller.state.now))) {
+      rotation.switched(now);
+      void random();
+    }
     if (rotation.onTrack !== before) controller.update({ switch_on_track: rotation.onTrack });
   }, TICK_MS);
   const shape = () => (hud.shape = stacked.matches ? "dock" : "float");
@@ -262,7 +266,8 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
 
   addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const typing = e.composedPath()[0] instanceof HTMLInputElement;
+    const target = e.composedPath()[0];
+    const typing = target instanceof HTMLInputElement || target instanceof HTMLSelectElement;
     if (e.key === "Escape") {
       if (picker.isOpen) picker.close();
       return;

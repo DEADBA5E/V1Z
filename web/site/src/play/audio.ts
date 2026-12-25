@@ -30,6 +30,9 @@ export class AudioInput {
   private files: File[] = [];
   private playing = 0;
   private url = "";
+  private generation = 0;
+  private wanted = "";
+  private failures = 0;
 
   constructor() {
     navigator.mediaDevices?.addEventListener?.("devicechange", () => void this.listMics());
@@ -49,25 +52,32 @@ export class AudioInput {
 
   async select(id: string) {
     if (id === FILE_SOURCE) return this.play(this.files);
-    this.release();
+    const turn = this.begin(id);
     try {
       let name = TEST_PULSE;
       if (id === GROOVE_SOURCE) {
         await this.groove.start();
+        if (!this.current(turn)) return;
         name = "Demo beat";
       } else if (id === TAB_SOURCE) {
+        const stream = await this.tab();
+        if (!this.keep(turn, stream)) return;
+        this.capture(stream);
         name = "Tab audio";
-        await this.capture(await this.tab());
       } else if (id.startsWith(MIC_PREFIX)) {
         const deviceId = id.slice(MIC_PREFIX.length);
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...CLEAN, channelCount: 2, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } });
-        await this.capture(stream);
+        if (!this.keep(turn, stream)) return;
+        this.capture(stream);
         await this.listMics();
+        if (!this.current(turn)) return;
         id = this.micId(stream) ?? id;
         name = this.mics.find((m) => m.id === id)?.name || stream.getAudioTracks()[0]?.label || "Microphone";
       } else if (id !== PULSE_SOURCE) throw new Error(`no audio source ${id}`);
-      this.set(id, name);
+      await this.ctx?.resume();
+      if (this.current(turn)) this.set(id, name);
     } catch (e) {
+      if (!this.current(turn)) return;
       this.release();
       this.set(PULSE_SOURCE, TEST_PULSE);
       throw e;
@@ -78,24 +88,49 @@ export class AudioInput {
     if (!files.length) throw new Error("Pick some audio files first.");
     const audio = files.filter((f) => f.type.startsWith("audio/") || /\.(mp3|m4a|aac|wav|flac|ogg|opus)$/i.test(f.name));
     if (!audio.length) throw new Error("Those files aren't audio.");
-    this.release();
+    const turn = this.begin(FILE_SOURCE);
     this.files = audio;
     this.playing = 0;
+    this.failures = 0;
     const ctx = this.context();
     const player = new Audio();
     player.addEventListener("ended", () => this.next(1));
+    player.addEventListener("error", () => {
+      if (this.player !== player) return;
+      console.warn(`audio: can't play ${this.files[this.playing]?.name}`);
+      if (++this.failures < this.files.length) this.next(1);
+    });
+    player.addEventListener("playing", () => (this.failures = 0));
     this.player = player;
     this.node = ctx.createMediaElementSource(player);
     this.node.connect(ctx.destination);
     this.connect(this.node);
     await ctx.resume();
-    await this.load();
+    if (this.current(turn)) await this.load();
   }
 
   next(by: number) {
     if (!this.player || !this.files.length) return;
     this.playing = (this.playing + by + this.files.length) % this.files.length;
     void this.load().catch((e) => console.warn(`audio: ${e}`));
+  }
+
+  private begin(id: string) {
+    this.release();
+    this.wanted = id;
+    return ++this.generation;
+  }
+
+  private current(turn: number) {
+    if (turn === this.generation) return true;
+    if (this.wanted !== GROOVE_SOURCE) this.groove.stop();
+    return false;
+  }
+
+  private keep(turn: number, stream: MediaStream) {
+    if (this.current(turn)) return true;
+    for (const t of stream.getTracks()) t.stop();
+    return false;
   }
 
   window(n: number): [Uint8Array, Uint8Array] | undefined {
@@ -131,12 +166,11 @@ export class AudioInput {
     return stream;
   }
 
-  private async capture(stream: MediaStream) {
+  private capture(stream: MediaStream) {
     this.stream = stream;
     const ctx = this.context();
     this.node = ctx.createMediaStreamSource(stream);
     this.connect(this.node);
-    await ctx.resume();
     for (const t of stream.getAudioTracks())
       t.addEventListener("ended", () => {
         if (this.stream === stream) void this.select(PULSE_SOURCE);

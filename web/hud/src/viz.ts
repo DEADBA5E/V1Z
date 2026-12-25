@@ -134,6 +134,7 @@ export async function startViz(canvas: HTMLCanvasElement, conn: HubSocket, view:
     }
   };
   let artImage = "";
+  let attempted = "";
   let look = "";
   let palette: string | undefined;
   const showArt = async (name: string) => {
@@ -149,7 +150,10 @@ export async function startViz(canvas: HTMLCanvasElement, conn: HubSocket, view:
   };
   const follow = () => {
     const s = conn.state;
-    void loadPreset(s.preset);
+    if (s.preset !== attempted) {
+      attempted = s.preset;
+      void loadPreset(s.preset);
+    }
     if (s.art_image && s.art_image !== artImage) void showArt(s.art_image);
     artImage = s.art_image;
     const next = [s.viz_opacity, s.art ? s.art_opacity : 0, s.art_warp, s.art_grade, effectIndex(s.art_effect)] as const;

@@ -81,7 +81,8 @@ if (viz) {
     f: fullscreen,
   };
   addEventListener("keydown", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.composedPath()[0] instanceof HTMLInputElement) return;
+    const target = e.composedPath()[0];
+    if (e.metaKey || e.ctrlKey || e.altKey || target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
     void keys[e.key.toLowerCase()]?.();
   });
   canvas.addEventListener("dblclick", () => void fullscreen());

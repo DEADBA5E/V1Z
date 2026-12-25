@@ -353,7 +353,7 @@ export class Hud extends HTMLElement {
       this.sourcesKey = key;
       this.source.replaceChildren(...s.audio_sources.map((a) => el("option", { value: a.id, textContent: a.name })));
     }
-    if (document.activeElement !== this && this.source.value !== s.audio_source) this.source.value = s.audio_source;
+    if (this.source.value !== s.audio_source) this.source.value = s.audio_source;
     this.live.textContent = s.audio === TEST_PULSE && s.audio_source !== PULSE_SOURCE ? "no signal" : "";
   }
 
