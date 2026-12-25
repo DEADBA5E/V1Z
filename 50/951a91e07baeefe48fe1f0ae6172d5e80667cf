@@ -1,0 +1,36 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "4faecf542f8ee5ef6899f590386424d920471101",
+  "cost_usd": 1.7961251999999999,
+  "findings": [
+    {
+      "file": "web/server/relay/relay.go",
+      "line": 109,
+      "message": "Once the relay is over totalBytes, any peer with under 64 KB queued can still accept a message of up to 256 KB, so totalBytes is no longer a cap. With 1000 rooms of 8 remotes, the counted backlog can reach gigabytes until write timeouts clear it, so many stalled clients can still exhaust memory. Add a hard ceiling, or count the new message (p.queued+n \u003e fairBytes).",
+      "severity": "advice"
+    },
+    {
+      "file": "web/server/relay/relay.go",
+      "line": 319,
+      "message": "Every /relay/host hello creates a room that survives two minutes after its host disconnects, even if no phone ever joined, and all of them count toward maxRooms. One client that connects and drops 1000 times in two minutes blocks new pairing for everyone, and their dialog stays on \"Opening a room…\" while it retries. Evict hostless rooms with no remotes first, or limit rooms per client.",
+      "severity": "advice"
+    },
+    {
+      "file": "27739fa",
+      "line": 0,
+      "message": "This message promises that the relay as a whole holds at most 64 MB so hostile clients can't run the site out of memory, but 4faecf5 lets lightly queued clients go past that total. Release notes built from these commits would state a guarantee the code doesn't keep; reword it or restore a hard cap.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/ui/src/panel.ts",
+      "line": 61,
+      "message": "Join falls back to /api/qr.svg whenever it has no qr attribute, even while hidden. The site server has no such route, so every /play load (before pairing) and every /remote load (through v1z-panel) requests a missing image and gets a 404. Skip setting src while hidden, or make the native URL an explicit attribute.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds live audio sources, artwork and shared HUD components to /play and the native apps, plus a Go WebSocket relay so phones can control a /play screen; the head commit makes an over-limit relay drop only clients with a backlog. I found no functional bug that blocks it, but the relay's memory and room limits are weaker than described. I read the code and ran no tests.",
+  "tree": "50951a91e07baeefe48fe1f0ae6172d5e80667cf",
+  "version": 1
+}
