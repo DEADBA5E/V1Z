@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -96,6 +97,63 @@ func join(t *testing.T, ctx context.Context, base, room, key string) *websocket.
 	conn := dial(t, ctx, base+"/relay/join/"+room, origin)
 	sendJSON(t, ctx, conn, Hello{Key: key})
 	return conn
+}
+
+func TestPeer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	accepted := make(chan *websocket.Conn, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"deadv1z.com"}})
+		if err != nil {
+			return
+		}
+		accepted <- conn
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	client := dial(t, ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), origin)
+	defer client.CloseNow()
+	conn := <-accepted
+
+	t.Run("drops a peer once a megabyte is waiting", func(t *testing.T) {
+		var total atomic.Int64
+		p := newPeer(conn, &total)
+		chunk := make([]byte, 100<<10)
+		for range peerBytes / len(chunk) {
+			p.send(websocket.MessageBinary, chunk)
+		}
+		select {
+		case <-p.done:
+			t.Fatal("closed below the limit")
+		default:
+		}
+		p.send(websocket.MessageBinary, chunk)
+		<-p.done
+		p.drain()
+		if total.Load() != 0 {
+			t.Fatalf("total = %d after draining; want 0", total.Load())
+		}
+	})
+
+	t.Run("over the relay's total, drops only peers with a backlog", func(t *testing.T) {
+		var total atomic.Int64
+		total.Store(totalBytes)
+		light, heavy := newPeer(conn, &total), newPeer(conn, &total)
+		light.send(websocket.MessageBinary, make([]byte, fairBytes/2))
+		heavy.queued = fairBytes
+		heavy.send(websocket.MessageBinary, []byte("x"))
+		select {
+		case <-light.done:
+			t.Fatal("dropped a peer with almost nothing queued")
+		default:
+		}
+		<-heavy.done
+		light.drain()
+		if total.Load() != totalBytes {
+			t.Fatalf("total = %d; want %d", total.Load(), totalBytes)
+		}
+	})
 }
 
 func TestRelay(t *testing.T) {

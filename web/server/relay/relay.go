@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -30,6 +29,7 @@ const (
 )
 
 const (
+	fairBytes    = 64 << 10
 	helloTimeout = 10 * time.Second
 	hostLimit    = 256 << 10
 	maxRemotes   = 8
@@ -106,7 +106,7 @@ func (p *peer) send(kind websocket.MessageType, data []byte) {
 	if p.shut {
 		return
 	}
-	if p.queued+n > peerBytes || p.total.Load()+n > totalBytes {
+	if p.queued+n > peerBytes || (p.total.Load()+n > totalBytes && p.queued >= fairBytes) {
 		p.close(websocket.StatusTryAgainLater, "too slow")
 		return
 	}
@@ -325,7 +325,6 @@ func (r *Relay) attach(asked Hello, host *peer) (*room, websocket.StatusCode) {
 		rm.key = token(16, base64.RawURLEncoding.EncodeToString)
 	}
 	r.rooms[rm.id] = rm
-	slog.Info("relay", "rooms", len(r.rooms))
 	return rm, 0
 }
 
