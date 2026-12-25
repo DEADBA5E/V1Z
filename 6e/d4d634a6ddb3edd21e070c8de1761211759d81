@@ -1,0 +1,18 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "0d688c478d078321e9d33a02b14b2955a018743a",
+  "cost_usd": 1.9010725,
+  "findings": [
+    {
+      "file": "web/server/relay/relay.go",
+      "line": 235,
+      "message": "Join and leave change rm.remotes under the lock, but count() re-locks and reads the length later. If one phone leaves as another joins, both counts can report the same unchanged total. The display (web/site/src/play/remote.ts:73) only sends full state when the count rises, so the new phone gets patches without an engine and stays on \"Waiting for the screen…\" until it or another phone rejoins. Send the count in the same critical section as the map change, or send an explicit join event.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Adds live audio sources, track artwork, shared HUD web components and a WebSocket relay for phone remotes to /play and the native apps. It looks safe to ship; I found one narrow race in how the relay tells the screen that a phone has joined. This was a read-only review: I did not run any tests.",
+  "tree": "6ed4d634a6ddb3edd21e070c8de1761211759d81",
+  "version": 1
+}
