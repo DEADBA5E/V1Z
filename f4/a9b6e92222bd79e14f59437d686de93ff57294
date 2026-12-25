@@ -1,0 +1,48 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "0d2a808ad7e22b67e22e737d22a92119fef694fe",
+  "cost_usd": 1.7454223,
+  "findings": [
+    {
+      "file": "web/site/src/play/art.ts",
+      "line": 9,
+      "message": "isImage accepts webp, gif, bmp and any image/* type, but the renderer decodes with the image crate built with only the jpeg and png features (crates/render/Cargo.toml). Adding or dropping a WebP or GIF puts it in the playlist and turns artwork on, then shows a decode error while the HUD names art that never appears. Convert through createImageBitmap/canvas to PNG, or enable those decoders.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 225,
+      "message": "The title, artist and album from tags go into state.now, but nothing on /play displays them: the page has no v1z-now, v1z-hud reads only now.art, and the scope shows the file name. The commit message says tags \"show as now-playing\", yet users see them only as the artwork label (title and artist, no album) when a cover exists and artwork and Follow are on.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 16,
+      "message": "Only the first 4 MB of MP3 and FLAC files is read, and readTags clips a picture that runs past the buffer instead of rejecting it. A track with a larger embedded cover yields a truncated image, so the art is corrupt or fails to decode with an error rather than falling back to the playlist. Read the full tag length, or drop pictures whose declared size exceeds the data.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/renderer.ts",
+      "line": 112,
+      "message": "Every track cover is added with add_artwork, which keeps the decoded RGBA image and all its mips in wasm memory with no way to remove it. A 3000x3000 cover costs about 48 MB, and covers are keyed per file so an album's tracks don't share one; a long file queue can exhaust wasm memory. Show track covers through a replaceable slot, as the native app does with present_artwork.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 184,
+      "message": "load() announces the new track before its tags are read, so onChange calls showArt with no picture and switches to the playlist cover, then switches again when the tags arrive. With Follow on, each track change can flash an unrelated cover between two track covers. Hold the current art until tagsOf settles.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/tags.ts",
+      "line": 35,
+      "message": "The ID3 header's unsynchronisation flag (0x80), and the v2.4 per-frame unsync and data-length flags, are ignored. Files written with them have extra 0x00 bytes after 0xFF, or a 4-byte length prefix, left in the APIC data, so their JPEG covers come out corrupt. Undo unsynchronisation and skip the length prefix, with a test for each.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds selectable audio input and per-track preset switching to the native app and /play, rebuilds the HUD as shared web components, and adds artwork and file tags to /play. Not ready as is: /play accepts image formats the renderer can't decode, and the now-playing text the commit message promises is never shown.",
+  "tree": "f4a9b6e92222bd79e14f59437d686de93ff57294",
+  "version": 1
+}
