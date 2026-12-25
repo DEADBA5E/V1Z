@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "2c4287e1470b08e55af52164ae9d3f8f51336c0b",
+  "cost_usd": 2.7580542999999995,
+  "findings": [
+    {
+      "file": "Makefile",
+      "line": 249,
+      "message": "SURVEY_ARGS defaults to `-sample 200`, and presets-json replaces assets/presets.json with only what is in $(SURVEY_RESULTS). On a fresh checkout, the documented `make survey` then `make presets-json` swaps the full-library tags for about 200 entries, so /play loses most trusted presets and auto-switch stops skipping most strobing ones. Survey the full library by default, or have md-classify merge into or refuse to shrink the existing file.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds a headless preset survey, ships tags that steer auto-switch and /play, holds preset switches until shaders are ready, and redirects old domains to deadv1z.com. I read the code without running it and found no blocking problems. One Makefile default can shrink the shipped tag file.",
+  "tree": "dd5274a4187ac222626347546a698c8bae2d5b54",
+  "version": 1
+}
