@@ -1,0 +1,24 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "c3bc055dd182730d70f467e94e8cd6874ce883fc",
+  "cost_usd": 1.9930982000000002,
+  "findings": [
+    {
+      "file": "web/server/relay/relay.go",
+      "line": 344,
+      "message": "When the display disconnects, detach tells the connected phones nothing, and Join then silently drops their actions while rm.host is nil. The phone's socket stays open and its last state stays loaded, so /remote shows no banner and its controls look live but do nothing for up to the two-minute grace period. Send remotes a display-gone/back message so the page can show \"Waiting for the screen…\".",
+      "severity": "advice"
+    },
+    {
+      "file": "c3bc055",
+      "line": 0,
+      "message": "The change bundles several independent slices: native audio inputs, the Solid-to-web-components HUD rewrite, /play audio and artwork, and a new public websocket relay. Many of its commits only fix earlier commits in the same range, so their messages describe problems users never saw. Split it by feature and fold the fixups in, so the internet-facing relay can be reviewed and reverted on its own.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds live audio sources and per-track preset switching, shared HUD web components, artwork and real audio in /play, and a phone remote relayed by the site server. I found no blocking bugs reading the code; I ran no tests or builds and could not check cpal's device-scan behavior.",
+  "tree": "4f8663456d761a5d77896af056e9a5777207ddec",
+  "version": 1
+}
