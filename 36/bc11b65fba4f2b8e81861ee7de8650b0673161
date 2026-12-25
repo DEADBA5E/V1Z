@@ -1,0 +1,18 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "fd42a044a977bece89bc8e7aa67eae1840f4f05a",
+  "cost_usd": 1.5969184,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 275,
+      "message": "Choosing a mic or tab while files play clears audio.track in begin(), but no onChange fires until the browser prompt resolves. The key then falls back from the file key to trackKey(state.now) for the stale track, which Rotation sees as a new track, so the preset jumps while the prompt is open. The old title and cover also stay up although playback has stopped. state.now only comes from audio.track here, so drop the fallback and notify when the source is released.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds live audio source selection, per-track preset switching, and tag/cover artwork to the native apps and /play, and rebuilds the HUD from shared web components. From reading the code (nothing was run) it looks safe to ship, with one minor glitch when leaving file playback.",
+  "tree": "36bc11b65fba4f2b8e81861ee7de8650b0673161",
+  "version": 1
+}
