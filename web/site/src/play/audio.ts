@@ -189,8 +189,20 @@ export class AudioInput {
       this.onChange?.();
     });
     this.set(FILE_SOURCE, file.name);
-    this.player!.play().catch((e: unknown) => {
-      if (e instanceof DOMException && e.name === "NotAllowedError") this.onError?.(e);
+    void this.ctx?.resume();
+    const player = this.player!;
+    player.play().catch((e: unknown) => {
+      if (!(e instanceof DOMException && e.name === "NotAllowedError")) return;
+      this.onError?.(new Error("Click or tap the page to start the audio."));
+      const start = () => {
+        removeEventListener("pointerdown", start);
+        removeEventListener("keydown", start);
+        if (player !== this.player) return;
+        void this.ctx?.resume();
+        player.play().catch(() => {});
+      };
+      addEventListener("pointerdown", start);
+      addEventListener("keydown", start);
     });
   }
 

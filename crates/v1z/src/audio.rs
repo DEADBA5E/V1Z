@@ -126,7 +126,8 @@ impl Pcm {
     }
 
     pub fn choose(self: &Arc<Self>, id: &str) {
-        self.wanted.lock().unwrap().take();
+        let mut wanted = self.wanted.lock().unwrap();
+        wanted.take();
         match Source::parse(id, &self.recorder) {
             Some(source) => self.select(source),
             None => self.hub.log("audio", Level::Warn, format!("no audio source {id:?}")),
@@ -151,7 +152,6 @@ impl Pcm {
         let Some(id) = wanted.as_deref().and_then(|w| matching_input(sources, w)).map(|s| s.id.clone()) else { return false };
         let Some(source) = Source::parse(&id, &self.recorder) else { return false };
         wanted.take();
-        drop(wanted);
         self.select(source);
         true
     }
