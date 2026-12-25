@@ -1,0 +1,30 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "6e0eff5a0edd6f5a9103b8604013f0b854aedb0b",
+  "cost_usd": 3.1984945,
+  "findings": [
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 607,
+      "message": "Any preset left in the .current file is recorded as \"crashed\" on the next start, but nothing clears that file on Ctrl-C, SIGTERM or a dropped SSH session. Stopping and restarting a run, which the commit message says is supported, therefore permanently marks the healthy in-progress preset as crashed. md-classify then tags it broken, keeping it out of auto-switch and /play. Clear .current on an interrupt, or retry the preset once before recording a crash.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 512,
+      "message": "The switch stretch lasts blend + settle (222 frames by default), but HoldPresetSwap can delay the blend by up to 90 frames, so a slow-compiling preset finishes blending around frame 259. The first ~37 \"steady\" frames then still contain the previous preset, so its flashing, brightness and frame cost can count toward the wrong preset's tags. Include the 90-frame hold in the settle time or start measuring once the swap has completed.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/milkdrop/examples/md-classify.rs",
+      "line": 8,
+      "message": "Only name() is tested. tags(), whose thresholds decide which presets count as strobe, broken or trusted, and the flash counter it relies on (Transitions::push in md-survey.rs) have no tests. A wrong threshold or a renamed JSON field, which f() silently reads as 0.0, would let strobing presets into the trusted list unnoticed. Add table tests for both.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds a headless preset survey, uses its tags to keep bad presets out of auto-switch and /play, holds blended switches until shaders are built, and redirects old domains to deadv1z.com. The runtime and web changes look sound; the problems are in the survey tool that produces the tags.",
+  "tree": "b668ae339cf3d998518aa6afbd8aef3b50cde575",
+  "version": 1
+}
