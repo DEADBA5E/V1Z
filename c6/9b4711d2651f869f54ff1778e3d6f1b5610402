@@ -1,0 +1,11 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "9a1e4fd85b636bf078465652ce477d5587c39849",
+  "cost_usd": 1.8743377,
+  "findings": [],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds phone remotes relayed by the site server, live audio source picking, per-track preset switching and artwork in /play, with the HUD rebuilt as shared web components. From reading the code (no tests were run), I found no blocking problems; room cleanup, memory limits and key checks look sound, and the contract change only adds test names.",
+  "tree": "c69b4711d2651f869f54ff1778e3d6f1b5610402",
+  "version": 1
+}
