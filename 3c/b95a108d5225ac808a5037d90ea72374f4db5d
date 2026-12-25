@@ -1,0 +1,11 @@
+{
+  "base": "88fbb43459026c1b2744abd30ea7431c38858c17",
+  "commit": "a4cbea123c355704efe651b7c35722d0a7821438",
+  "cost_usd": 2.195228,
+  "findings": [],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Extends preset tags to the full 9,795-preset library, makes the survey retry a preset once before recording it as crashed, and asserts the domain redirect's cache headers. The tagged and trusted counts add up, the retry logic resumes correctly, and the test matches the server code, so the change looks safe; I did not run the tests.",
+  "tree": "3cb95a108d5225ac808a5037d90ea72374f4db5d",
+  "version": 1
+}
