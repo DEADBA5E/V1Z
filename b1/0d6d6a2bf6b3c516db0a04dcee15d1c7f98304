@@ -1,0 +1,48 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "b395a6daf8c8d8834a0192b2458b520de5b752bd",
+  "cost_usd": 2.0893384,
+  "findings": [
+    {
+      "file": "web/site/src/play/play.css",
+      "line": 298,
+      "message": "`.pair { display: grid }` overrides the browser's default `[hidden] { display: none }`, and play.css has no `[hidden]` rule (remote.css and the HUD's style.css do). The \"Opening a room…\" dialog therefore covers the visuals on every /play load, including ?embed, and Done, Escape and R can't dismiss it.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 260,
+      "message": "`remote.start()` is only called when the pairing dialog is opened, so after a reload /play never reconnects to the room saved in sessionStorage. A connected phone goes dead and is closed with \"the display left\" after the 2-minute grace, contradicting the README and commit message. Start the remote on load when a saved room exists.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/remote.ts",
+      "line": 51,
+      "message": "`onclose` always reconnects, even when the server closed the socket with \"replaced by another display\". Duplicating a /play tab copies sessionStorage, so once both tabs start the remote they claim the same room and evict each other every 2 seconds, and the phone flips between two screens. Treat replacement as final, or start a new room.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 249,
+      "message": "The outgoing state blanks `now.art`, but the shared HUD shows Follow only when `s.link || s.now.art` is set, and /play never sets `link`. The phone therefore never shows Follow, and after pressing Next artwork (which turns follow off) it can't turn it back on.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 249,
+      "message": "Only `file:choose` is filtered from the phone's sources, but \"Audio files…\" with no files loaded and \"Tab or screen audio\" also need a user gesture on the display. From the phone the first silently does nothing and leaves the phone's picker on the wrong source; the second stops the current audio, then normally fails and falls back to the test pulse.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/remote.ts",
+      "line": 18,
+      "message": "The display side of the remote (room resume, full state on join, patch diffing, ignoring subscribe actions) has no tests, though web/site now has vitest. Only the Go relay is covered, so the reload and replacement behavior the commit promises is unchecked.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds real audio, artwork, shared HUD components and a relayed phone remote for /play. Not safe to ship yet: the pairing dialog can't be hidden, and a reloaded screen never rejoins its room.",
+  "tree": "b10d6d6a2bf6b3c516db0a04dcee15d1c7f98304",
+  "version": 1
+}
