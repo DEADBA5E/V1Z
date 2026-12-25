@@ -28,7 +28,10 @@ pub struct State {
     pub presets: u32,
     pub auto_switch: bool,
     pub switch_seconds: f32,
+    pub switch_on_track: bool,
     pub audio: String,
+    pub audio_source: String,
+    pub audio_sources: Vec<AudioSource>,
     pub art: bool,
     pub art_image: String,
     pub art_images: u32,
@@ -48,6 +51,14 @@ pub struct State {
     pub decks: Vec<Deck>,
     pub focus: u32,
     pub now: NowPlaying,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioSource {
+    pub id: String,
+    pub name: String,
 }
 
 #[typeshare]
@@ -206,6 +217,8 @@ pub enum Action {
     PresetAuto(bool),
     #[serde(rename = "preset.load")]
     PresetLoad(String),
+    #[serde(rename = "audio.source")]
+    AudioSource(String),
     #[serde(rename = "screenshot")]
     Screenshot,
     #[serde(rename = "art.next")]
