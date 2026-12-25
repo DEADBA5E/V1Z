@@ -1,6 +1,6 @@
 use super::Feed;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{DeviceId, FromSample, Sample, SampleFormat, SizedSample};
+use cpal::{DeviceId, ErrorKind, FromSample, Sample, SampleFormat, SizedSample};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
@@ -84,7 +84,9 @@ impl Feed {
                 }))
             },
             move |e| {
-                let _ = errors.send(e.to_string());
+                if !matches!(e.kind(), ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied) {
+                    let _ = errors.send(e.to_string());
+                }
             },
             None,
         )?;
