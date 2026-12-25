@@ -1,5 +1,6 @@
 import { type AudioSource, PULSE_SOURCE, TEST_PULSE } from "@v1z/ui";
 import { Groove } from "../groove";
+import { type Picture, readTags } from "./tags";
 
 const FFT = 2048;
 const CLEAN: MediaTrackConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
@@ -8,14 +9,30 @@ const GROOVE_SOURCE = "groove";
 const TAB_SOURCE = "tab";
 const MIC_PREFIX = "mic:";
 
+async function tagsOf(file: File) {
+  try {
+    const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const mp4 = new TextDecoder("latin1").decode(head.subarray(4, 8)) === "ftyp";
+    return readTags(new Uint8Array(await (mp4 ? file : file.slice(0, TAG_BYTES)).arrayBuffer()));
+  } catch (e) {
+    console.warn(`audio: tags of ${file.name}: ${e}`);
+    return {};
+  }
+}
+
 function recording() {
   const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
   if (session) session.type = "play-and-record";
 }
 
+const TAG_BYTES = 4 << 20;
+
 export interface Track {
   title: string;
   artist: string;
+  album: string;
+  picture?: Picture;
+  file: string;
 }
 
 export class AudioInput {
@@ -157,7 +174,13 @@ export class AudioInput {
     URL.revokeObjectURL(this.url);
     this.url = URL.createObjectURL(file);
     this.player!.src = this.url;
-    this.track = { title: file.name.replace(/\.[^.]+$/, ""), artist: "" };
+    const key = `${file.name}:${file.size}:${file.lastModified}`;
+    this.track = { title: file.name.replace(/\.[^.]+$/, ""), artist: "", album: "", file: key };
+    void tagsOf(file).then((tags) => {
+      if (this.track?.file !== key) return;
+      this.track = { ...this.track, ...tags, title: tags.title ?? this.track.title };
+      this.onChange?.();
+    });
     this.set(FILE_SOURCE, file.name);
     this.player!.play().catch((e: unknown) => {
       if (e instanceof DOMException && e.name === "NotAllowedError") this.onError?.(e);

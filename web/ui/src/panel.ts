@@ -117,7 +117,7 @@ h1 { margin: 0; font-size: 1.3em; letter-spacing: 0.14em; }
 .dot.on { background: #5be08a; }
 .engine { color: var(--dim); }
 .host { margin-left: auto; color: var(--dim); }
-.warp { border: 1px solid var(--line); border-radius: 4px; padding: 0.1em 0.4em; }
+.warp { align-self: center; border: 1px solid var(--line); border-radius: 4px; padding: 0.1em 0.4em; }
 .warp.fallback { color: var(--warn); }
 .faders { display: flex; flex-direction: column; gap: 0.4em; }
 .fader { display: flex; align-items: center; gap: 0.8em; font-size: 1.25em; }
@@ -140,9 +140,6 @@ v1z-modes { flex: 1; }
 :host([shape=remote]) { --v1z-cover: 6.5em; font-size: 16px; }
 :host([shape=remote]) .panel { height: auto; }
 :host([shape=remote]) button { height: 44px; min-width: 44px; }
-:host([shape=remote]) .named { flex-wrap: wrap; }
-:host([shape=remote]) .named .name { order: -1; flex-basis: 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-:host([shape=remote]) .named button { flex: 1; }
 :host([shape=remote]) .fader input { height: 44px; }
 `);
 
@@ -182,9 +179,6 @@ export class Panel extends Bound {
   private dot = el("span", { className: "dot" });
   private engine = el("span", { className: "engine" });
   private host = el("span", { className: "host" });
-  private artOn = el("button", { type: "button" });
-  private follow = el("button", { type: "button", textContent: "Follow", title: "Show the cover of what the DJ is playing" });
-  private artName = el("span", { className: "name" });
   private warp = el("span", { className: "tag warp", title: "What drives the artwork warp" });
   private grade = fader("Grade", 0, (v) => this.send({ action: "art.grade", value: v }));
   private opacity = fader("HUD opacity", 0.1, (v) => this.send({ action: "hud.opacity", value: v }));
@@ -193,19 +187,14 @@ export class Panel extends Bound {
 
   constructor() {
     super(panelCss);
-    const next = el("button", { type: "button", textContent: "Art", title: "Next artwork" });
-    next.addEventListener("click", () => this.send({ action: "art.next" }));
-    this.artOn.addEventListener("click", () => this.send({ action: "art.enabled", value: !this.ctl?.state.art }));
-    this.follow.addEventListener("click", () => this.send({ action: "art.follow", value: !this.ctl?.state.art_follow }));
     this.root.append(
       el(
         "aside",
         { className: "panel" },
-        el("header", {}, el("h1", { textContent: "V1Z" }), this.dot, this.engine, this.host),
+        el("header", {}, el("h1", { textContent: "V1Z" }), this.dot, this.engine, this.warp, this.host),
         child("v1z-now"),
         child("v1z-stats"),
         child("v1z-scope"),
-        el("div", { className: "row named" }, next, this.artOn, this.follow, this.artName, this.warp),
         el("div", { className: "faders" }, this.grade.root, this.opacity.root),
         this.logs,
         el("footer", {}, child("v1z-modes"), this.join),
@@ -231,12 +220,6 @@ export class Panel extends Bound {
     this.host.textContent = s.host;
     this.host.hidden = !display;
     this.join.hidden = !display;
-    this.artOn.textContent = s.art ? "On" : "Off";
-    this.artOn.setAttribute("aria-pressed", String(s.art));
-    this.follow.hidden = !s.link;
-    this.follow.setAttribute("aria-pressed", String(s.art_follow));
-    this.artName.textContent = s.art_image || "no artwork";
-    this.artName.title = s.art_image;
     this.warp.hidden = !s.art_warp_source;
     this.warp.textContent = `warp: ${s.art_warp_source}`;
     this.warp.classList.toggle("fallback", s.art_warp_source === "fallback");

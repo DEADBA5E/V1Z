@@ -26,6 +26,7 @@
         </v1z-hud>
       </div>
       <v1z-hud class="hud" data-slot="hud" shape="float" picker="picker">
+        <button type="button" slot="art" data-action="images" title="Add your own images">Add…</button>
         <v1z-scope slot="tune"></v1z-scope>
         <button type="button" slot="actions" data-action="compact" aria-label="Full screen" title="Full screen (F)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
@@ -33,6 +34,7 @@
       </v1z-hud>
       <v1z-picker id="picker" data-slot="picker"></v1z-picker>
       <input type="file" accept="audio/*" multiple hidden data-slot="files" />
+      <input type="file" accept="image/*" multiple hidden data-slot="images" />
     </main>
   </body>
 </html>

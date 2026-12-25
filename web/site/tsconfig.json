@@ -31,6 +31,7 @@
     "../ui/src"
   ],
   "exclude": [
-    "../ui/src/**/*.test.ts"
+    "../ui/src/**/*.test.ts",
+    "src/**/*.test.ts"
   ]
 }

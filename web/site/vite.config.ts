@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -77,5 +78,6 @@ export default defineConfig({
     assetsInlineLimit: 0,
     rolldownOptions: { input: { main: path.join(__dirname, "index.html"), play: path.join(__dirname, "play/index.html") } },
   },
+  test: { environment: "node", include: ["src/**/*.test.ts"] },
   server: { proxy: { "/library": { target: process.env.V1Z_SERVER ?? "http://127.0.0.1:8000", changeOrigin: true } } },
 });

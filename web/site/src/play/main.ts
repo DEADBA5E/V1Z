@@ -1,6 +1,7 @@
 import "@fontsource-variable/inter";
 import "./play.css";
 import { EMPTY, type Hud, Level, type Library, LocalController, Rotation, folderOf, loadLibrary, nameOf, reduce, trackKey, trustedLibrary } from "@v1z/ui";
+import { type Art, isImage, Playlist } from "./art";
 import { AudioInput, FILE_SOURCE } from "./audio";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
 import { Renderer, supported } from "./renderer";
@@ -24,6 +25,7 @@ const mini = $<Hud>("[data-slot=mini]");
 const picker = document.querySelector("v1z-picker")!;
 const scope = document.querySelector("v1z-scope")!;
 const files = $<HTMLInputElement>("[data-slot=files]");
+const images = $<HTMLInputElement>("[data-slot=images]");
 const stacked = matchMedia("(max-width: 720px) and (orientation: portrait), (min-width: 900px)");
 
 const setStatus = (s: string) => {
@@ -131,6 +133,8 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   const leafIndex = new Map(lib.leaves.map((f, i) => [f.path, i]));
   picker.library = lib;
   const audio = new AudioInput();
+  const playlist = new Playlist();
+  let cover = { file: "", url: "" };
   const rotation = new Rotation(Number(query.get("switch")) || SWITCH_SECONDS, performance.now());
 
   const fail = (e: unknown) => {
@@ -147,8 +151,10 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
 
   const controller = new LocalController(
     {
-      art_opacity: 0,
-      art_warp: 0,
+      art_follow: true,
+      art_image: playlist.current.label,
+      art_images: playlist.items.length,
+      art_warp: 0.8,
       audio: audio.label,
       audio_source: audio.source,
       audio_sources: audio.sources,
@@ -176,6 +182,11 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
           c.update({ auto_switch: rotation.auto });
         },
         "audio.source": () => chooseAudio(action.value as string),
+        "art.next": () => {
+          playlist.next();
+          c.update({ art_follow: false });
+          showArt();
+        },
       };
       if (run[action.action]) return void run[action.action]();
       const patch = reduce(c.state, action);
@@ -183,14 +194,50 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       c.update(patch);
       renderer.look(c.state);
       web.set(c.state.web);
+      if (action.action === "art.enabled" || action.action === "art.follow") showArt();
     },
   );
+
+  const trackArt = (): Art | undefined => {
+    const t = audio.track;
+    const picture = t?.picture;
+    if (!t || !picture) return undefined;
+    return { name: `track:${t.file}`, label: [t.title, t.artist].filter(Boolean).join(" · "), bytes: async () => picture.data };
+  };
+  const showArt = () => {
+    const art = (controller.state.art_follow && trackArt()) || playlist.current;
+    if (art.label !== controller.state.art_image) controller.update({ art_image: art.label });
+    if (controller.state.art) renderer.show(art.name, art.bytes).catch(fail);
+  };
+  const addImages = (picked: File[]) => {
+    const added = playlist.add(picked);
+    if (!added) return;
+    controller.update({ art: true, art_follow: false, art_images: playlist.items.length });
+    renderer.look(controller.state);
+    showArt();
+  };
+  const nowPlaying = () => {
+    const t = audio.track;
+    if (cover.file !== (t?.picture ? t.file : "")) {
+      URL.revokeObjectURL(cover.url);
+      cover = t?.picture ? { file: t.file, url: URL.createObjectURL(new Blob([t.picture.data as BlobPart], { type: t.picture.mime })) } : { file: "", url: "" };
+    }
+    return t ? { ...EMPTY.now, title: t.title, artist: t.artist, album: t.album, art: cover.url } : EMPTY.now;
+  };
   hud.controller = controller;
   mini.controller = controller;
   scope.controller = controller;
   renderer.audio = (n) => audio.window(n);
   renderer.onFrame = (t) => controller.publish(t);
-  audio.onChange = () => controller.update({ audio: audio.label, audio_source: audio.source, audio_sources: audio.sources, now: { ...EMPTY.now, ...audio.track } });
+  audio.onChange = () => {
+    controller.update({ audio: audio.label, audio_source: audio.source, audio_sources: audio.sources, now: nowPlaying() });
+    showArt();
+  };
+  images.addEventListener("change", () => {
+    const picked = [...(images.files ?? [])];
+    images.value = "";
+    addImages(picked);
+  });
   files.addEventListener("change", () => {
     const picked = [...(files.files ?? [])];
     files.value = "";
@@ -206,12 +253,14 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     const dropped = [...(e.dataTransfer?.files ?? [])];
     if (!dropped.length) return;
     e.preventDefault();
-    audio.play(dropped).catch(fail);
+    addImages(dropped.filter(isImage));
+    const sounds = dropped.filter((f) => !isImage(f));
+    if (sounds.length) audio.play(sounds).catch(fail);
   });
   setInterval(() => {
     const before = rotation.onTrack;
     const now = performance.now();
-    if (rotation.due(now, trackKey(controller.state.now))) {
+    if (rotation.due(now, audio.track?.file ?? trackKey(controller.state.now))) {
       rotation.switched(now);
       void random();
     }
@@ -256,6 +305,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   };
 
   const actions: Record<string, () => unknown> = {
+    images: () => images.click(),
     compact: () => setMode("compact"),
     full: () => setMode("full"),
   };

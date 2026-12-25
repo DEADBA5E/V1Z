@@ -100,6 +100,11 @@ input[type=range]::-moz-range-thumb { width: 1.1em; height: 1.1em; border-radius
 }
 .palettes select option { color: #000; }
 .palettes .live { align-self: center; color: var(--dim); font-size: 0.75em; }
+.palettes ::slotted(button) {
+  display: grid; place-items: center; min-width: 2.25em; height: 2.25em; padding: 0 0.6em;
+  border: 1px solid var(--line); border-radius: 999px; background: rgb(255 255 255 / 0.04); font-size: 0.8em; font-weight: 600;
+}
+.art-name { flex-basis: 100%; color: var(--dim); font-size: 0.75em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 :host([shape=card]) .hud { width: 100%; padding: 1em; border-radius: 1.25em; gap: 0.75em; border: 1px solid var(--line); background: var(--glass); backdrop-filter: blur(var(--v1z-blur, 18px)) saturate(1.4); -webkit-backdrop-filter: blur(var(--v1z-blur, 18px)) saturate(1.4); }
 :host([shape=card]) .transport { padding: 0; justify-content: space-between; }
@@ -167,6 +172,16 @@ export class Hud extends HTMLElement {
       }),
     ),
   );
+  private artOn = el("button", { type: "button", title: "Show artwork" });
+  private artNext = el("button", { type: "button", textContent: "Next", title: "Next artwork" });
+  private follow = el("button", { type: "button", textContent: "Follow", title: "Show the cover of what's playing" });
+  private artName = el("span", { className: "art-name" });
+  private artwork = el(
+    "div",
+    { className: "palettes", role: "group", ariaLabel: "Artwork" },
+    el("span", {}, "Artwork"),
+    el("div", { className: "chips" }, this.artOn, this.artNext, this.follow, el("slot", { name: "art" }), this.artName),
+  );
   private auto = el("button", { type: "button", title: "Switch presets on their own" });
   private switching = el("div", { className: "palettes", role: "group", ariaLabel: "Switch" }, el("span", {}, "Switch"), el("div", { className: "chips" }, this.auto));
   private source = el("select", { ariaLabel: "Audio source" });
@@ -175,7 +190,7 @@ export class Hud extends HTMLElement {
   private sourcesKey = "";
   private web = el("button", { type: "button", title: "Web layers (L)" });
   private layers = el("div", { className: "palettes", role: "group", ariaLabel: "Layers" }, el("span", {}, "Layers"), el("div", { className: "chips" }, this.web));
-  private tune = el("div", { className: "tune glass" }, ...this.faders.map((f) => f.row), this.palettes, this.effects, this.switching, this.audio, this.layers, el("slot", { name: "tune" }));
+  private tune = el("div", { className: "tune glass" }, this.artwork, ...this.faders.map((f) => f.row), this.palettes, this.effects, this.switching, this.audio, this.layers, el("slot", { name: "tune" }));
   private hud = el("div", { className: "hud" }, this.head, this.transport, this.tune);
   private paletteKey = "";
 
@@ -217,6 +232,9 @@ export class Hud extends HTMLElement {
       if (b) this.ctl?.send({ action: "art.effect", value: b.dataset.effect as ArtEffect });
     });
     this.web.addEventListener("click", () => this.ctl?.send({ action: "web.enabled", value: !this.ctl.state.web }));
+    this.artOn.addEventListener("click", () => this.ctl?.send({ action: "art.enabled", value: !this.ctl.state.art }));
+    this.artNext.addEventListener("click", () => this.ctl?.send({ action: "art.next" }));
+    this.follow.addEventListener("click", () => this.ctl?.send({ action: "art.follow", value: !this.ctl.state.art_follow }));
     this.auto.addEventListener("click", () => this.ctl?.send({ action: "preset.auto", value: !this.ctl.state.auto_switch }));
     this.source.addEventListener("change", () => this.ctl?.send({ action: "audio.source", value: this.source.value }));
     this.addEventListener("keydown", (e) => {
@@ -333,11 +351,25 @@ export class Hud extends HTMLElement {
     this.paintPalettes(s);
     this.effects.hidden = this.hides("effects") || !s.art;
     for (const b of this.effects.querySelectorAll<HTMLButtonElement>("[data-effect]")) b.setAttribute("aria-checked", String(b.dataset.effect === s.art_effect));
+    this.paintArtwork(s);
     this.paintSwitch(s);
     this.paintAudio(s);
     this.layers.hidden = this.hides("layers") || s.web_layers <= 0;
     this.web.textContent = s.web_layers > 1 ? `Web · ${s.web_layers}` : "Web";
     this.web.setAttribute("aria-pressed", String(s.web));
+  }
+
+  private paintArtwork(s: Readonly<State>) {
+    const covers = !!(s.link || s.now.art);
+    this.artwork.hidden = this.hides("artwork") || (s.art_images <= 0 && !covers);
+    this.artOn.textContent = s.art ? "On" : "Off";
+    this.artOn.setAttribute("aria-pressed", String(s.art));
+    this.artNext.hidden = s.art_images <= 1;
+    this.follow.hidden = !covers;
+    this.follow.setAttribute("aria-pressed", String(s.art_follow));
+    this.artName.textContent = s.art_image;
+    this.artName.title = s.art_image;
+    this.artName.hidden = !s.art || !s.art_image;
   }
 
   private paintSwitch(s: Readonly<State>) {
