@@ -48,6 +48,7 @@ github.com/DEADBA5E/V1Z/web/server/relay
     caps remotes per room
     caps rooms
     closes remotes once the display is gone
+    frees a room once its display and phones have left
     keeps the room while the display reconnects
     refuses other sites
     refuses wrong keys and unknown rooms

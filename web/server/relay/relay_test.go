@@ -156,6 +156,19 @@ func TestPeer(t *testing.T) {
 	})
 }
 
+func waitForRoom(t *testing.T, ctx context.Context, base string) {
+	t.Helper()
+	for {
+		conn := dial(t, ctx, base+"/relay/host", origin)
+		sendJSON(t, ctx, conn, Hello{})
+		if _, _, err := conn.Read(ctx); err == nil {
+			return
+		} else if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
+			t.Fatalf("waiting for a free room: %v", err)
+		}
+	}
+}
+
 func TestRelay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -214,23 +227,25 @@ func TestRelay(t *testing.T) {
 	})
 
 	t.Run("caps rooms", func(t *testing.T) {
-		base := serve(t, 1, time.Second)
+		base := serve(t, 1, time.Minute)
 		gone, _ := host(t, ctx, base, Hello{})
 		gone.Close(websocket.StatusNormalClosure, "")
-		for {
-			conn := dial(t, ctx, base+"/relay/host", origin)
-			sendJSON(t, ctx, conn, Hello{})
-			if _, _, err := conn.Read(ctx); err == nil {
-				break
-			} else if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
-				t.Fatalf("waiting for the empty room to go: %v", err)
-			}
-		}
+		waitForRoom(t, ctx, base)
 		conn := dial(t, ctx, base+"/relay/host", origin)
 		sendJSON(t, ctx, conn, Hello{})
 		if code := closed(t, ctx, conn); code != websocket.StatusTryAgainLater {
 			t.Fatalf("second room closed with %d", code)
 		}
+	})
+
+	t.Run("frees a room once its display and phones have left", func(t *testing.T) {
+		base := serve(t, 1, time.Minute)
+		display, hello := host(t, ctx, base, Hello{})
+		phone := join(t, ctx, base, hello.Room, hello.Key)
+		readJSON[Count](t, ctx, display)
+		display.Close(websocket.StatusNormalClosure, "")
+		phone.Close(websocket.StatusNormalClosure, "")
+		waitForRoom(t, ctx, base)
 	})
 
 	t.Run("keeps the room while the display reconnects", func(t *testing.T) {

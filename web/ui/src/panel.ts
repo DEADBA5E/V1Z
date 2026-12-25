@@ -43,7 +43,7 @@ span { max-width: var(--v1z-join-width, none); overflow-wrap: anywhere; }
 `);
 
 export class Join extends Bound {
-  static observedAttributes = ["qr"];
+  static observedAttributes = ["qr", "hidden"];
 
   private img = el("img", { alt: "" });
   private url = el("span");
@@ -184,7 +184,7 @@ export class Panel extends Bound {
   private grade = fader("Grade", 0, (v) => this.send({ action: "art.grade", value: v }));
   private opacity = fader("HUD opacity", 0.1, (v) => this.send({ action: "hud.opacity", value: v }));
   private logs = child<Logs>("v1z-logs");
-  private join = child("v1z-join");
+  private join = Object.assign(child("v1z-join"), { hidden: true });
 
   constructor() {
     super(panelCss);
