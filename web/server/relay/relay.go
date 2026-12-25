@@ -63,7 +63,8 @@ type Hello struct {
 }
 
 type Count struct {
-	Remotes int `json:"remotes"`
+	Joined  bool `json:"joined,omitempty"`
+	Remotes int  `json:"remotes"`
 }
 
 type room struct {
@@ -185,7 +186,9 @@ func (r *Relay) Host(w http.ResponseWriter, req *http.Request) {
 	link := strings.TrimSuffix(origin, "/") + "/remote/#" + rm.id + "." + rm.key
 	hello, _ := json.Marshal(Hello{Key: rm.key, QR: svg(link), Room: rm.id, URL: link})
 	host.send(websocket.MessageText, hello)
-	r.count(rm)
+	r.mu.Lock()
+	r.count(rm, len(rm.remotes) > 0)
+	r.mu.Unlock()
 	for {
 		kind, data, err := conn.Read(ctx)
 		if err != nil {
@@ -231,13 +234,13 @@ func (r *Relay) Join(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	rm.remotes[remote] = struct{}{}
+	r.count(rm, true)
 	r.mu.Unlock()
-	r.count(rm)
 	defer func() {
 		r.mu.Lock()
 		delete(rm.remotes, remote)
+		r.count(rm, false)
 		r.mu.Unlock()
-		r.count(rm)
 	}()
 	for {
 		kind, data, err := conn.Read(ctx)
@@ -304,13 +307,11 @@ func (r *Relay) end(rm *room) {
 	}
 }
 
-func (r *Relay) count(rm *room) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *Relay) count(rm *room, joined bool) {
 	if rm.host == nil {
 		return
 	}
-	data, _ := json.Marshal(Count{Remotes: len(rm.remotes)})
+	data, _ := json.Marshal(Count{Joined: joined, Remotes: len(rm.remotes)})
 	rm.host.send(websocket.MessageText, data)
 }
 

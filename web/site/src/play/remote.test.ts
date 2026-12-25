@@ -26,8 +26,8 @@ class FakeSocket {
     this.onmessage?.({ data: JSON.stringify({ room, key, qr: "data:qr", url: `https://deadv1z.com/remote/#${room}.${key}` }) });
   }
 
-  remotes(n: number) {
-    this.onmessage?.({ data: JSON.stringify({ remotes: n }) });
+  remotes(n: number, joined = true) {
+    this.onmessage?.({ data: JSON.stringify({ joined, remotes: n }) });
   }
 }
 

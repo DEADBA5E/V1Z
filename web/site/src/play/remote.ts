@@ -62,7 +62,7 @@ export class Remote {
     ws.onmessage = (e) => (typeof e.data === "string" ? this.control(JSON.parse(e.data)) : this.action(e.data as ArrayBuffer));
   }
 
-  private control(m: Partial<Hello> & { remotes?: number }) {
+  private control(m: Partial<Hello> & { joined?: boolean; remotes?: number }) {
     if (m.room && m.key) {
       sessionStorage.setItem(ROOM, JSON.stringify({ room: m.room, key: m.key }));
       this.qr = m.qr ?? "";
@@ -70,9 +70,8 @@ export class Remote {
       this.controller.update({ url: this.url });
     }
     if (m.remotes !== undefined) {
-      const joined = m.remotes > this.remotes;
       this.remotes = m.remotes;
-      if (joined) this.full();
+      if (m.joined) this.full();
     }
     this.onChange?.();
   }

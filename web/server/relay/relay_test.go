@@ -109,8 +109,8 @@ func TestRelay(t *testing.T) {
 			t.Fatalf("hello = %+v", hello)
 		}
 		phone := join(t, ctx, base, hello.Room, hello.Key)
-		if n := readJSON[Count](t, ctx, display).Remotes; n != 1 {
-			t.Fatalf("remotes = %d; want 1", n)
+		if c := readJSON[Count](t, ctx, display); c != (Count{Joined: true, Remotes: 1}) {
+			t.Fatalf("count = %+v; want one joined remote", c)
 		}
 		if err := phone.Write(ctx, websocket.MessageBinary, []byte("action")); err != nil {
 			t.Fatal(err)
