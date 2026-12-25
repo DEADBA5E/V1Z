@@ -5,6 +5,7 @@ import { type Picture, readTags } from "./tags";
 const FFT = 2048;
 const CLEAN: MediaTrackConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 export const FILE_SOURCE = "file";
+export const CHOOSE_FILES = "file:choose";
 const GROOVE_SOURCE = "groove";
 const TAB_SOURCE = "tab";
 const MIC_PREFIX = "mic:";
@@ -71,7 +72,12 @@ export class AudioInput {
       ...(media?.getUserMedia ? this.mics : []),
       ...(media?.getDisplayMedia && !matchMedia("(pointer: coarse)").matches ? [{ id: TAB_SOURCE, name: "Tab or screen audio" }] : []),
       { id: FILE_SOURCE, name: this.files.length ? `Audio files (${this.files.length})` : "Audio files…" },
+      ...(this.files.length ? [{ id: CHOOSE_FILES, name: "Choose other files…" }] : []),
     ];
+  }
+
+  get hasFiles() {
+    return this.files.length > 0;
   }
 
   async select(id: string) {

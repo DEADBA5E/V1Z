@@ -361,7 +361,6 @@ Bundled into the web HUD and site. Each package carries its license text.
 
 | Package | Version | License |
 | --- | --- | --- |
-| solid-js | 1.9.20 | MIT |
 | @msgpack/msgpack | 3.1.3 | ISC |
 | @fontsource-variable/inter | 5.3.2 | OFL-1.1 |
 | @fontsource-variable/unbounded | 5.3.1 | OFL-1.1 |

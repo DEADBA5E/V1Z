@@ -2,7 +2,7 @@ import "@fontsource-variable/inter";
 import "./play.css";
 import { EMPTY, type Hud, Level, type Library, LocalController, Rotation, folderOf, loadLibrary, nameOf, reduce, trackKey, trustedLibrary } from "@v1z/ui";
 import { type Art, asPng, fingerprint, isImage, Playlist } from "./art";
-import { AudioInput, FILE_SOURCE } from "./audio";
+import { AudioInput, CHOOSE_FILES, FILE_SOURCE } from "./audio";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
 import { Renderer, supported } from "./renderer";
 import { Rings } from "./rings";
@@ -136,6 +136,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   const audio = new AudioInput();
   const playlist = new Playlist();
   let cover = { file: "", url: "" };
+  let wanted = "";
   const rotation = new Rotation(Number(query.get("switch")) || SWITCH_SECONDS, performance.now());
 
   const fail = (e: unknown) => {
@@ -146,7 +147,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     controller.update({});
   };
   const chooseAudio = (id: string) => {
-    if (id === FILE_SOURCE) return files.click();
+    if (id === CHOOSE_FILES || (id === FILE_SOURCE && !audio.hasFiles)) return files.click();
     audio.select(id).catch(fail);
   };
 
@@ -210,7 +211,9 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     const art = (controller.state.art_follow && trackArt()) || playlist.current;
     if (art.label !== controller.state.art_image) controller.update({ art_image: art.label });
     if (!controller.state.art) return;
+    wanted = art.name;
     (art.passing ? renderer.present(art.name, art.bytes) : renderer.show(art.name, art.bytes)).catch((e) => {
+      if (wanted !== art.name) return;
       if (art === playlist.current) return fail(e);
       console.warn(`art: ${art.label}: ${e}`);
       controller.update({ art_image: playlist.current.label });

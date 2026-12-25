@@ -131,6 +131,13 @@ make pipeline-gif        # regenerate docs/pipeline.gif
 make nuc-rs              # sync to the Linux projector box, build there and run
 ```
 
+Pick the audio source under Audio in the HUD: the DEADCA7 recorder (macOS,
+Linux; the default), system audio (macOS, Windows) or any input device.
+`--audio-device DJM` starts on the first input whose name contains "DJM", and
+switches to it when it appears if it isn't connected yet. On Linux, input
+capture builds against ALSA, so install its headers first
+(`sudo apt install libasound2-dev`).
+
 ### Windows
 
 Windows 11 with [Git](https://git-scm.com), [Node](https://nodejs.org),
@@ -157,8 +164,8 @@ $env:MILKDROP_PRESETS = "$env:APPDATA\DEADCA7\CreamOfTheCrop\Presets"; cargo tes
 ```
 
 `--fullscreen` takes a monitor index, for a projector on a second output.
-Audio comes from a loopback of whatever the PC is playing. `--audio-device DJM`
-captures from the first input whose name contains "DJM". For the phone remote,
+Audio starts on a loopback of whatever the PC is playing; pick another source
+in the HUD, or start on an input with `--audio-device`. For the phone remote,
 allow V1Z through Windows Firewall on private networks; Windows asks on the
 first run.
 

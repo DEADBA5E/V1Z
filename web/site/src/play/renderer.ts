@@ -122,8 +122,8 @@ export class Renderer implements Layer {
   async present(name: string, bytes: () => Promise<Uint8Array>): Promise<boolean> {
     const viz = this.viz;
     if (!viz) return false;
-    if (this.presented === name) return true;
     this.shown = name;
+    if (this.presented === name) return true;
     const b = await bytes();
     if (this.shown !== name) return false;
     viz.present_artwork(name, b);
