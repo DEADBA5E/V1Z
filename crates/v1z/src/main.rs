@@ -78,7 +78,7 @@ struct Args {
     art: Vec<PathBuf>,
     #[arg(long, help = "Preset tags from the survey, used to keep presets out of auto-switch", default_value_os_t = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets.json")))]
     preset_tags: PathBuf,
-    #[arg(long, value_delimiter = ',', default_value = "strobe,empty,broken,transition", help = "Tags that keep a preset out of auto-switch; it can still be picked by hand")]
+    #[arg(long, value_delimiter = ',', default_value = "strobe,empty,broken,transition,slow", help = "Tags that keep a preset out of auto-switch; it can still be picked by hand")]
     skip: Vec<String>,
     #[arg(long, help = "Fixed seed for the preset order (default: random)")]
     preset_seed: Option<u64>,
