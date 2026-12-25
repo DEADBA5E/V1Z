@@ -1,7 +1,7 @@
 import "@fontsource-variable/inter";
 import "./play.css";
 import { EMPTY, type Hud, Level, type Library, LocalController, Rotation, folderOf, loadLibrary, nameOf, reduce, trackKey, trustedLibrary } from "@v1z/ui";
-import { type Art, isImage, Playlist } from "./art";
+import { type Art, asPng, fingerprint, isImage, Playlist } from "./art";
 import { AudioInput, FILE_SOURCE } from "./audio";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
 import { Renderer, supported } from "./renderer";
@@ -24,6 +24,7 @@ const hud = $<Hud>("[data-slot=hud]");
 const mini = $<Hud>("[data-slot=mini]");
 const picker = document.querySelector("v1z-picker")!;
 const scope = document.querySelector("v1z-scope")!;
+const playing = document.querySelector("v1z-now")!;
 const files = $<HTMLInputElement>("[data-slot=files]");
 const images = $<HTMLInputElement>("[data-slot=images]");
 const stacked = matchMedia("(max-width: 720px) and (orientation: portrait), (min-width: 900px)");
@@ -202,9 +203,10 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     const t = audio.track;
     const picture = t?.picture;
     if (!t || !picture) return undefined;
-    return { name: `track:${t.file}`, label: [t.title, t.artist].filter(Boolean).join(" · "), bytes: async () => picture.data };
+    return { name: `track:${fingerprint(picture.data)}`, label: [t.title, t.artist].filter(Boolean).join(" · "), bytes: () => asPng(new Blob([picture.data as BlobPart], { type: picture.mime })) };
   };
   const showArt = () => {
+    if (controller.state.art_follow && audio.track && !audio.track.tagged) return;
     const art = (controller.state.art_follow && trackArt()) || playlist.current;
     if (art.label !== controller.state.art_image) controller.update({ art_image: art.label });
     if (controller.state.art) renderer.show(art.name, art.bytes).catch(fail);
@@ -227,6 +229,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   hud.controller = controller;
   mini.controller = controller;
   scope.controller = controller;
+  playing.controller = controller;
   renderer.audio = (n) => audio.window(n);
   renderer.onFrame = (t) => controller.publish(t);
   audio.onChange = () => {

@@ -33,6 +33,7 @@ export interface Track {
   album: string;
   picture?: Picture;
   file: string;
+  tagged: boolean;
 }
 
 export class AudioInput {
@@ -175,10 +176,10 @@ export class AudioInput {
     this.url = URL.createObjectURL(file);
     this.player!.src = this.url;
     const key = `${file.name}:${file.size}:${file.lastModified}`;
-    this.track = { title: file.name.replace(/\.[^.]+$/, ""), artist: "", album: "", file: key };
+    this.track = { title: file.name.replace(/\.[^.]+$/, ""), artist: "", album: "", file: key, tagged: false };
     void tagsOf(file).then((tags) => {
       if (this.track?.file !== key) return;
-      this.track = { ...this.track, ...tags, title: tags.title ?? this.track.title };
+      this.track = { ...this.track, ...tags, title: tags.title ?? this.track.title, tagged: true };
       this.onChange?.();
     });
     this.set(FILE_SOURCE, file.name);

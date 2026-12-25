@@ -26,10 +26,23 @@ export function readTags(b: Uint8Array): Tags {
   return {};
 }
 
-function id3(b: Uint8Array): Tags {
-  const version = b[3];
+export function resync(b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(b.length);
+  let n = 0;
+  for (let i = 0; i < b.length; i++) {
+    out[n++] = b[i];
+    if (b[i] === 0xff && b[i + 1] === 0) i++;
+  }
+  return out.subarray(0, n);
+}
+
+function id3(tag: Uint8Array): Tags {
+  const version = tag[3];
   if (version < 3) return {};
-  const end = Math.min(b.length, 10 + synchsafe(b, 6));
+  const declared = 10 + synchsafe(tag, 6);
+  const whole = tag[5] & 0x80 && version === 3;
+  const b = whole ? new Uint8Array([...tag.subarray(0, 10), ...resync(tag.subarray(10, declared))]) : tag;
+  const end = Math.min(b.length, whole ? b.length : declared);
   const tags: Tags = {};
   let at = 10;
   if (b[5] & 0x40) at += version === 4 ? synchsafe(b, at) : 4 + u32(b, at);
@@ -37,11 +50,15 @@ function id3(b: Uint8Array): Tags {
     const id = ascii(b, at, 4);
     const size = version === 4 ? synchsafe(b, at + 4) : u32(b, at + 4);
     if (!/^[A-Z0-9]{4}$/.test(id) || size <= 0) break;
-    const body = b.subarray(at + 10, Math.min(end, at + 10 + size));
+    const complete = at + 10 + size <= end;
+    let body = b.subarray(at + 10, Math.min(end, at + 10 + size));
+    const format = b[at + 9];
+    if (version === 4 && format & 0x01) body = body.subarray(4);
+    if (version === 4 && (format & 0x02 || tag[5] & 0x80)) body = resync(body);
     if (id === "TIT2") tags.title = clean(text(body.subarray(1), body[0]));
     else if (id === "TPE1") tags.artist = clean(text(body.subarray(1), body[0]));
     else if (id === "TALB") tags.album = clean(text(body.subarray(1), body[0]));
-    else if (id === "APIC" && !tags.picture) tags.picture = apic(body);
+    else if (id === "APIC" && !tags.picture && complete) tags.picture = apic(body);
     at += 10 + size;
   }
   return tags;
@@ -77,6 +94,7 @@ function flac(b: Uint8Array): Tags {
     const last = b[at] & 0x80;
     const type = b[at] & 0x7f;
     const size = u24(b, at + 1);
+    if (at + 4 + size > b.length) break;
     const body = b.subarray(at + 4, at + 4 + size);
     if (type === 4) Object.assign(tags, vorbis(body));
     if (type === 6 && !tags.picture) tags.picture = flacPicture(body);
@@ -112,8 +130,8 @@ function flacPicture(b: Uint8Array): Picture | undefined {
   at += 4 + mimeLen;
   at += 4 + u32(b, at) + 16;
   const n = u32(b, at);
-  const data = b.subarray(at + 4, at + 4 + n);
-  return data.length ? { mime, data } : undefined;
+  if (!n || at + 4 + n > b.length) return undefined;
+  return { mime, data: b.subarray(at + 4, at + 4 + n) };
 }
 
 function atoms(b: Uint8Array, start: number, end: number, visit: (type: string, body: number, next: number) => void) {

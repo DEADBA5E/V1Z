@@ -57,6 +57,25 @@ describe("readTags", () => {
     expect(readTags(file)).toEqual({ title: "Track", artist: "Band", picture: { mime: "image/jpeg", data: Uint8Array.from(JPEG) } });
   });
 
+  it("undoes ID3v2.3 unsynchronisation", () => {
+    const tag = id3(3, [frame(3, "APIC", bytes([0], "image/jpeg", [0, 3, 0], [0xff, 0xd8, 0xff, 0xe0]))]);
+    const unsynced = bytes(tag.subarray(0, 10), Array.from(tag.subarray(10)).flatMap((v) => (v === 0xff ? [0xff, 0] : [v])));
+    unsynced[5] = 0x80;
+    unsynced.set(safe(unsynced.length - 10), 6);
+    expect(readTags(unsynced).picture?.data).toEqual(Uint8Array.from(JPEG));
+  });
+
+  it("skips the ID3v2.4 data length and undoes frame unsynchronisation", () => {
+    const body = bytes(safe(14), [0], "image/png", [0, 3, 0], [0xff, 0, 0xd8]);
+    const f = bytes("APIC", safe(body.length), [0, 0x03], body);
+    expect(readTags(id3(4, [f])).picture).toEqual({ mime: "image/png", data: Uint8Array.from([0xff, 0xd8]) });
+  });
+
+  it("drops a cover cut off by the end of the data", () => {
+    const tag = id3(4, [frame(4, "TIT2", bytes([3], "Song")), frame(4, "APIC", bytes([0], "image/jpeg", [0, 3, 0], new Uint8Array(64)))]);
+    expect(readTags(tag.subarray(0, tag.length - 40))).toEqual({ title: "Song" });
+  });
+
   it("ignores anything else", () => {
     expect(readTags(bytes("RIFF", [0, 0, 0, 0], "WAVE"))).toEqual({});
   });

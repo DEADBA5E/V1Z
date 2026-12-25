@@ -280,3 +280,10 @@ v1z-hud > button[slot="art"] {
   font-size: 0.8em;
   font-weight: 600;
 }
+
+v1z-hud v1z-now {
+  --v1z-cover: 3.4em;
+  flex: 1 1 100%;
+  margin-bottom: 0.6em;
+  font-size: 0.85em;
+}

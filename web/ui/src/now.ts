@@ -63,6 +63,7 @@ export class NowPlaying extends Bound {
     this.artist.title = n.artist;
     this.album.textContent = n.album;
     this.album.hidden = !n.album;
+    this.tempo.parentElement!.hidden = !s.link && !n.bpm;
     this.tempo.textContent = bpm(n.bpm);
     this.detail.textContent = ["BPM", n.key, n.player ? `deck ${n.player}` : ""].filter(Boolean).join(" · ");
     this.paintDecks(s);
