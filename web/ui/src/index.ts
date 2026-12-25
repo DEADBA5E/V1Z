@@ -1,6 +1,12 @@
 export * from "./controller";
 export * from "./hud";
 export * from "./library";
+export * from "./logs";
+export * from "./now";
+export * from "./panel";
 export * from "./picker";
-export { ArtEffect } from "./gen/protocol";
-export type { Action, Palette, State } from "./gen/protocol";
+export * from "./rotation";
+export * from "./stats";
+export * from "./telemetry";
+export { ArtEffect, HudMode, Level } from "./gen/protocol";
+export type { Action, AudioSource, LogLine, Palette, State, Telemetry } from "./gen/protocol";

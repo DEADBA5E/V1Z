@@ -1,126 +1,104 @@
 import { decode, encode } from "@msgpack/msgpack";
-import { createSignal } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
-import type { Action, AudioWindow, LogLine, ServerMessage, State, Telemetry } from "@v1z/ui/gen/protocol";
-import { ArtEffect, HudMode } from "@v1z/ui/gen/protocol";
+import { type Controller, EMPTY, Listeners, MAX_LOGS } from "@v1z/ui/controller";
+import type { Action, AudioWindow, LogLine, ServerMessage, State, Subscribe, Telemetry } from "@v1z/ui/gen/protocol";
 
 export const PROTOCOL_VERSION = 1;
-const MAX_LOGS = 500;
+const RETRY_MS = 1000;
 
 export function decodeMessage(data: ArrayBuffer | Uint8Array | string): ServerMessage {
   if (typeof data === "string") return JSON.parse(data) as ServerMessage;
   return decode(data instanceof Uint8Array ? data : new Uint8Array(data)) as ServerMessage;
 }
 
-export function waveform(t: Telemetry): Int8Array {
-  const w = t.waveform instanceof Uint8Array ? t.waveform : new Uint8Array(t.waveform as ArrayLike<number>);
-  return new Int8Array(w.buffer, w.byteOffset, w.byteLength);
-}
+export class HubSocket implements Controller {
+  private current: State = { ...EMPTY };
+  private lines: LogLine[] = [];
+  private open = false;
+  private ws?: WebSocket;
+  private changes = new Listeners();
+  private frames = new Listeners<[Telemetry]>();
+  latest?: Telemetry;
 
-export function spectrum(t: Telemetry): Uint8Array {
-  return t.spectrum instanceof Uint8Array ? t.spectrum : new Uint8Array(t.spectrum as ArrayLike<number>);
-}
+  constructor(
+    private url: string,
+    private subscribeTo: Subscribe | null,
+    private audio?: (w: AudioWindow) => void,
+  ) {
+    this.connect();
+  }
 
-const emptyState: State = {
-  mode: HudMode.Full,
-  url: "",
-  host: "",
-  output: "",
-  scene: "",
-  engine: "",
-  preset: "",
-  presets: 0,
-  auto_switch: false,
-  switch_seconds: 0,
-  audio: "",
-  art: false,
-  art_image: "",
-  art_images: 0,
-  art_effect: ArtEffect.None,
-  art_warp_source: "",
-  viz_opacity: 1,
-  art_opacity: 1,
-  art_warp: 0,
-  art_grade: 0,
-  hud_opacity: 1,
-  art_follow: false,
-  art_palette: "",
-  palettes: [],
-  web: false,
-  web_layers: 0,
-  link: "",
-  decks: [],
-  focus: 0,
-  now: { player: 0, title: "", artist: "", album: "", key: "", bpm: 0, art: "" },
-};
+  get state(): Readonly<State> {
+    return this.current;
+  }
 
-export function connect(opts: { rate: number; points: number } | null, audio?: (w: AudioWindow) => void) {
-  const [state, setState] = createStore<State>({ ...emptyState });
-  const [logs, setLogs] = createSignal<LogLine[]>([]);
-  const [connected, setConnected] = createSignal(false);
-  let telemetry: Telemetry | undefined;
-  const listeners = new Set<(t: Telemetry) => void>();
-  let ws: WebSocket | undefined;
+  get logs(): readonly LogLine[] {
+    return this.lines;
+  }
 
-  const send = (a: Action) => {
-    if (ws?.readyState === WebSocket.OPEN) ws.send(encode(a));
-  };
+  get connected() {
+    return this.open;
+  }
 
-  const open = () => {
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    ws = new WebSocket(`${proto}//${location.host}/ws`);
+  send(a: Action) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(encode(a));
+  }
+
+  subscribe(listener: () => void) {
+    return this.changes.add(listener);
+  }
+
+  telemetry(listener: (t: Telemetry) => void) {
+    return this.frames.add(listener);
+  }
+
+  publish(t: Telemetry) {
+    this.latest = t;
+    this.frames.emit(t);
+  }
+
+  private connect() {
+    const ws = new WebSocket(this.url);
+    this.ws = ws;
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {
-      setConnected(true);
-      if (opts) send({ action: "telemetry.subscribe", value: opts });
-      if (audio) send({ action: "audio.subscribe", value: true });
+      this.open = true;
+      if (this.subscribeTo) this.send({ action: "telemetry.subscribe", value: this.subscribeTo });
+      if (this.audio) this.send({ action: "audio.subscribe", value: true });
+      this.changes.emit();
     };
     ws.onclose = () => {
-      setConnected(false);
-      setTimeout(open, 1000);
+      this.open = false;
+      this.changes.emit();
+      setTimeout(() => this.connect(), RETRY_MS);
     };
-    ws.onmessage = (ev) => {
-      const m = decodeMessage(ev.data);
-      switch (m.type) {
-        case "state":
-          setState(reconcile({ ...emptyState, ...m.data }));
-          break;
-        case "patch":
-          setState(m.data);
-          break;
-        case "logs":
-          setLogs(m.data);
-          break;
-        case "log":
-          setLogs((l) => (l.length >= MAX_LOGS ? [...l.slice(l.length - MAX_LOGS + 1), m.data] : [...l, m.data]));
-          break;
-        case "telemetry":
-          telemetry = m.data;
-          listeners.forEach((f) => f(m.data));
-          break;
-        case "audio":
-          audio?.(m.data);
-          break;
-      }
-    };
-  };
-  open();
+    ws.onmessage = (ev) => this.receive(decodeMessage(ev.data));
+  }
 
-  return {
-    state,
-    logs,
-    connected,
-    send,
-    latest: () => telemetry,
-    publish: (t: Telemetry) => {
-      telemetry = t;
-      listeners.forEach((f) => f(t));
-    },
-    onTelemetry: (f: (t: Telemetry) => void) => {
-      listeners.add(f);
-      return () => listeners.delete(f);
-    },
-  };
+  private receive(m: ServerMessage) {
+    switch (m.type) {
+      case "state":
+        this.current = { ...EMPTY, ...m.data };
+        break;
+      case "patch":
+        this.current = { ...this.current, ...m.data };
+        break;
+      case "logs":
+        this.lines = m.data;
+        break;
+      case "log":
+        this.lines = [...this.lines.slice(-(MAX_LOGS - 1)), m.data];
+        break;
+      case "telemetry":
+        return this.publish(m.data);
+      case "audio":
+        return this.audio?.(m.data);
+      default:
+        return;
+    }
+    this.changes.emit();
+  }
 }
 
-export type Connection = ReturnType<typeof connect>;
+export function hubUrl(loc: Location = location) {
+  return `${loc.protocol === "https:" ? "wss:" : "ws:"}//${loc.host}/ws`;
+}

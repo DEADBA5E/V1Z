@@ -1,13 +1,11 @@
-import { createEffect, createSignal, getOwner, on, runWithOwner } from "solid-js";
+import { effectIndex, type State } from "@v1z/ui";
 import type { AudioWindow, Telemetry } from "@v1z/ui/gen/protocol";
-import { ArtEffect } from "@v1z/ui/gen/protocol";
-import type { Connection } from "./socket";
+import type { HubSocket } from "./socket";
 
 const ROOT = "/milkdrop";
 const SCENE = [1920, 1080] as const;
 const BLEND_SECONDS = 2.7;
 const POINTS = 256;
-const EFFECTS = [ArtEffect.None, ArtEffect.Vinyl, ArtEffect.Vhs, ArtEffect.Bounce, ArtEffect.Pixel, ArtEffect.Ascii];
 
 interface Frame {
   cpu_ms: number;
@@ -44,10 +42,11 @@ interface Module {
   Viz: { create(canvas: HTMLCanvasElement, width: number, height: number, seed: number): Promise<Viz> };
 }
 
-export const [vizStatus, setVizStatus] = createSignal("loading renderer");
-export const [vizOutput, setVizOutput] = createSignal("");
-export const [vizAudio, setVizAudio] = createSignal("test pulse");
-export const [vizWarp, setVizWarp] = createSignal("");
+export interface VizView {
+  status: string;
+  local: Partial<State>;
+  changed(): void;
+}
 
 const AUDIO_STALE_MS = 250;
 let audio: { at: number; left: Uint8Array; right: Uint8Array } | undefined;
@@ -83,13 +82,18 @@ async function loadRoot(wasm: Module) {
   await Promise.all(files.map(async (f) => wasm.add_file(`${ROOT}/${f}`, await bytes(`${ROOT}/${f}`))));
 }
 
-export async function startViz(canvas: HTMLCanvasElement, conn: Connection) {
-  const owner = getOwner();
+export async function startViz(canvas: HTMLCanvasElement, conn: HubSocket, view: VizView) {
+  const set = (patch: Partial<State> & { status?: string }) => {
+    const { status, ...local } = patch;
+    if (status !== undefined) view.status = status;
+    view.local = { ...view.local, ...local };
+    view.changed();
+  };
   if (!window.isSecureContext) throw new Error(`WebGPU needs HTTPS or localhost; ${location.host} is plain HTTP`);
   if (!("gpu" in navigator)) throw new Error("this browser has no WebGPU");
   const wasm: Module = await import(/* @vite-ignore */ `${location.origin}/viz/web.js`);
   await wasm.default();
-  setVizStatus("loading MilkDrop data");
+  set({ status: "loading MilkDrop data" });
   await loadRoot(wasm);
 
   const fit = () => {
@@ -97,10 +101,10 @@ export async function startViz(canvas: HTMLCanvasElement, conn: Connection) {
     return [Math.max(1, Math.round(canvas.clientWidth * dpr)), Math.max(1, Math.round(canvas.clientHeight * dpr))] as const;
   };
   [canvas.width, canvas.height] = fit();
-  setVizStatus("starting WebGPU");
+  set({ status: "starting WebGPU" });
   const viz: Viz = await wasm.Viz.create(canvas, SCENE[0], SCENE[1], (Math.random() * 2 ** 32) >>> 0);
   const adapter = viz.adapter();
-  const describe = () => setVizOutput(`${canvas.width}x${canvas.height} · scene ${SCENE[0]}x${SCENE[1]}${adapter ? ` · ${adapter}` : ""}`);
+  const describe = () => set({ output: `${canvas.width}x${canvas.height} · scene ${SCENE[0]}x${SCENE[1]}${adapter ? ` · ${adapter}` : ""}` });
   describe();
   new ResizeObserver(() => {
     const [w, h] = fit();
@@ -114,7 +118,7 @@ export async function startViz(canvas: HTMLCanvasElement, conn: Connection) {
   let loaded = "";
   let pending: string | undefined;
   const loadPreset = async (name: string) => {
-    if (!name || name === loaded) return;
+    if (!name || name === loaded || name === pending) return;
     pending = name;
     try {
       const path = presetUrl(name);
@@ -122,38 +126,44 @@ export async function startViz(canvas: HTMLCanvasElement, conn: Connection) {
       if (pending !== name) return;
       viz.load(path, loaded ? BLEND_SECONDS : 0);
       loaded = name;
-      setVizStatus("");
+      set({ status: "" });
     } catch (e) {
       console.warn(`viz: ${name}: ${e}`);
+    } finally {
+      if (pending === name) pending = undefined;
     }
   };
-  runWithOwner(owner, () => {
-    createEffect(on(() => conn.state.preset, (p) => void loadPreset(p)));
-
-    createEffect(
-      on(
-        () => conn.state.art_image,
-        async (name) => {
-          if (!name) return;
-          try {
-            if (!art.has(name)) {
-              viz.add_artwork(name, await bytes(`/art/${name.split("/").map(encodeURIComponent).join("/")}`));
-              art.add(name);
-            }
-            viz.show_artwork(name);
-          } catch (e) {
-            console.warn(`viz: art ${name}: ${e}`);
-          }
-        },
-      ),
-    );
-
-    createEffect(() => {
-      const s = conn.state;
-      viz.set_look(s.viz_opacity, s.art ? s.art_opacity : 0, s.art_warp, s.art_grade, Math.max(0, EFFECTS.indexOf(s.art_effect)));
-    });
-    createEffect(() => viz.set_palette(conn.state.art_palette));
-  });
+  let artImage = "";
+  let look = "";
+  let palette: string | undefined;
+  const showArt = async (name: string) => {
+    try {
+      if (!art.has(name)) {
+        viz.add_artwork(name, await bytes(`/art/${name.split("/").map(encodeURIComponent).join("/")}`));
+        art.add(name);
+      }
+      viz.show_artwork(name);
+    } catch (e) {
+      console.warn(`viz: art ${name}: ${e}`);
+    }
+  };
+  const follow = () => {
+    const s = conn.state;
+    void loadPreset(s.preset);
+    if (s.art_image && s.art_image !== artImage) void showArt(s.art_image);
+    artImage = s.art_image;
+    const next = [s.viz_opacity, s.art ? s.art_opacity : 0, s.art_warp, s.art_grade, effectIndex(s.art_effect)] as const;
+    if (next.join() !== look) {
+      look = next.join();
+      viz.set_look(...next);
+    }
+    if (s.art_palette !== palette) {
+      palette = s.art_palette;
+      viz.set_palette(palette);
+    }
+  };
+  conn.subscribe(follow);
+  follow();
 
   let frame = 0;
   let seq = 0;
@@ -164,7 +174,8 @@ export async function startViz(canvas: HTMLCanvasElement, conn: Connection) {
     requestAnimationFrame(tick);
     const live = !!audio && performance.now() - audio.at < AUDIO_STALE_MS;
     viz.set_audio(live ? audio!.left : undefined, live ? audio!.right : undefined);
-    setVizAudio(live ? "nuc audio" : "test pulse");
+    const label = live ? "nuc audio" : "test pulse";
+    if (label !== view.local.audio) set({ audio: label });
     let f;
     try {
       f = viz.frame();
@@ -173,7 +184,8 @@ export async function startViz(canvas: HTMLCanvasElement, conn: Connection) {
       return;
     }
     for (const m of viz.messages()) console.warn(`milkdrop: ${m}`);
-    setVizWarp(viz.warp_source());
+    const warp = viz.warp_source();
+    if (warp !== view.local.art_warp_source) set({ art_warp_source: warp });
     frame++;
     if (f.interval_ms > 0) {
       fps = fps ? fps * 0.95 + (1000 / f.interval_ms) * 0.05 : 1000 / f.interval_ms;
