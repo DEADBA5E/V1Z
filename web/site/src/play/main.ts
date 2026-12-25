@@ -209,7 +209,13 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     if (controller.state.art_follow && audio.track && !audio.track.tagged) return;
     const art = (controller.state.art_follow && trackArt()) || playlist.current;
     if (art.label !== controller.state.art_image) controller.update({ art_image: art.label });
-    if (controller.state.art) renderer.show(art.name, art.bytes).catch(fail);
+    if (!controller.state.art) return;
+    renderer.show(art.name, art.bytes).catch((e) => {
+      if (art === playlist.current) return fail(e);
+      console.warn(`art: ${art.label}: ${e}`);
+      controller.update({ art_image: playlist.current.label });
+      renderer.show(playlist.current.name, playlist.current.bytes).catch(fail);
+    });
   };
   const addImages = (picked: File[]) => {
     const added = playlist.add(picked);
