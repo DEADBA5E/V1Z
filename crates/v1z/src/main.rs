@@ -194,6 +194,7 @@ fn main() -> anyhow::Result<()> {
         milkdrop_data: PathBuf::from(milkdrop::DATA_DIR).join("data"),
         milkdrop_textures: textures(&args),
         presets: args.presets.clone(),
+        hidden: avoid(&args, &hub).hidden(),
         art: art_files(&args.art),
     };
     hud::spawn(hub.clone(), SocketAddr::from(([0, 0, 0, 0], args.port)), files)?;

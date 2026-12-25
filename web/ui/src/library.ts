@@ -58,10 +58,10 @@ export function trustedLibrary(lib: Library, trusted: string[]): Library {
   return presets.length ? buildLibrary(presets, lib.textures, lib.base) : lib;
 }
 
-export async function loadLibrary(base = LIBRARY): Promise<Library> {
+export async function loadLibrary(base = LIBRARY, all = false): Promise<Library> {
   let r: Response | undefined;
   for (let attempt = 0; attempt < 20; attempt++) {
-    r = await fetch(`${base}/index.json`);
+    r = await fetch(`${base}/index.json${all ? "?all" : ""}`);
     if (r.status !== 503) break;
     await new Promise((done) => setTimeout(done, 3000));
   }
