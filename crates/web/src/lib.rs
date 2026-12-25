@@ -140,6 +140,12 @@ impl Viz {
         self.comp.show_artwork(Path::new(name))
     }
 
+    pub fn present_artwork(&mut self, name: &str, bytes: &[u8]) -> Result<(), JsError> {
+        let img = render::art::decode(bytes, Path::new(name)).map_err(err)?;
+        self.comp.present_artwork(&img);
+        Ok(())
+    }
+
     pub fn warp_source(&self) -> String {
         self.comp.warp_source().name().to_string()
     }

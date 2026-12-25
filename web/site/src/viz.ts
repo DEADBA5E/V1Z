@@ -21,6 +21,7 @@ export interface Viz {
   set_palette(name: string): void;
   add_artwork(name: string, bytes: Uint8Array): void;
   show_artwork(name: string): boolean;
+  present_artwork(name: string, bytes: Uint8Array): void;
   warp_source(): string;
   messages(): string[];
   frame(): Frame;

@@ -52,6 +52,9 @@ impl Rotation {
 
     pub fn due(&mut self, now: Instant, track: Option<&str>) -> bool {
         let changed = track.is_some() && self.track.as_deref() != track;
+        if track.is_none() && self.track.is_some() {
+            self.last_switch = now;
+        }
         self.track = track.map(Into::into);
         if !self.auto {
             return false;
@@ -381,7 +384,9 @@ mod tests {
         assert!(r.due(later(32), Some("a")), "a new track switches");
         assert!(!r.due(later(500), Some("a")), "the same track holds its preset");
         assert!(r.due(later(501), Some("b")));
-        assert!(r.due(later(502), None), "back to the timer once now-playing goes away");
+        assert!(!r.due(later(502), None), "the timer restarts when now-playing goes away");
+        assert!(!r.due(later(531), None));
+        assert!(r.due(later(533), None), "then switches on the timer");
         r.auto = false;
         assert!(!r.due(later(600), Some("c")));
         r.auto = true;

@@ -1,7 +1,3 @@
-import type { NowPlaying } from "./gen/protocol";
-
-export const trackKey = (now: Pick<NowPlaying, "artist" | "title">) => (now.title || now.artist ? `${now.artist}\u001f${now.title}` : undefined);
-
 export class Rotation {
   auto = true;
   private last: number;
@@ -24,6 +20,7 @@ export class Rotation {
 
   due(now: number, track?: string): boolean {
     const changed = track !== undefined && track !== this.track;
+    if (track === undefined && this.track !== undefined) this.last = now;
     this.track = track;
     if (!this.auto) return false;
     return track !== undefined ? changed : now - this.last >= this.seconds * 1000;

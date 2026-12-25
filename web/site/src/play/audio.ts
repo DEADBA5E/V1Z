@@ -1,21 +1,40 @@
 import { type AudioSource, PULSE_SOURCE, TEST_PULSE } from "@v1z/ui";
 import { Groove } from "../groove";
+import { type Picture, readTags } from "./tags";
 
 const FFT = 2048;
 const CLEAN: MediaTrackConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 export const FILE_SOURCE = "file";
+export const CHOOSE_FILES = "file:choose";
 const GROOVE_SOURCE = "groove";
 const TAB_SOURCE = "tab";
 const MIC_PREFIX = "mic:";
+
+async function tagsOf(file: File) {
+  try {
+    const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const mp4 = new TextDecoder("latin1").decode(head.subarray(4, 8)) === "ftyp";
+    return readTags(new Uint8Array(await (mp4 ? file : file.slice(0, TAG_BYTES)).arrayBuffer()));
+  } catch (e) {
+    console.warn(`audio: tags of ${file.name}: ${e}`);
+    return {};
+  }
+}
 
 function recording() {
   const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
   if (session) session.type = "play-and-record";
 }
 
+const TAG_BYTES = 4 << 20;
+
 export interface Track {
   title: string;
   artist: string;
+  album: string;
+  picture?: Picture;
+  file: string;
+  tagged: boolean;
 }
 
 export class AudioInput {
@@ -53,7 +72,12 @@ export class AudioInput {
       ...(media?.getUserMedia ? this.mics : []),
       ...(media?.getDisplayMedia && !matchMedia("(pointer: coarse)").matches ? [{ id: TAB_SOURCE, name: "Tab or screen audio" }] : []),
       { id: FILE_SOURCE, name: this.files.length ? `Audio files (${this.files.length})` : "Audio files…" },
+      ...(this.files.length ? [{ id: CHOOSE_FILES, name: "Choose other files…" }] : []),
     ];
+  }
+
+  get hasFiles() {
+    return this.files.length > 0;
   }
 
   async select(id: string) {
@@ -116,7 +140,7 @@ export class AudioInput {
     this.node = ctx.createMediaElementSource(player);
     this.node.connect(ctx.destination);
     this.connect(this.node);
-    await ctx.resume();
+    void ctx.resume();
     if (this.current(turn)) this.load();
   }
 
@@ -127,7 +151,9 @@ export class AudioInput {
   }
 
   private begin(id: string) {
+    const ended = this.track && id !== FILE_SOURCE;
     this.release();
+    if (ended) this.onChange?.();
     this.wanted = id;
     return ++this.generation;
   }
@@ -157,10 +183,30 @@ export class AudioInput {
     URL.revokeObjectURL(this.url);
     this.url = URL.createObjectURL(file);
     this.player!.src = this.url;
-    this.track = { title: file.name.replace(/\.[^.]+$/, ""), artist: "" };
+    const key = `${file.name}:${file.size}:${file.lastModified}`;
+    this.track = { title: file.name.replace(/\.[^.]+$/, ""), artist: "", album: "", file: key, tagged: false };
+    void tagsOf(file).then((tags) => {
+      if (this.track?.file !== key) return;
+      this.track = { ...this.track, ...tags, title: tags.title ?? this.track.title, artist: tags.artist ?? "", album: tags.album ?? "", tagged: true };
+      this.onChange?.();
+    });
     this.set(FILE_SOURCE, file.name);
-    this.player!.play().catch((e: unknown) => {
-      if (e instanceof DOMException && e.name === "NotAllowedError") this.onError?.(e);
+    void this.ctx?.resume();
+    const player = this.player!;
+    player.play().catch((e: unknown) => {
+      if (!(e instanceof DOMException && e.name === "NotAllowedError")) return;
+      this.onError?.(new Error("Click or tap the page to start the audio."));
+      const stop = () => {
+        removeEventListener("click", start);
+        removeEventListener("keydown", start);
+      };
+      const start = () => {
+        if (player !== this.player) return stop();
+        void this.ctx?.resume();
+        player.play().then(stop, () => {});
+      };
+      addEventListener("click", start);
+      addEventListener("keydown", start);
     });
   }
 

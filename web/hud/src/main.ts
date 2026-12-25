@@ -51,6 +51,7 @@ const paint = () => {
   panel.hidden = hud.hidden = mode !== HudMode.Full;
   strip.hidden = mode !== HudMode.Compact;
   corner.hidden = mode !== HudMode.Hidden;
+  if (mode !== HudMode.Full && picker.isOpen) picker.close();
 };
 ctl.subscribe(paint);
 paint();

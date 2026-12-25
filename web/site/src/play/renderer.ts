@@ -1,6 +1,6 @@
 import { bytes, loadRenderer, type Module, seed, type Viz } from "../viz";
 import type { Audio, Layer, LayerContext, LayerFrame } from "./layers";
-import { type HudState, type Library, parsePalettes, presetUrl, type Telemetry, textureUrl } from "@v1z/ui";
+import { effectIndex, type HudState, type Library, parsePalettes, presetUrl, type Telemetry, textureUrl } from "@v1z/ui";
 
 const BLEND_SECONDS = 2.7;
 const FATAL_WINDOW_MS = 3000;
@@ -49,6 +49,10 @@ export class Renderer implements Layer {
 
   private intervals: number[] = [];
   private frames = 0;
+  private artwork = new Map<string, Promise<void>>();
+  private shown = "";
+  private presented = "";
+  private cover?: () => Promise<Uint8Array>;
   private fps = 0;
   private started = performance.now();
   private loaded = "";
@@ -92,13 +96,51 @@ export class Renderer implements Layer {
     return this.wasm ? parsePalettes(this.wasm.Viz.palettes()) : [];
   }
 
-  look(s: Pick<HudState, "art_grade" | "art_opacity" | "art_palette" | "art_warp" | "viz_opacity">) {
+  look(s: Pick<HudState, "art" | "art_effect" | "art_grade" | "art_opacity" | "art_palette" | "art_warp" | "viz_opacity">) {
     if (!this.viz) return;
-    this.viz.set_look(s.viz_opacity, s.art_opacity, s.art_warp, s.art_grade, 0);
+    this.viz.set_look(s.viz_opacity, s.art ? s.art_opacity : 0, s.art_warp, s.art_grade, effectIndex(s.art_effect));
     if (s.art_palette !== this.palette) {
       this.palette = s.art_palette;
       this.viz.set_palette(s.art_palette);
     }
+  }
+
+  async show(name: string, bytes: () => Promise<Uint8Array>): Promise<boolean> {
+    const viz = this.viz;
+    if (!viz) return false;
+    this.shown = name;
+    this.presented = "";
+    let added = this.artwork.get(name);
+    if (!added) {
+      added = bytes().then((b) => {
+        viz.add_artwork(name, b);
+        this.restore();
+      });
+      this.artwork.set(name, added);
+      added.catch(() => this.artwork.delete(name));
+    }
+    await added;
+    return this.shown === name && viz.show_artwork(name);
+  }
+
+  async present(name: string, bytes: () => Promise<Uint8Array>): Promise<boolean> {
+    const viz = this.viz;
+    if (!viz) return false;
+    this.shown = name;
+    if (this.presented === name) return true;
+    const b = await bytes();
+    if (this.shown !== name) return false;
+    viz.present_artwork(name, b);
+    this.presented = name;
+    this.cover = bytes;
+    return true;
+  }
+
+  private restore() {
+    const { presented, cover } = this;
+    if (!presented || presented !== this.shown || !cover) return;
+    this.presented = "";
+    this.present(presented, cover).catch(() => {});
   }
 
   async load(preset: string): Promise<boolean> {

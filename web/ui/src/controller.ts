@@ -157,6 +157,10 @@ export function reduce(state: HudState, action: Action): Partial<HudState> | und
       return EFFECTS.includes(action.value) ? { art_effect: action.value } : undefined;
     case "web.enabled":
       return { web: action.value };
+    case "art.enabled":
+      return { art: action.value };
+    case "art.follow":
+      return { art_follow: action.value };
     case "preset.auto":
       return { auto_switch: action.value };
     case "hud.mode":
