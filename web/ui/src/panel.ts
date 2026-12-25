@@ -36,9 +36,10 @@ const joinCss = sheet(`
 .join {
   display: inline-flex; flex-direction: column; align-items: center; gap: 0.4vh; padding: 0.6vh;
   border-radius: 6px; border: 1px solid var(--line); background: rgb(10 12 20 / 0.6);
-  font: 1.1vh/1.2 var(--mono);
+  font: var(--v1z-join-font, 1.1vh/1.2) var(--mono);
 }
-img { width: 8vh; height: 8vh; border-radius: 3px; }
+img { width: var(--v1z-qr, 8vh); height: var(--v1z-qr, 8vh); border-radius: 3px; }
+span { max-width: var(--v1z-join-width, none); overflow-wrap: anywhere; }
 `);
 
 export class Join extends Bound {

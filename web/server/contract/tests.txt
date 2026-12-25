@@ -39,3 +39,12 @@ github.com/DEADBA5E/V1Z/web/server/library
       thumbnail
       uppercase preset extension
       uppercase thumbnail extension
+github.com/DEADBA5E/V1Z/web/server/relay
+  TestRelay
+    caps remotes per room
+    caps rooms
+    closes remotes once the display is gone
+    keeps the room while the display reconnects
+    refuses other sites
+    refuses wrong keys and unknown rooms
+    relays between the display and its remotes

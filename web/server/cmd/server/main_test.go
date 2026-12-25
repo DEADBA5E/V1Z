@@ -5,6 +5,9 @@ import (
 	"net/http/httptest"
 	"testing"
 	"testing/fstest"
+	"time"
+
+	"github.com/DEADBA5E/V1Z/web/server/relay"
 )
 
 func TestHandler(t *testing.T) {
@@ -15,7 +18,7 @@ func TestHandler(t *testing.T) {
 		"play/index.html":    {Data: []byte("play")},
 	}
 	lib := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("library " + r.URL.Path)) })
-	h := handler(site, lib)
+	h := handler(site, lib, relay.New(nil, 1, time.Second))
 	t.Run("routes", func(t *testing.T) {
 		tests := []struct {
 			body  string

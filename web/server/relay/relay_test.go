@@ -1,0 +1,203 @@
+package relay
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+const origin = "https://deadv1z.com"
+
+func serve(t *testing.T, maxRooms int, grace time.Duration) string {
+	t.Helper()
+	r := New([]string{"deadv1z.com"}, maxRooms, grace)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /relay/host", r.Host)
+	mux.HandleFunc("GET /relay/join/{room}", r.Join)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(func() {
+		r.Close()
+		srv.Close()
+	})
+	return "ws" + strings.TrimPrefix(srv.URL, "http")
+}
+
+func dial(t *testing.T, ctx context.Context, url, from string) *websocket.Conn {
+	t.Helper()
+	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {from}}})
+	if err != nil {
+		t.Fatalf("dial %s: %v", url, err)
+	}
+	t.Cleanup(func() { conn.CloseNow() })
+	return conn
+}
+
+func sendJSON(t *testing.T, ctx context.Context, conn *websocket.Conn, v any) {
+	t.Helper()
+	data, _ := json.Marshal(v)
+	if err := conn.Write(ctx, websocket.MessageText, data); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+}
+
+func readJSON[T any](t *testing.T, ctx context.Context, conn *websocket.Conn) T {
+	t.Helper()
+	kind, data, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	var v T
+	if kind != websocket.MessageText || json.Unmarshal(data, &v) != nil {
+		t.Fatalf("got %v %q; want JSON text", kind, data)
+	}
+	return v
+}
+
+func readBinary(t *testing.T, ctx context.Context, conn *websocket.Conn) string {
+	t.Helper()
+	kind, data, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if kind != websocket.MessageBinary {
+		t.Fatalf("got %v %q; want binary", kind, data)
+	}
+	return string(data)
+}
+
+func closed(t *testing.T, ctx context.Context, conn *websocket.Conn) websocket.StatusCode {
+	t.Helper()
+	for {
+		if _, _, err := conn.Read(ctx); err != nil {
+			return websocket.CloseStatus(err)
+		}
+	}
+}
+
+func host(t *testing.T, ctx context.Context, base string, resume Hello) (*websocket.Conn, Hello) {
+	t.Helper()
+	conn := dial(t, ctx, base+"/relay/host", origin)
+	sendJSON(t, ctx, conn, resume)
+	hello := readJSON[Hello](t, ctx, conn)
+	if n := readJSON[Count](t, ctx, conn).Remotes; n != 0 && resume.Room == "" {
+		t.Fatalf("new room has %d remotes", n)
+	}
+	return conn, hello
+}
+
+func join(t *testing.T, ctx context.Context, base, room, key string) *websocket.Conn {
+	t.Helper()
+	conn := dial(t, ctx, base+"/relay/join/"+room, origin)
+	sendJSON(t, ctx, conn, Hello{Key: key})
+	return conn
+}
+
+func TestRelay(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	t.Run("relays between the display and its remotes", func(t *testing.T) {
+		base := serve(t, 4, time.Second)
+		display, hello := host(t, ctx, base, Hello{})
+		if hello.URL != origin+"/remote/#"+hello.Room+"."+hello.Key || !strings.HasPrefix(hello.QR, "data:image/svg+xml;base64,") {
+			t.Fatalf("hello = %+v", hello)
+		}
+		phone := join(t, ctx, base, hello.Room, hello.Key)
+		if n := readJSON[Count](t, ctx, display).Remotes; n != 1 {
+			t.Fatalf("remotes = %d; want 1", n)
+		}
+		if err := phone.Write(ctx, websocket.MessageBinary, []byte("action")); err != nil {
+			t.Fatal(err)
+		}
+		if got := readBinary(t, ctx, display); got != "action" {
+			t.Fatalf("display got %q", got)
+		}
+		if err := display.Write(ctx, websocket.MessageBinary, []byte("state")); err != nil {
+			t.Fatal(err)
+		}
+		if got := readBinary(t, ctx, phone); got != "state" {
+			t.Fatalf("phone got %q", got)
+		}
+		phone.Close(websocket.StatusNormalClosure, "")
+		if n := readJSON[Count](t, ctx, display).Remotes; n != 0 {
+			t.Fatalf("remotes = %d; want 0", n)
+		}
+	})
+
+	t.Run("refuses wrong keys and unknown rooms", func(t *testing.T) {
+		base := serve(t, 4, time.Second)
+		_, hello := host(t, ctx, base, Hello{})
+		if code := closed(t, ctx, join(t, ctx, base, hello.Room, "guess")); code != StatusBadKey {
+			t.Fatalf("wrong key closed with %d", code)
+		}
+		if code := closed(t, ctx, join(t, ctx, base, "nope", hello.Key)); code != StatusNoRoom {
+			t.Fatalf("unknown room closed with %d", code)
+		}
+	})
+
+	t.Run("caps remotes per room", func(t *testing.T) {
+		base := serve(t, 4, time.Second)
+		display, hello := host(t, ctx, base, Hello{})
+		for i := range maxRemotes {
+			join(t, ctx, base, hello.Room, hello.Key)
+			if n := readJSON[Count](t, ctx, display).Remotes; n != i+1 {
+				t.Fatalf("remotes = %d; want %d", n, i+1)
+			}
+		}
+		if code := closed(t, ctx, join(t, ctx, base, hello.Room, hello.Key)); code != StatusFull {
+			t.Fatalf("extra remote closed with %d", code)
+		}
+	})
+
+	t.Run("caps rooms", func(t *testing.T) {
+		base := serve(t, 1, time.Second)
+		host(t, ctx, base, Hello{})
+		conn := dial(t, ctx, base+"/relay/host", origin)
+		sendJSON(t, ctx, conn, Hello{})
+		if code := closed(t, ctx, conn); code != websocket.StatusTryAgainLater {
+			t.Fatalf("second room closed with %d", code)
+		}
+	})
+
+	t.Run("keeps the room while the display reconnects", func(t *testing.T) {
+		base := serve(t, 4, time.Second)
+		display, hello := host(t, ctx, base, Hello{})
+		phone := join(t, ctx, base, hello.Room, hello.Key)
+		readJSON[Count](t, ctx, display)
+		display.Close(websocket.StatusNormalClosure, "")
+		display, again := host(t, ctx, base, Hello{Key: hello.Key, Room: hello.Room})
+		if again.Room != hello.Room || again.Key != hello.Key {
+			t.Fatalf("resumed %+v; want room %s", again, hello.Room)
+		}
+		if err := phone.Write(ctx, websocket.MessageBinary, []byte("still here")); err != nil {
+			t.Fatal(err)
+		}
+		if got := readBinary(t, ctx, display); got != "still here" {
+			t.Fatalf("display got %q", got)
+		}
+	})
+
+	t.Run("closes remotes once the display is gone", func(t *testing.T) {
+		base := serve(t, 4, 10*time.Millisecond)
+		display, hello := host(t, ctx, base, Hello{})
+		phone := join(t, ctx, base, hello.Room, hello.Key)
+		readJSON[Count](t, ctx, display)
+		display.Close(websocket.StatusNormalClosure, "")
+		if code := closed(t, ctx, phone); code != StatusNoRoom {
+			t.Fatalf("remote closed with %d", code)
+		}
+	})
+
+	t.Run("refuses other sites", func(t *testing.T) {
+		base := serve(t, 4, time.Second)
+		if _, _, err := websocket.Dial(ctx, base+"/relay/host", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://evil.example"}}}); err == nil {
+			t.Fatal("cross-site display was accepted")
+		}
+	})
+}

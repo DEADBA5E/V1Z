@@ -76,8 +76,13 @@ export default defineConfig({
   build: {
     target: "es2022",
     assetsInlineLimit: 0,
-    rolldownOptions: { input: { main: path.join(__dirname, "index.html"), play: path.join(__dirname, "play/index.html") } },
+    rolldownOptions: { input: { main: path.join(__dirname, "index.html"), play: path.join(__dirname, "play/index.html"), remote: path.join(__dirname, "remote/index.html") } },
   },
   test: { environment: "node", include: ["src/**/*.test.ts"] },
-  server: { proxy: { "/library": { target: process.env.V1Z_SERVER ?? "http://127.0.0.1:8000", changeOrigin: true } } },
+  server: {
+    proxy: {
+      "/library": { target: process.env.V1Z_SERVER ?? "http://127.0.0.1:8000", changeOrigin: true },
+      "/relay": { target: process.env.V1Z_SERVER ?? "http://127.0.0.1:8000", ws: true },
+    },
+  },
 });

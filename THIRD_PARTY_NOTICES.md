@@ -335,6 +335,7 @@ license text.
 | github.com/cockroachdb/errors | v1.14.0 | Apache-2.0 |
 | github.com/cockroachdb/logtags | v0.0.0-20230118201751-21c54148d20b | Apache-2.0 |
 | github.com/cockroachdb/redact | v1.1.5 | Apache-2.0 |
+| github.com/coder/websocket | v1.8.17 | ISC |
 | github.com/doors-dev/doors | v0.19.5 | Apache-2.0 |
 | github.com/doors-dev/gox | v0.4.0 | MIT |
 | github.com/evanw/esbuild | v0.28.0 | MIT |

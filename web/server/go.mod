@@ -2,7 +2,11 @@ module github.com/DEADBA5E/V1Z/web/server
 
 go 1.27.3
 
-require github.com/cockroachdb/errors v1.14.0
+require (
+	github.com/cockroachdb/errors v1.14.0
+	github.com/coder/websocket v1.8.17
+	rsc.io/qr v0.2.0
+)
 
 require (
 	github.com/cockroachdb/logtags v0.0.0-20230118201751-21c54148d20b // indirect

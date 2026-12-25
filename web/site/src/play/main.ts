@@ -1,10 +1,12 @@
 import "@fontsource-variable/inter";
 import "./play.css";
-import { EMPTY, type Hud, Level, type Library, LocalController, Rotation, folderOf, loadLibrary, nameOf, reduce, trustedLibrary } from "@v1z/ui";
+import { EMPTY, type Hud, HudMode, Level, type Library, LocalController, Rotation, folderOf, nameOf, reduce } from "@v1z/ui";
 import { type Art, asPng, fingerprint, isImage, Playlist } from "./art";
 import { AudioInput, CHOOSE_FILES, FILE_SOURCE } from "./audio";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
 import { Renderer, supported } from "./renderer";
+import { loadPlayable } from "../playable";
+import { Remote } from "./remote";
 import { Rings } from "./rings";
 
 const IDLE_MS = 3000;
@@ -27,6 +29,9 @@ const scope = document.querySelector("v1z-scope")!;
 const playing = document.querySelector("v1z-now")!;
 const files = $<HTMLInputElement>("[data-slot=files]");
 const images = $<HTMLInputElement>("[data-slot=images]");
+const pair = $("[data-slot=pair]");
+const join = document.querySelector("v1z-join")!;
+const pairStatus = $("[data-slot=pair-status]");
 const stacked = matchMedia("(max-width: 720px) and (orientation: portrait), (min-width: 900px)");
 
 const setStatus = (s: string) => {
@@ -59,10 +64,12 @@ function announce(preset: string) {
 announce.timer = 0 as ReturnType<typeof setTimeout> | number;
 
 const mode = () => play.dataset.mode as Mode;
+let modeChanged = (_: Mode) => {};
 
 function setMode(next: Mode) {
   if (next === mode()) return;
   play.dataset.mode = next;
+  modeChanged(next);
   const full = next === "full";
   if (full && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
   if (!full && !document.fullscreenElement && play.requestFullscreen) void play.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
@@ -162,6 +169,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       audio_sources: audio.sources,
       auto_switch: rotation.auto,
       engine: "MilkDrop 2.25c · WebGPU",
+      mode: mode() as HudMode,
       output: `${renderer.scene[0]}x${renderer.scene[1]}`,
       palettes: renderer.palettes(),
       presets: lib.presets.length,
@@ -184,6 +192,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
           c.update({ auto_switch: rotation.auto });
         },
         "audio.source": () => chooseAudio(action.value as string),
+        "hud.mode": () => MODES.includes(action.value as Mode) && setMode(action.value as Mode),
         "art.next": () => {
           playlist.next();
           c.update({ art_follow: false });
@@ -196,6 +205,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       c.update(patch);
       renderer.look(c.state);
       web.set(c.state.web);
+      hud.style.opacity = c.state.hud_opacity > 0 && c.state.hud_opacity < 1 ? String(c.state.hud_opacity) : "";
       if (action.action === "art.enabled" || action.action === "art.follow") showArt();
     },
   );
@@ -235,6 +245,23 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     }
     return t ? { ...EMPTY.now, title: t.title, artist: t.artist, album: t.album, art: cover.url } : EMPTY.now;
   };
+  modeChanged = (m) => controller.update({ mode: m as HudMode });
+  const remote = new Remote(controller, (s) => ({ ...s, now: { ...s.now, art: "" }, audio_sources: s.audio_sources.filter((a) => a.id !== CHOOSE_FILES) }));
+  const paintPair = () => {
+    join.hidden = !remote.qr;
+    if (remote.qr) join.setAttribute("qr", remote.qr);
+    const n = remote.remotes;
+    pairStatus.textContent = !remote.qr ? "Opening a room…" : n ? `${n} phone${n > 1 ? "s" : ""} connected.` : "Scan with your phone's camera to control this screen.";
+  };
+  remote.onChange = paintPair;
+  const togglePair = (open = pair.hidden) => {
+    pair.hidden = !open;
+    if (open) {
+      remote.start();
+      paintPair();
+    }
+  };
+  join.controller = controller;
   hud.controller = controller;
   mini.controller = controller;
   scope.controller = controller;
@@ -318,9 +345,13 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
 
   const actions: Record<string, () => unknown> = {
     images: () => images.click(),
+    remote: () => togglePair(),
     compact: () => setMode("compact"),
     full: () => setMode("full"),
   };
+  pair.addEventListener("click", (e) => {
+    if ((e.target as HTMLElement).closest("[data-action=pair-close]")) togglePair(false);
+  });
   for (const slot of ["hud", "mini"]) {
     $(`[data-slot=${slot}]`).addEventListener("click", (e) => {
       const action = (e.target as HTMLElement).closest<HTMLElement>("[data-action]")?.dataset.action;
@@ -333,7 +364,8 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     const target = e.composedPath()[0];
     const typing = target instanceof HTMLInputElement || target instanceof HTMLSelectElement;
     if (e.key === "Escape") {
-      if (picker.isOpen) picker.close();
+      if (!pair.hidden) togglePair(false);
+      else if (picker.isOpen) picker.close();
       return;
     }
     if (typing) return;
@@ -349,6 +381,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       l: () => controller.send({ action: "web.enabled", value: !controller.state.web }),
       a: () => controller.send({ action: "preset.auto", value: !controller.state.auto_switch }),
       n: () => audio.next(1),
+      r: () => togglePair(),
       "/": () => picker.open(true),
     };
     const run = keys[e.key];
@@ -385,13 +418,6 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   void (known.has(initial) ? go(initial) : random());
 }
 
-async function loadPlayable(all: boolean): Promise<{ lib: Library; every: Set<string> }> {
-  const [full, trusted] = await Promise.all([
-    loadLibrary(),
-    all ? [] : fetch(`${import.meta.env.BASE_URL}milkdrop/trusted.json`).then((r) => (r.ok ? (r.json() as Promise<unknown>) : [])).then((t) => (Array.isArray(t) ? (t as string[]) : []), () => []),
-  ]);
-  return { lib: trustedLibrary(full, trusted), every: new Set(full.presets) };
-}
 
 start().catch((e) => {
   console.error(e);
