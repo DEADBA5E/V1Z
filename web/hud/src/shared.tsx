@@ -34,7 +34,7 @@ export function hubController(conn: Connection): Controller {
 
 export function SharedHud(props: { conn: Connection; shape: Shape; class?: string; picker?: boolean }) {
   const controller = hubController(props.conn);
-  const [library] = createResource<Library | undefined>(() => (props.picker ? loadLibrary().catch(() => undefined) : Promise.resolve(undefined)));
+  const [library] = createResource<Library | undefined>(() => (props.picker ? loadLibrary(undefined, new URLSearchParams(location.search).has("all")).catch(() => undefined) : Promise.resolve(undefined)));
   let picker: PresetPicker | undefined;
   let hud!: Hud;
   createEffect(() => {

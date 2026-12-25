@@ -1,9 +1,9 @@
 use axum::Router;
-use axum::extract::{Path as UrlPath, State};
+use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -15,6 +15,7 @@ pub struct Files {
     pub milkdrop_data: PathBuf,
     pub milkdrop_textures: PathBuf,
     pub presets: PathBuf,
+    pub hidden: HashSet<String>,
     pub art: Vec<PathBuf>,
 }
 
@@ -77,9 +78,15 @@ fn inside(root: &Path, rel: &str) -> Option<PathBuf> {
     (segments && Path::new(rel).components().all(|c| matches!(c, std::path::Component::Normal(_)))).then(|| root.join(rel))
 }
 
-async fn index(State(files): State<Arc<Files>>) -> Response {
+fn visible(presets: Vec<String>, hidden: &HashSet<String>) -> Vec<String> {
+    let shown: Vec<String> = presets.iter().filter(|p| !hidden.contains(*p)).cloned().collect();
+    if shown.is_empty() { presets } else { shown }
+}
+
+async fn index(State(files): State<Arc<Files>>, Query(q): Query<HashMap<String, String>>) -> Response {
     let root = files.presets.clone();
-    match tokio::task::spawn_blocking(move || preset_index(&root)).await {
+    let all = q.contains_key("all");
+    match tokio::task::spawn_blocking(move || preset_index(&root)).await.map(|p| if all { p } else { visible(p, &files.hidden) }) {
         Ok(presets) => Json(serde_json::json!({ "presets": presets, "textures": [] })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
@@ -171,6 +178,20 @@ mod tests {
         std::os::unix::fs::symlink(&dir, dir.join("Folder/loop")).unwrap();
         assert_eq!(preset_index(&dir), ["Folder/c", "a", "b"]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn hides_skipped_presets() {
+        let all = || ["Folder/c", "a", "b"].map(String::from).to_vec();
+        for (name, hidden, want) in [
+            ("nothing hidden", vec![], vec!["Folder/c", "a", "b"]),
+            ("some hidden", vec!["a", "Folder/c"], vec!["b"]),
+            ("unknown name", vec!["z"], vec!["Folder/c", "a", "b"]),
+            ("all hidden shows everything", vec!["Folder/c", "a", "b"], vec!["Folder/c", "a", "b"]),
+        ] {
+            let hidden: HashSet<String> = hidden.into_iter().map(String::from).collect();
+            assert_eq!(visible(all(), &hidden), want, "{name}");
+        }
     }
 
     #[test]

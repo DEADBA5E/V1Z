@@ -23,6 +23,10 @@ impl Avoid {
         let file: File = serde_json::from_slice(&std::fs::read(path)?)?;
         Ok(Self { tags: file.presets, skip })
     }
+
+    pub fn hidden(&self) -> std::collections::HashSet<String> {
+        self.tags.iter().filter(|(_, t)| t.iter().any(|t| self.skip.contains(t))).map(|(name, _)| name.clone()).collect()
+    }
 }
 
 pub struct Sound {

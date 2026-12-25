@@ -83,6 +83,9 @@ func TestHandler(t *testing.T) {
 				if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != tc.location {
 					t.Fatalf("got %d %q; want %d %q", rec.Code, rec.Header().Get("Location"), http.StatusMovedPermanently, tc.location)
 				}
+				if rec.Header().Get("Cache-Control") != "private, max-age=86400" || rec.Header().Get("Vary") != "X-Forwarded-Host" {
+					t.Fatalf("Cache-Control %q, Vary %q; want a private response that varies on X-Forwarded-Host", rec.Header().Get("Cache-Control"), rec.Header().Get("Vary"))
+				}
 			})
 		}
 	})

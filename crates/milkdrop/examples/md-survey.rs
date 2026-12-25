@@ -604,12 +604,22 @@ fn main() -> anyhow::Result<()> {
         .collect();
     let current = a.out.with_extension("current");
     let mut out = std::fs::OpenOptions::new().create(true).append(true).open(&a.out)?;
+    let retried = a.out.with_extension("retried");
+    let mut retry = None;
     if let Ok(crashed) = std::fs::read_to_string(&current)
         && !crashed.is_empty()
         && !done.contains(&crashed)
     {
-        writeln!(out, "{}", serde_json::to_string(&Record::failed(crashed.clone(), "crashed", "the survey process died on this preset".into()))?)?;
-        todo.retain(|p| rel(p) != crashed);
+        if std::fs::read_to_string(&retried).is_ok_and(|r| r == crashed) {
+            writeln!(out, "{}", serde_json::to_string(&Record::failed(crashed.clone(), "crashed", "the survey process died on this preset twice".into()))?)?;
+            todo.retain(|p| rel(p) != crashed);
+        } else {
+            retry = Some(crashed.clone());
+            if let Some(i) = todo.iter().position(|p| rel(p) == crashed) {
+                let p = todo.remove(i);
+                todo.insert(0, p);
+            }
+        }
     }
     todo.retain(|p| !done.contains(&rel(p)));
     if let Some(d) = &a.posters {
@@ -635,6 +645,9 @@ fn main() -> anyhow::Result<()> {
     for (i, p) in todo.iter().enumerate() {
         let name = rel(p);
         std::fs::write(&current, &name)?;
+        if retry.as_ref() == Some(&name) {
+            std::fs::write(&retried, &name)?;
+        }
         let rec = s.run(&a, p, name.clone()).unwrap_or_else(|e| Record::failed(name.clone(), "render-failed", format!("{e:#}")));
         writeln!(out, "{}", serde_json::to_string(&rec)?)?;
         out.flush()?;
