@@ -151,7 +151,9 @@ export class AudioInput {
   }
 
   private begin(id: string) {
+    const ended = this.track && id !== FILE_SOURCE;
     this.release();
+    if (ended) this.onChange?.();
     this.wanted = id;
     return ++this.generation;
   }

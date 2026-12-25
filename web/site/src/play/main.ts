@@ -1,6 +1,6 @@
 import "@fontsource-variable/inter";
 import "./play.css";
-import { EMPTY, type Hud, Level, type Library, LocalController, Rotation, folderOf, loadLibrary, nameOf, reduce, trackKey, trustedLibrary } from "@v1z/ui";
+import { EMPTY, type Hud, Level, type Library, LocalController, Rotation, folderOf, loadLibrary, nameOf, reduce, trustedLibrary } from "@v1z/ui";
 import { type Art, asPng, fingerprint, isImage, Playlist } from "./art";
 import { AudioInput, CHOOSE_FILES, FILE_SOURCE } from "./audio";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
@@ -272,7 +272,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   setInterval(() => {
     const before = rotation.onTrack;
     const now = performance.now();
-    if (rotation.due(now, audio.track?.file ?? trackKey(controller.state.now))) {
+    if (rotation.due(now, audio.track?.file)) {
       rotation.switched(now);
       void random();
     }
