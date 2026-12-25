@@ -4,6 +4,7 @@ export interface Art {
   name: string;
   label: string;
   bytes(): Promise<Uint8Array>;
+  passing?: boolean;
 }
 
 const IMAGE = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;

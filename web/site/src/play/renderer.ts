@@ -51,6 +51,7 @@ export class Renderer implements Layer {
   private frames = 0;
   private artwork = new Map<string, Promise<void>>();
   private shown = "";
+  private presented = "";
   private fps = 0;
   private started = performance.now();
   private loaded = "";
@@ -107,6 +108,7 @@ export class Renderer implements Layer {
     const viz = this.viz;
     if (!viz) return false;
     this.shown = name;
+    this.presented = "";
     let added = this.artwork.get(name);
     if (!added) {
       added = bytes().then((b) => viz.add_artwork(name, b));
@@ -115,6 +117,18 @@ export class Renderer implements Layer {
     }
     await added;
     return this.shown === name && viz.show_artwork(name);
+  }
+
+  async present(name: string, bytes: () => Promise<Uint8Array>): Promise<boolean> {
+    const viz = this.viz;
+    if (!viz) return false;
+    if (this.presented === name) return true;
+    this.shown = name;
+    const b = await bytes();
+    if (this.shown !== name) return false;
+    viz.present_artwork(name, b);
+    this.presented = name;
+    return true;
   }
 
   async load(preset: string): Promise<boolean> {

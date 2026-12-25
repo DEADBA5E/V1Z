@@ -203,14 +203,14 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     const t = audio.track;
     const picture = t?.picture;
     if (!t || !picture) return undefined;
-    return { name: `track:${fingerprint(picture.data)}`, label: [t.title, t.artist].filter(Boolean).join(" · "), bytes: () => asPng(new Blob([picture.data as BlobPart], { type: picture.mime })) };
+    return { name: `track:${fingerprint(picture.data)}`, passing: true, label: [t.title, t.artist].filter(Boolean).join(" · "), bytes: () => asPng(new Blob([picture.data as BlobPart], { type: picture.mime })) };
   };
   const showArt = () => {
     if (controller.state.art_follow && audio.track && !audio.track.tagged) return;
     const art = (controller.state.art_follow && trackArt()) || playlist.current;
     if (art.label !== controller.state.art_image) controller.update({ art_image: art.label });
     if (!controller.state.art) return;
-    renderer.show(art.name, art.bytes).catch((e) => {
+    (art.passing ? renderer.present(art.name, art.bytes) : renderer.show(art.name, art.bytes)).catch((e) => {
       if (art === playlist.current) return fail(e);
       console.warn(`art: ${art.label}: ${e}`);
       controller.update({ art_image: playlist.current.label });
