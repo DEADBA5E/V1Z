@@ -197,6 +197,8 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     if (picked.length) audio.play(picked).catch(fail);
     else controller.update({});
   });
+  files.addEventListener("cancel", () => controller.update({}));
+  audio.onError = fail;
   addEventListener("dragover", (e) => {
     if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
   });

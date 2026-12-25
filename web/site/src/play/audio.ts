@@ -8,6 +8,11 @@ const GROOVE_SOURCE = "groove";
 const TAB_SOURCE = "tab";
 const MIC_PREFIX = "mic:";
 
+function recording() {
+  const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = "play-and-record";
+}
+
 export interface Track {
   title: string;
   artist: string;
@@ -15,6 +20,7 @@ export interface Track {
 
 export class AudioInput {
   onChange?: () => void;
+  onError?: (e: unknown) => void;
   source = PULSE_SOURCE;
   label = TEST_PULSE;
   track?: Track;
@@ -60,12 +66,14 @@ export class AudioInput {
         if (!this.current(turn)) return;
         name = "Demo beat";
       } else if (id === TAB_SOURCE) {
+        recording();
         const stream = await this.tab();
         if (!this.keep(turn, stream)) return;
         this.capture(stream);
         name = "Tab audio";
       } else if (id.startsWith(MIC_PREFIX)) {
         const deviceId = id.slice(MIC_PREFIX.length);
+        recording();
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...CLEAN, channelCount: 2, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } });
         if (!this.keep(turn, stream)) return;
         this.capture(stream);
@@ -98,7 +106,10 @@ export class AudioInput {
     player.addEventListener("error", () => {
       if (this.player !== player) return;
       console.warn(`audio: can't play ${this.files[this.playing]?.name}`);
-      if (++this.failures < this.files.length) this.next(1);
+      if (++this.failures < this.files.length) return this.next(1);
+      this.release();
+      this.set(PULSE_SOURCE, TEST_PULSE);
+      this.onError?.(new Error(this.files.length > 1 ? "This browser can't play any of those files." : "This browser can't play that file."));
     });
     player.addEventListener("playing", () => (this.failures = 0));
     this.player = player;
@@ -106,13 +117,13 @@ export class AudioInput {
     this.node.connect(ctx.destination);
     this.connect(this.node);
     await ctx.resume();
-    if (this.current(turn)) await this.load();
+    if (this.current(turn)) this.load();
   }
 
   next(by: number) {
     if (!this.player || !this.files.length) return;
     this.playing = (this.playing + by + this.files.length) % this.files.length;
-    void this.load().catch((e) => console.warn(`audio: ${e}`));
+    this.load();
   }
 
   private begin(id: string) {
@@ -141,14 +152,16 @@ export class AudioInput {
     return [l, r];
   }
 
-  private async load() {
+  private load() {
     const file = this.files[this.playing];
     URL.revokeObjectURL(this.url);
     this.url = URL.createObjectURL(file);
     this.player!.src = this.url;
     this.track = { title: file.name.replace(/\.[^.]+$/, ""), artist: "" };
     this.set(FILE_SOURCE, file.name);
-    await this.player!.play();
+    this.player!.play().catch((e: unknown) => {
+      if (e instanceof DOMException && e.name === "NotAllowedError") this.onError?.(e);
+    });
   }
 
   private read(a: AnalyserNode, n: number) {

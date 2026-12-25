@@ -118,6 +118,7 @@ export async function startViz(canvas: HTMLCanvasElement, conn: HubSocket, view:
   let loaded = "";
   let pending: string | undefined;
   const loadPreset = async (name: string) => {
+    if (name === loaded) pending = undefined;
     if (!name || name === loaded || name === pending) return;
     pending = name;
     try {
