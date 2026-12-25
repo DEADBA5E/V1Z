@@ -140,7 +140,7 @@ export class AudioInput {
     this.node = ctx.createMediaElementSource(player);
     this.node.connect(ctx.destination);
     this.connect(this.node);
-    await ctx.resume();
+    void ctx.resume();
     if (this.current(turn)) this.load();
   }
 
@@ -185,7 +185,7 @@ export class AudioInput {
     this.track = { title: file.name.replace(/\.[^.]+$/, ""), artist: "", album: "", file: key, tagged: false };
     void tagsOf(file).then((tags) => {
       if (this.track?.file !== key) return;
-      this.track = { ...this.track, ...tags, title: tags.title ?? this.track.title, tagged: true };
+      this.track = { ...this.track, ...tags, title: tags.title ?? this.track.title, artist: tags.artist ?? "", album: tags.album ?? "", tagged: true };
       this.onChange?.();
     });
     this.set(FILE_SOURCE, file.name);
