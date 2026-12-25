@@ -141,8 +141,8 @@ func TestPeer(t *testing.T) {
 		total.Store(totalBytes)
 		light, heavy := newPeer(conn, &total), newPeer(conn, &total)
 		light.send(websocket.MessageBinary, make([]byte, fairBytes/2))
-		heavy.queued = fairBytes
-		heavy.send(websocket.MessageBinary, []byte("x"))
+		heavy.queued = fairBytes / 2
+		heavy.send(websocket.MessageBinary, make([]byte, fairBytes))
 		select {
 		case <-light.done:
 			t.Fatal("dropped a peer with almost nothing queued")
@@ -215,7 +215,17 @@ func TestRelay(t *testing.T) {
 
 	t.Run("caps rooms", func(t *testing.T) {
 		base := serve(t, 1, time.Second)
-		host(t, ctx, base, Hello{})
+		gone, _ := host(t, ctx, base, Hello{})
+		gone.Close(websocket.StatusNormalClosure, "")
+		for {
+			conn := dial(t, ctx, base+"/relay/host", origin)
+			sendJSON(t, ctx, conn, Hello{})
+			if _, _, err := conn.Read(ctx); err == nil {
+				break
+			} else if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
+				t.Fatalf("waiting for the empty room to go: %v", err)
+			}
+		}
 		conn := dial(t, ctx, base+"/relay/host", origin)
 		sendJSON(t, ctx, conn, Hello{})
 		if code := closed(t, ctx, conn); code != websocket.StatusTryAgainLater {

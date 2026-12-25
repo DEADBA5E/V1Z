@@ -59,7 +59,7 @@ export class Join extends Bound {
 
   protected paint() {
     const qr = this.getAttribute("qr") ?? "/api/qr.svg";
-    if (this.img.getAttribute("src") !== qr) this.img.src = qr;
+    if (!this.hidden && this.img.getAttribute("src") !== qr) this.img.src = qr;
     this.url.textContent = (this.ctl?.state.url ?? "").replace(/\/$/, "");
   }
 }

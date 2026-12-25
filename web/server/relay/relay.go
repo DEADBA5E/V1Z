@@ -106,7 +106,7 @@ func (p *peer) send(kind websocket.MessageType, data []byte) {
 	if p.shut {
 		return
 	}
-	if p.queued+n > peerBytes || (p.total.Load()+n > totalBytes && p.queued >= fairBytes) {
+	if p.queued+n > peerBytes || (p.total.Load()+n > totalBytes && p.queued+n > fairBytes) {
 		p.close(websocket.StatusTryAgainLater, "too slow")
 		return
 	}
@@ -335,6 +335,10 @@ func (r *Relay) detach(rm *room, host *peer) {
 		return
 	}
 	rm.host = nil
+	if len(rm.remotes) == 0 {
+		delete(r.rooms, rm.id)
+		return
+	}
 	rm.expire = time.AfterFunc(r.grace, func() { r.end(rm) })
 }
 
