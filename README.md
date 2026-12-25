@@ -138,6 +138,11 @@ switches to it when it appears if it isn't connected yet. On Linux, input
 capture builds against ALSA, so install its headers first
 (`sudo apt install libasound2-dev`).
 
+In /play, the phone button (or R) shows a QR code. Scanning it opens
+/remote on the phone, which controls that screen through a private room the
+site server relays. The room lasts while the page is open, and survives a
+reload. `site-dev` relays through the server at `V1Z_SERVER`.
+
 ### Windows
 
 Windows 11 with [Git](https://git-scm.com), [Node](https://nodejs.org),

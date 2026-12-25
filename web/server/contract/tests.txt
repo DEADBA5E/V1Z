@@ -39,3 +39,17 @@ github.com/DEADBA5E/V1Z/web/server/library
       thumbnail
       uppercase preset extension
       uppercase thumbnail extension
+github.com/DEADBA5E/V1Z/web/server/relay
+  TestPeer
+    drops a peer once a megabyte is waiting
+    over the relay's total, drops only peers with a backlog
+  TestRelay
+    brings a room back after a restart
+    caps remotes per room
+    caps rooms
+    closes remotes once the display is gone
+    frees a room once its display and phones have left
+    keeps the room while the display reconnects
+    refuses other sites
+    refuses wrong keys and unknown rooms
+    relays between the display and its remotes

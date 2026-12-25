@@ -1,5 +1,5 @@
 import { type Controller, HudMode, type Hud, loadLibrary, MODES, overlay, type PresetPicker } from "@v1z/ui";
-import { HubSocket, hubUrl } from "./socket";
+import { HubSocket, hubUrl, msgpack } from "./socket";
 import { onAudio, startViz, type VizView } from "./viz";
 import "./style.css";
 
@@ -12,7 +12,7 @@ const root = document.getElementById("root")!;
 document.documentElement.classList.toggle("display", display);
 document.documentElement.classList.toggle("viz", viz);
 
-const conn = new HubSocket(hubUrl(), viz ? null : display ? { rate: 60, points: 256 } : { rate: 30, points: 128 }, viz ? onAudio : undefined);
+const conn = new HubSocket(hubUrl(), msgpack, viz ? { audio: onAudio } : { subscribe: display ? { rate: 60, points: 256 } : { rate: 30, points: 128 } });
 const vizView: VizView = { status: "loading renderer", local: {}, changed: () => ctl.refresh() };
 const ctl = overlay(conn, () => vizView.local);
 

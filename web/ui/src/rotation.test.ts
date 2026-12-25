@@ -14,6 +14,10 @@ describe("Rotation", () => {
     expect(r.due(s(502))).toBe(false);
     expect(r.due(s(531))).toBe(false);
     expect(r.due(s(533))).toBe(true);
+    r.switched(s(533));
+    expect(r.due(s(534), "d")).toBe(true);
+    expect(r.due(s(535))).toBe(false);
+    expect(r.due(s(536), "d")).toBe(false);
     r.auto = false;
     expect(r.due(s(600), "c")).toBe(false);
     r.auto = true;

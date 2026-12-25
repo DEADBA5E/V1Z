@@ -36,13 +36,14 @@ const joinCss = sheet(`
 .join {
   display: inline-flex; flex-direction: column; align-items: center; gap: 0.4vh; padding: 0.6vh;
   border-radius: 6px; border: 1px solid var(--line); background: rgb(10 12 20 / 0.6);
-  font: 1.1vh/1.2 var(--mono);
+  font: var(--v1z-join-font, 1.1vh/1.2) var(--mono);
 }
-img { width: 8vh; height: 8vh; border-radius: 3px; }
+img { width: var(--v1z-qr, 8vh); height: var(--v1z-qr, 8vh); border-radius: 3px; }
+span { max-width: var(--v1z-join-width, none); overflow-wrap: anywhere; }
 `);
 
 export class Join extends Bound {
-  static observedAttributes = ["qr"];
+  static observedAttributes = ["qr", "hidden"];
 
   private img = el("img", { alt: "" });
   private url = el("span");
@@ -58,7 +59,7 @@ export class Join extends Bound {
 
   protected paint() {
     const qr = this.getAttribute("qr") ?? "/api/qr.svg";
-    if (this.img.getAttribute("src") !== qr) this.img.src = qr;
+    if (!this.hidden && this.img.getAttribute("src") !== qr) this.img.src = qr;
     this.url.textContent = (this.ctl?.state.url ?? "").replace(/\/$/, "");
   }
 }
@@ -183,7 +184,7 @@ export class Panel extends Bound {
   private grade = fader("Grade", 0, (v) => this.send({ action: "art.grade", value: v }));
   private opacity = fader("HUD opacity", 0.1, (v) => this.send({ action: "hud.opacity", value: v }));
   private logs = child<Logs>("v1z-logs");
-  private join = child("v1z-join");
+  private join = Object.assign(child("v1z-join"), { hidden: true });
 
   constructor() {
     super(panelCss);

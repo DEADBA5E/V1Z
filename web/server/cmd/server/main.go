@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/DEADBA5E/V1Z/web/server/library"
+	"github.com/DEADBA5E/V1Z/web/server/relay"
 	"github.com/cockroachdb/errors"
 )
 
@@ -34,11 +35,15 @@ func main() {
 	librarySum := flag.String("library-sha256", library.CreamOfTheCrop.SHA256, "preset library zip checksum")
 	canonical := flag.String("canonical", "https://deadv1z.com", "origin that -redirect-from hosts are sent to")
 	from := flag.String("redirect-from", "vizlab.app,www.vizlab.app,www.deadv1z.com", "comma-separated hosts to redirect to -canonical")
+	origins := flag.String("remote-origins", "deadv1z.com,localhost:*,127.0.0.1:*", "comma-separated page hosts allowed to open phone remote rooms")
+	rooms := flag.Int("remote-rooms", 1000, "most phone remote rooms open at once")
 	flag.Parse()
 
 	lib := library.New(*data, library.Source{SHA256: *librarySum, URL: *libraryURL}, &http.Client{Timeout: 10 * time.Minute})
 	defer lib.Close()
-	server := &http.Server{Addr: *addr, Handler: redirect(*canonical, strings.Split(*from, ","), handler(os.DirFS(*site), lib)), ReadHeaderTimeout: 10 * time.Second}
+	remote := relay.New(strings.Split(*origins, ","), *rooms, 2*time.Minute)
+	server := &http.Server{Addr: *addr, Handler: redirect(*canonical, strings.Split(*from, ","), handler(os.DirFS(*site), lib, remote)), ReadHeaderTimeout: 10 * time.Second}
+	server.RegisterOnShutdown(remote.Close)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -58,9 +63,11 @@ func main() {
 	<-stopped
 }
 
-func handler(site fs.FS, lib http.Handler) http.Handler {
+func handler(site fs.FS, lib http.Handler, remote *relay.Relay) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /library/", http.StripPrefix("/library", lib))
+	mux.HandleFunc("GET /relay/host", remote.Host)
+	mux.HandleFunc("GET /relay/join/{room}", remote.Join)
 	files := http.FileServerFS(pages{site})
 	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		files.ServeHTTP(&cacheWriter{ResponseWriter: w, value: cacheControl(r.URL.Path)}, r)

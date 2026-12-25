@@ -9,6 +9,7 @@ export interface Art {
 
 const IMAGE = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
 const MAX_SIDE = 1024;
+const THUMB_SIDE = 160;
 
 export const isImage = (f: File) => f.type.startsWith("image/") || IMAGE.test(f.name);
 
@@ -21,6 +22,21 @@ export async function asPng(image: Blob): Promise<Uint8Array> {
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   return new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+}
+
+export async function thumbnail(image: Blob, side = THUMB_SIDE): Promise<string> {
+  const bitmap = await createImageBitmap(image).catch(() => undefined);
+  if (!bitmap) return "";
+  const crop = Math.min(bitmap.width, bitmap.height);
+  const canvas = new OffscreenCanvas(side, side);
+  const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bitmap, (bitmap.width - crop) / 2, (bitmap.height - crop) / 2, crop, crop, 0, 0, side, side);
+  bitmap.close();
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.8 })).arrayBuffer());
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return `data:image/jpeg;base64,${btoa(binary)}`;
 }
 
 export function fingerprint(b: Uint8Array): string {

@@ -33,13 +33,14 @@ impl Avoid {
 pub struct Rotation {
     pub auto: bool,
     pub switch_seconds: f32,
+    heard: Option<String>,
     last_switch: Instant,
     track: Option<String>,
 }
 
 impl Rotation {
     pub fn new(switch_seconds: f32, now: Instant) -> Self {
-        Self { auto: true, switch_seconds, last_switch: now, track: None }
+        Self { auto: true, switch_seconds, heard: None, last_switch: now, track: None }
     }
 
     pub fn switched(&mut self, now: Instant) {
@@ -51,11 +52,14 @@ impl Rotation {
     }
 
     pub fn due(&mut self, now: Instant, track: Option<&str>) -> bool {
-        let changed = track.is_some() && self.track.as_deref() != track;
+        let changed = track.is_some() && self.heard.as_deref() != track;
         if track.is_none() && self.track.is_some() {
             self.last_switch = now;
         }
         self.track = track.map(Into::into);
+        if self.track.is_some() {
+            self.heard.clone_from(&self.track);
+        }
         if !self.auto {
             return false;
         }
@@ -387,6 +391,10 @@ mod tests {
         assert!(!r.due(later(502), None), "the timer restarts when now-playing goes away");
         assert!(!r.due(later(531), None));
         assert!(r.due(later(533), None), "then switches on the timer");
+        r.switched(later(533));
+        assert!(r.due(later(534), Some("d")));
+        assert!(!r.due(later(535), None));
+        assert!(!r.due(later(536), Some("d")), "the same track after a dropout keeps its preset");
         r.auto = false;
         assert!(!r.due(later(600), Some("c")));
         r.auto = true;

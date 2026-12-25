@@ -29,11 +29,19 @@
         <v1z-now slot="title"></v1z-now>
         <button type="button" slot="art" data-action="images" title="Add your own images">Add…</button>
         <v1z-scope slot="tune"></v1z-scope>
+        <button type="button" slot="actions" data-action="remote" aria-label="Phone remote" title="Control this screen from your phone (R)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M11 17.5h2" /></svg>
+        </button>
         <button type="button" slot="actions" data-action="compact" aria-label="Full screen" title="Full screen (F)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
         </button>
       </v1z-hud>
       <v1z-picker id="picker" data-slot="picker"></v1z-picker>
+      <div class="pair" data-slot="pair" role="dialog" aria-label="Phone remote" hidden>
+        <v1z-join data-slot="join" hidden></v1z-join>
+        <p data-slot="pair-status">Opening a room…</p>
+        <button type="button" data-action="pair-close">Done</button>
+      </div>
       <input type="file" accept="audio/*" multiple hidden data-slot="files" />
       <input type="file" accept="image/*" multiple hidden data-slot="images" />
     </main>
