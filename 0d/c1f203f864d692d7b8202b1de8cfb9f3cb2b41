@@ -1,0 +1,30 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "f2a9a7b55477da72bd58ba52036cc6ffea0fd406",
+  "cost_usd": 1.6924714000000003,
+  "findings": [
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 143,
+      "message": "play() releases the current source, then awaits ctx.resume() before load(). A file drop is not a user-activation event in the HTML spec, so if dropping tracks is the first thing a visitor does, resume() can stay pending under autoplay policy. Nothing then loads, and no error or 'blocked' message appears. Call load() without waiting on resume(), or report when the context stays suspended.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 186,
+      "message": "clean() returns undefined for blank frames, so readTags can yield an own `artist: undefined` or `album: undefined` key. Spreading tags over the track then replaces the \"\" defaults with undefined, despite Track typing them as strings. now.ts sets `this.artist.title = n.artist`, so a file with an empty artist tag shows the tooltip \"undefined\". Default artist and album as is already done for title.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/renderer.ts",
+      "line": 139,
+      "message": "The show/present/restore ordering is the fix for late playlist images replacing a track's cover, but no test covers it. It depends on how shown, presented and cover interleave with add_artwork auto-selecting the first image, so a regression would go unnoticed. Add a test with a fake Viz that resolves the playlist image after present().",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds live audio sources, per-track preset switching, artwork and file tags to /play and the apps, and moves the HUD to shared web components. I found no blocking defects by reading the code (nothing was built or run); there are two small edge cases in /play and one test gap.",
+  "tree": "0dc1f203f864d692d7b8202b1de8cfb9f3cb2b41",
+  "version": 1
+}
