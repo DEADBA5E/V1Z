@@ -51,6 +51,7 @@ pub struct Pcm {
     connected: AtomicBool,
     generation: AtomicU64,
     name: Mutex<String>,
+    wanted: Mutex<Option<String>>,
     recorder: PathBuf,
     hub: Arc<Hub>,
 }
@@ -98,33 +99,26 @@ impl Pcm {
             connected: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             name: Mutex::new(String::new()),
+            wanted: Mutex::new(device.map(Into::into)),
             recorder,
             hub,
         });
         let sources = pcm.scan();
-        let initial = match device {
-            Some(wanted) => {
-                let needle = wanted.to_lowercase();
-                match sources.iter().find(|s| s.id.starts_with("input:") && s.name.to_lowercase().contains(&needle)) {
-                    Some(s) => Source::parse(&s.id, &pcm.recorder),
-                    None => {
-                        let inputs: Vec<&str> = sources.iter().filter(|s| s.id.starts_with("input:")).map(|s| s.name.as_str()).collect();
-                        pcm.hub.log("audio", Level::Warn, format!("no input device matches {wanted:?} (inputs: {})", inputs.join(", ")));
-                        None
-                    }
-                }
+        if !pcm.pick_wanted(&sources) {
+            if let Some(wanted) = device {
+                let inputs: Vec<&str> = sources.iter().filter(|s| s.id.starts_with("input:")).map(|s| s.name.as_str()).collect();
+                pcm.hub.log("audio", Level::Warn, format!("no input device matches {wanted:?} yet (inputs: {}); switching to it once it appears", inputs.join(", ")));
             }
-            None => None,
-        };
-        let initial = initial.unwrap_or_else(|| if cfg!(unix) { Source::Recorder(pcm.recorder.clone()) } else { Source::Loopback });
-        pcm.select(initial);
+            pcm.select(if cfg!(unix) { Source::Recorder(pcm.recorder.clone()) } else { Source::Loopback });
+        }
         let me = pcm.clone();
         std::thread::Builder::new()
             .name("audio-scan".into())
             .spawn(move || {
                 loop {
                     std::thread::sleep(RESCAN);
-                    me.scan();
+                    let sources = me.scan();
+                    me.pick_wanted(&sources);
                 }
             })
             .expect("spawn audio scan thread");
@@ -132,6 +126,7 @@ impl Pcm {
     }
 
     pub fn choose(self: &Arc<Self>, id: &str) {
+        self.wanted.lock().unwrap().take();
         match Source::parse(id, &self.recorder) {
             Some(source) => self.select(source),
             None => self.hub.log("audio", Level::Warn, format!("no audio source {id:?}")),
@@ -149,6 +144,16 @@ impl Pcm {
             .name("pcm".into())
             .spawn(move || feed.run(source))
             .expect("spawn pcm thread");
+    }
+
+    fn pick_wanted(self: &Arc<Self>, sources: &[AudioSource]) -> bool {
+        let mut wanted = self.wanted.lock().unwrap();
+        let Some(id) = wanted.as_deref().and_then(|w| matching_input(sources, w)).map(|s| s.id.clone()) else { return false };
+        let Some(source) = Source::parse(&id, &self.recorder) else { return false };
+        wanted.take();
+        drop(wanted);
+        self.select(source);
+        true
     }
 
     fn scan(&self) -> Vec<AudioSource> {
@@ -206,6 +211,11 @@ impl Pcm {
     }
 }
 
+fn matching_input<'a>(sources: &'a [AudioSource], wanted: &str) -> Option<&'a AudioSource> {
+    let needle = wanted.to_lowercase();
+    sources.iter().find(|s| s.id.starts_with("input:") && s.name.to_lowercase().contains(&needle))
+}
+
 impl Feed {
     fn run(self, source: Source) {
         let mut last = String::new();
@@ -243,5 +253,16 @@ mod tests {
         assert_eq!(Source::parse(&input.id(), &rec), Some(input));
         assert_eq!(Source::parse("recorder", &rec), cfg!(unix).then(|| Source::Recorder(rec.clone())));
         assert_eq!(Source::parse("nonsense", &rec), None);
+    }
+
+    #[test]
+    fn audio_device_matches_input_names_only() {
+        let sources = [
+            AudioSource { id: "recorder".into(), name: "DEADCA7 recorder".into() },
+            AudioSource { id: "input:alsa:default:CARD=DJM".into(), name: "DJM-A9".into() },
+        ];
+        assert_eq!(matching_input(&sources, "djm").map(|s| s.id.as_str()), Some("input:alsa:default:CARD=DJM"));
+        assert!(matching_input(&sources, "recorder").is_none());
+        assert!(matching_input(&sources, "scarlett").is_none());
     }
 }
