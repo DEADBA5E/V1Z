@@ -1,0 +1,18 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "c55a48e5cf13ee9f73b41711146ff4b1b00e6c7b",
+  "cost_usd": 1.7416514,
+  "findings": [
+    {
+      "file": "web/site/src/play/renderer.ts",
+      "line": 114,
+      "message": "If the first playlist image is still decoding when a track cover is presented (e.g. add a large image, then press Follow), the late add_artwork makes the compositor auto-select it, since Compositor::add_artwork calls next() when count is 1. It replaces the cover, and because `presented` still equals the cover's name, present() returns early and the cover stays missing until other artwork is shown. Re-present the cover, or skip the add when `shown` has changed.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds live audio source selection, per-track preset switching, artwork and file tags to /play and the native apps, and rebuilds the HUD from shared web components. From reading the code (no builds or tests run) it looks safe to ship, with one narrow artwork ordering race.",
+  "tree": "5ed1b9a7d1c560a93c61495bfe8a41aa406be885",
+  "version": 1
+}
