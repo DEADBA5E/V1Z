@@ -1,0 +1,36 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "bdccb6fce522658a8987a975e9281d6d6ecf979a",
+  "cost_usd": 2.6313516000000003,
+  "findings": [
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 616,
+      "message": "The `.retried` marker is written before GPU init, texture linking and `Milkdrop::new`, while `.current` still names the preset. If the retry run is stopped or fails during that startup, the next run sees `retried == crashed` and records \"crashed\" without rendering the preset a second time. `make survey` reruns up to 100 times on failure, so one startup error triggers this. Write the marker only when the retried preset is about to run in the main loop.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 607,
+      "message": "The resume/retry decision is inline in `main` and has no test, although it decides whether a preset is permanently tagged broken and kept out of rotation. Extract it into a function over (current, retried, done, todo) and test first interruption, second death, already done, and interruption before the retry starts.",
+      "severity": "advice"
+    },
+    {
+      "file": "6e0eff5",
+      "line": 0,
+      "message": "The message says auto-rotation now skips slow presets, but the `--skip` default in crates/v1z/src/main.rs is `strobe,empty,broken,transition`, so presets tagged only `slow` or `heavy-blend`,`slow` still auto-play on the projector. Either add `slow` to the default or limit the claim to /play.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/server/cmd/server/main_test.go",
+      "line": 83,
+      "message": "The redirect cases check only status and Location, not `Cache-Control: private` or `Vary: X-Forwarded-Host`. Those headers are the whole fix for the cached redirect loop, so a regression there would pass the tests.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds the preset survey, tag-driven auto-switch and /play filtering, smoother shader switches, and domain redirects. It is mostly sound, but the final commit's crash retry can still mark a preset as crashed without ever retrying it.",
+  "tree": "c73ec5274082ec221ac57aaede894cfd492775fa",
+  "version": 1
+}
