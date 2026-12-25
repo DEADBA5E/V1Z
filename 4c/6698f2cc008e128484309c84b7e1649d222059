@@ -1,0 +1,30 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "604085fa17b9b3e5703031758405fd72e2b10e79",
+  "cost_usd": 1.5898565999999998,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 275,
+      "message": "Picking a mic or tab while a file plays makes begin() clear audio.track, so the next tick calls rotation.due(now, undefined) and falls back to the timer. The timer was last reset when the track started, so once a track has played over 30s this jumps to a random preset within a second, while the permission prompt is still open. 604085f says this no longer happens. Call rotation.switched(now) when the track goes away, or hold rotation while a source is pending.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/ui/src/rotation.test.ts",
+      "line": 17,
+      "message": "The rotation test only covers leaving a track when the timer has long expired, and it expects an immediate switch. Nothing tests that the preset holds when file playback ends because another source was picked, so the behavior 604085f describes is untested and its failure went unnoticed.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/ui/src/rotation.ts",
+      "line": 3,
+      "message": "trackKey is exported and tested but no web code calls it: /play passes audio.track.file to Rotation, and the native app uses the Rust track_key. Remove it and its test, or use it.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds live audio sources, artwork, track tags and shared web components across the native HUD and /play. It looks sound overall, but the head commit's promise not to jump presets during a permission prompt does not hold for tracks that have played longer than the switch interval.",
+  "tree": "4c6698f2cc008e128484309c84b7e1649d222059",
+  "version": 1
+}
