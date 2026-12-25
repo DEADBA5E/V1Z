@@ -1,0 +1,30 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "c2d25e289a40a09d01bcb16b70a000dd19e515da",
+  "cost_usd": 1.7423043000000003,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 212,
+      "message": "If a track's embedded cover can't be decoded (corrupt data, or an ID3 `--\u003e` link picture), `asPng` throws and `showArt` only calls `fail`. The previous track's art stays on screen while `art_image` already names the new track, instead of falling back to the playlist as the commit message suggests. Show `playlist.current` when the track cover is rejected.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/renderer.ts",
+      "line": 112,
+      "message": "Each distinct cover is added through `add_artwork` and never evicted. The Rust side pushes decoded RGBA plus mips into `images`, about 5.6 MB for a 1024x1024 cover, so memory still grows with every album played. Scaling only slows this, so the claim that long sets don't run out of memory isn't met. Evict old track covers, or show them through the existing `present_artwork` path, which keeps no copy.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/audio/capture.rs",
+      "line": 64,
+      "message": "Any error from the cpal callback ends the capture, drops to the test pulse and waits 2s before retrying. cpal also reports recoverable conditions such as buffer overruns this way (from memory; I couldn't read the 0.18 source here). This path now serves macOS and Linux inputs too, so one glitch could interrupt the visuals mid-set. Check the error kind and only restart on fatal ones.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds selectable audio sources, per-track preset switching, artwork and now-playing to the native app and /play, and rebuilds the HUD as shared web components. I found no blocking bugs from reading the code; nothing was built or run. The advice covers artwork failure and memory handling in /play, and native capture resilience.",
+  "tree": "0740836759dafc69ec519668f11ea00a40ea525a",
+  "version": 1
+}
