@@ -23,6 +23,7 @@ import (
 const (
 	StatusBadKey websocket.StatusCode = 4403
 	StatusFull   websocket.StatusCode = 4429
+	StatusMoved  websocket.StatusCode = 4409
 	StatusNoRoom websocket.StatusCode = 4404
 )
 
@@ -253,7 +254,7 @@ func (r *Relay) attach(asked Hello, host *peer) (*room, websocket.StatusCode) {
 	defer r.mu.Unlock()
 	if rm := r.rooms[asked.Room]; rm != nil && subtle.ConstantTimeCompare([]byte(asked.Key), []byte(rm.key)) == 1 {
 		if rm.host != nil {
-			rm.host.close(websocket.StatusPolicyViolation, "replaced by another display")
+			rm.host.close(StatusMoved, "another display took this room")
 		}
 		if rm.expire != nil {
 			rm.expire.Stop()

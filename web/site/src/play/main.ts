@@ -1,8 +1,8 @@
 import "@fontsource-variable/inter";
 import "./play.css";
 import { EMPTY, type Hud, HudMode, Level, type Library, LocalController, Rotation, folderOf, nameOf, reduce } from "@v1z/ui";
-import { type Art, asPng, fingerprint, isImage, Playlist } from "./art";
-import { AudioInput, CHOOSE_FILES, FILE_SOURCE } from "./audio";
+import { type Art, asPng, fingerprint, isImage, Playlist, thumbnail } from "./art";
+import { AudioInput, CHOOSE_FILES, FILE_SOURCE, TAB_SOURCE } from "./audio";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
 import { Renderer, supported } from "./renderer";
 import { loadPlayable } from "../playable";
@@ -142,7 +142,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   picker.library = lib;
   const audio = new AudioInput();
   const playlist = new Playlist();
-  let cover = { file: "", url: "" };
+  let cover = { file: "", url: "", thumb: "" };
   let wanted = "";
   const rotation = new Rotation(Number(query.get("switch")) || SWITCH_SECONDS, performance.now());
 
@@ -241,12 +241,19 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     const t = audio.track;
     if (cover.file !== (t?.picture ? t.file : "")) {
       URL.revokeObjectURL(cover.url);
-      cover = t?.picture ? { file: t.file, url: URL.createObjectURL(new Blob([t.picture.data as BlobPart], { type: t.picture.mime })) } : { file: "", url: "" };
+      const blob = t?.picture && new Blob([t.picture.data as BlobPart], { type: t.picture.mime });
+      cover = t && blob ? { file: t.file, url: URL.createObjectURL(blob), thumb: "" } : { file: "", url: "", thumb: "" };
+      const shown = cover;
+      if (blob)
+        void thumbnail(blob).then((thumb) => {
+          shown.thumb = thumb;
+          if (cover === shown) controller.update({});
+        });
     }
     return t ? { ...EMPTY.now, title: t.title, artist: t.artist, album: t.album, art: cover.url } : EMPTY.now;
   };
   modeChanged = (m) => controller.update({ mode: m as HudMode });
-  const remote = new Remote(controller, (s) => ({ ...s, now: { ...s.now, art: "" }, audio_sources: s.audio_sources.filter((a) => a.id !== CHOOSE_FILES) }));
+  const remote = new Remote(controller, (s) => ({ ...s, now: { ...s.now, art: cover.thumb }, audio_sources: s.audio_sources.filter((a) => a.id !== CHOOSE_FILES && a.id !== TAB_SOURCE && (a.id !== FILE_SOURCE || audio.hasFiles)) }));
   const paintPair = () => {
     join.hidden = !remote.qr;
     if (remote.qr) join.setAttribute("qr", remote.qr);
@@ -254,6 +261,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     pairStatus.textContent = !remote.qr ? "Opening a room…" : n ? `${n} phone${n > 1 ? "s" : ""} connected.` : "Scan with your phone's camera to control this screen.";
   };
   remote.onChange = paintPair;
+  if (Remote.saved) remote.start();
   const togglePair = (open = pair.hidden) => {
     pair.hidden = !open;
     if (open) {

@@ -7,7 +7,7 @@ const CLEAN: MediaTrackConstraints = { echoCancellation: false, noiseSuppression
 export const FILE_SOURCE = "file";
 export const CHOOSE_FILES = "file:choose";
 const GROOVE_SOURCE = "groove";
-const TAB_SOURCE = "tab";
+export const TAB_SOURCE = "tab";
 const MIC_PREFIX = "mic:";
 
 async function tagsOf(file: File) {

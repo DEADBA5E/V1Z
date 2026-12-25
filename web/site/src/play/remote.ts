@@ -5,6 +5,7 @@ const FRAME_MS = 1000 / 30;
 const RETRY_MS = 2000;
 const ROOM = "v1z-remote-room";
 const LOCAL = new Set(["telemetry.subscribe", "audio.subscribe"]);
+const MOVED = 4409;
 
 interface Hello {
   key: string;
@@ -31,6 +32,10 @@ export class Remote {
     private outgoing: (s: State) => State = (s) => s,
   ) {}
 
+  static get saved() {
+    return sessionStorage.getItem(ROOM) !== null;
+  }
+
   start() {
     if (this.started) return;
     this.started = true;
@@ -44,8 +49,12 @@ export class Remote {
     this.ws = ws;
     ws.binaryType = "arraybuffer";
     ws.onopen = () => ws.send(sessionStorage.getItem(ROOM) ?? "{}");
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       if (this.ws !== ws) return;
+      if (e.code === MOVED) {
+        sessionStorage.removeItem(ROOM);
+        this.qr = this.url = "";
+      }
       this.remotes = 0;
       this.onChange?.();
       setTimeout(() => this.connect(), RETRY_MS);

@@ -181,6 +181,10 @@ func TestRelay(t *testing.T) {
 		if got := readBinary(t, ctx, display); got != "still here" {
 			t.Fatalf("display got %q", got)
 		}
+		_, _ = host(t, ctx, base, Hello{Key: hello.Key, Room: hello.Room})
+		if code := closed(t, ctx, display); code != StatusMoved {
+			t.Fatalf("replaced display closed with %d", code)
+		}
 	})
 
 	t.Run("closes remotes once the display is gone", func(t *testing.T) {
