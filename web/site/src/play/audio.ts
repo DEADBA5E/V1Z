@@ -194,14 +194,16 @@ export class AudioInput {
     player.play().catch((e: unknown) => {
       if (!(e instanceof DOMException && e.name === "NotAllowedError")) return;
       this.onError?.(new Error("Click or tap the page to start the audio."));
-      const start = () => {
-        removeEventListener("pointerdown", start);
+      const stop = () => {
+        removeEventListener("click", start);
         removeEventListener("keydown", start);
-        if (player !== this.player) return;
-        void this.ctx?.resume();
-        player.play().catch(() => {});
       };
-      addEventListener("pointerdown", start);
+      const start = () => {
+        if (player !== this.player) return stop();
+        void this.ctx?.resume();
+        player.play().then(stop, () => {});
+      };
+      addEventListener("click", start);
       addEventListener("keydown", start);
     });
   }
