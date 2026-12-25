@@ -1,0 +1,24 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "152de258b3095b209eebb17b44452d15433beb81",
+  "cost_usd": 1.937741,
+  "findings": [
+    {
+      "file": "web/server/relay/relay.go",
+      "line": 92,
+      "message": "The per-peer queue is capped at 256 messages, not bytes, and a host message may be 1 MiB, so one slow remote can pin about 256 MiB. Anyone can open a room (Origin is forgeable outside browsers), join it, and read just fast enough to beat the 10s write timeout; a few such rooms out of the 1000 allowed exhaust memory and take down the site and preset library. Cap queued bytes per peer, or sharply lower hostLimit and queue.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/ui/src/socket.ts",
+      "line": 83,
+      "message": "Once a 4404 sets `missing`, any later close more than two minutes on ends the remote for good, even a plain network drop (1006). A phone that locks while waiting for the room and wakes with Wi-Fi not yet up shows \"Closed. Scan the code…\" although the room may be back. Apply the deadline only when the current close is NO_ROOM. HubSocket's retry, room-wait and final-code logic has no tests; add one covering this.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds selectable audio sources, artwork, per-track preset switching, shared HUD components, and a phone remote for /play relayed through the site server. The app code looks sound on reading (nothing was run), but the public relay's send queues have no byte limit, so an anonymous client can run the site server out of memory.",
+  "tree": "52c62431af6b4e71738149dafc6ebd96e9bf20a7",
+  "version": 1
+}
