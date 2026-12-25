@@ -25,10 +25,13 @@ export async function asPng(image: Blob): Promise<Uint8Array> {
 }
 
 export async function thumbnail(image: Blob, side = THUMB_SIDE): Promise<string> {
-  const bitmap = await createImageBitmap(image, { resizeWidth: side, resizeHeight: side, resizeQuality: "high" }).catch(() => undefined);
+  const bitmap = await createImageBitmap(image).catch(() => undefined);
   if (!bitmap) return "";
+  const crop = Math.min(bitmap.width, bitmap.height);
   const canvas = new OffscreenCanvas(side, side);
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+  const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bitmap, (bitmap.width - crop) / 2, (bitmap.height - crop) / 2, crop, crop, 0, 0, side, side);
   bitmap.close();
   const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.8 })).arrayBuffer());
   let binary = "";

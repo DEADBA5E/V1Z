@@ -41,6 +41,7 @@ github.com/DEADBA5E/V1Z/web/server/library
       uppercase thumbnail extension
 github.com/DEADBA5E/V1Z/web/server/relay
   TestRelay
+    brings a room back after a restart
     caps remotes per room
     caps rooms
     closes remotes once the display is gone

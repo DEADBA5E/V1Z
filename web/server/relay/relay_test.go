@@ -187,6 +187,23 @@ func TestRelay(t *testing.T) {
 		}
 	})
 
+	t.Run("brings a room back after a restart", func(t *testing.T) {
+		base := serve(t, 4, time.Second)
+		_, hello := host(t, ctx, serve(t, 4, time.Second), Hello{})
+		_, again := host(t, ctx, base, Hello{Key: hello.Key, Room: hello.Room})
+		if again.Room != hello.Room || again.Key != hello.Key {
+			t.Fatalf("restored %+v; want room %s", again, hello.Room)
+		}
+		_, made := host(t, ctx, base, Hello{Key: "short", Room: "chosen"})
+		if made.Room == "chosen" || made.Key == "short" {
+			t.Fatalf("accepted a weak room %+v", made)
+		}
+		_, taken := host(t, ctx, base, Hello{Key: strings.Repeat("x", 22), Room: hello.Room})
+		if taken.Room == hello.Room {
+			t.Fatal("a wrong key took over a live room")
+		}
+	})
+
 	t.Run("closes remotes once the display is gone", func(t *testing.T) {
 		base := serve(t, 4, 10*time.Millisecond)
 		display, hello := host(t, ctx, base, Hello{})

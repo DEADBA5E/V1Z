@@ -22,6 +22,8 @@ const say = (text: string) => {
   banner.hidden = !text;
 };
 
+addEventListener("hashchange", () => location.reload());
+
 const [room, key] = location.hash.slice(1).split(".");
 if (!room || !key) {
   say("Open /play on the screen you want to control, press the phone button, and scan its code.");

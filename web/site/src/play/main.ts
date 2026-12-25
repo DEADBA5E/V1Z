@@ -39,6 +39,8 @@ const setStatus = (s: string) => {
   statusLine.hidden = !s;
 };
 
+const activated = () => (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;
+
 const fromHash = () => {
   try {
     return decodeURIComponent(location.hash.slice(1));
@@ -253,7 +255,8 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     return t ? { ...EMPTY.now, title: t.title, artist: t.artist, album: t.album, art: cover.url } : EMPTY.now;
   };
   modeChanged = (m) => controller.update({ mode: m as HudMode });
-  const remote = new Remote(controller, (s) => ({ ...s, now: { ...s.now, art: cover.thumb }, audio_sources: s.audio_sources.filter((a) => a.id !== CHOOSE_FILES && a.id !== TAB_SOURCE && (a.id !== FILE_SOURCE || audio.hasFiles)) }));
+  const remote = new Remote(controller, (s) => ({ ...s, now: { ...s.now, art: cover.thumb }, audio_sources: s.audio_sources.filter((a) => a.id === s.audio_source || (activated() && a.id !== CHOOSE_FILES && a.id !== TAB_SOURCE && (a.id !== FILE_SOURCE || audio.hasFiles))) }));
+  for (const type of ["click", "keydown"]) addEventListener(type, () => setTimeout(() => controller.update({})), { once: true });
   const paintPair = () => {
     join.hidden = !remote.qr;
     if (remote.qr) join.setAttribute("qr", remote.qr);

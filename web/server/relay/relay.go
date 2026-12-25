@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,11 @@ const (
 	queue        = 256
 	remoteLimit  = 64 << 10
 	writeTimeout = 10 * time.Second
+)
+
+var (
+	roomID  = regexp.MustCompile(`^[a-z2-7]{16}$`)
+	roomKey = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
 )
 
 type Relay struct {
@@ -266,8 +272,11 @@ func (r *Relay) attach(asked Hello, host *peer) (*room, websocket.StatusCode) {
 	if len(r.rooms) >= r.maxRooms {
 		return nil, websocket.StatusTryAgainLater
 	}
-	rm := &room{host: host, id: token(10, base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString), key: token(16, base64.RawURLEncoding.EncodeToString), remotes: map[*peer]struct{}{}}
-	rm.id = strings.ToLower(rm.id)
+	rm := &room{host: host, id: asked.Room, key: asked.Key, remotes: map[*peer]struct{}{}}
+	if r.rooms[rm.id] != nil || !roomID.MatchString(rm.id) || !roomKey.MatchString(rm.key) {
+		rm.id = strings.ToLower(token(10, base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString))
+		rm.key = token(16, base64.RawURLEncoding.EncodeToString)
+	}
 	r.rooms[rm.id] = rm
 	slog.Info("relay", "rooms", len(r.rooms))
 	return rm, 0
