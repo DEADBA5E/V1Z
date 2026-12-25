@@ -78,7 +78,7 @@ struct Args {
     art: Vec<PathBuf>,
     #[arg(long, help = "Preset tags from the survey, used to keep presets out of auto-switch", default_value_os_t = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets.json")))]
     preset_tags: PathBuf,
-    #[arg(long, value_delimiter = ',', default_value = "strobe,empty,broken,transition,slow", help = "Tags that keep a preset out of auto-switch; it can still be picked by hand")]
+    #[arg(long, value_delimiter = ',', default_value = "strobe,empty,broken,transition,slow", help = "Tags that keep a preset out of auto-switch and the HUD picker; open the HUD with ?all to pick one by hand")]
     skip: Vec<String>,
     #[arg(long, help = "Fixed seed for the preset order (default: random)")]
     preset_seed: Option<u64>,
@@ -190,11 +190,12 @@ fn main() -> anyhow::Result<()> {
         ..Default::default()
     });
     hub.art().set_dir(args.art_cache.clone());
+    let avoid = avoid(&args, &hub);
     let files = hud::Files {
         milkdrop_data: PathBuf::from(milkdrop::DATA_DIR).join("data"),
         milkdrop_textures: textures(&args),
         presets: args.presets.clone(),
-        hidden: avoid(&args, &hub).hidden(),
+        hidden: avoid.hidden(),
         art: art_files(&args.art),
     };
     hud::spawn(hub.clone(), SocketAddr::from(([0, 0, 0, 0], args.port)), files)?;
@@ -244,7 +245,7 @@ fn main() -> anyhow::Result<()> {
             std::thread::Builder::new()
                 .name("render".into())
                 .spawn(move || {
-                    if let Err(e) = run(&args, &hub, actions, overlay, ready_tx, &quit, target, size, &resize) {
+                    if let Err(e) = run(&args, &hub, &avoid, actions, overlay, ready_tx, &quit, target, size, &resize) {
                         eprintln!("v1z: {e:#}");
                         hub.log("v1z", Level::Error, format!("render stopped: {e:#}"));
                     }
@@ -400,6 +401,7 @@ fn stop_webview(webview: bool) {
 fn run(
     args: &Args,
     hub: &Arc<Hub>,
+    avoid: &engine::Avoid,
     actions: mpsc::Receiver<Action>,
     overlay: Option<(Arc<Mailbox>, Arc<dyn OverlaySink>)>,
     ready: mpsc::Sender<Vec<u64>>,
@@ -431,7 +433,7 @@ fn run(
             let pcm = audio::Pcm::capture(args.audio_device.clone(), move |m| log_hub.log("audio", Level::Info, m));
             let root = engine::milkdrop_root(&std::env::current_dir()?, &textures(args))?;
             hub.update(|s| s.audio = "test pulse".into());
-            Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed, &avoid(args, hub))?))
+            Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed, avoid)?))
         }
     };
     load_artwork(&mut comp, &args.art, hub);
