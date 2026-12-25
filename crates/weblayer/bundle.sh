@@ -28,7 +28,8 @@ $4
 </dict></plist>
 PLIST
 }
-plist "$app" "$name" "com.deadv1z.$name" ""
+plist "$app" "$name" "com.deadv1z.$name" "<key>NSMicrophoneUsageDescription</key><string>V1Z draws the visuals from the audio input you pick in the HUD.</string>
+<key>NSAudioCaptureUsageDescription</key><string>V1Z draws the visuals from the system audio when you pick it in the HUD.</string>"
 for kind in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   helper="$app/Contents/Frameworks/$name Helper$kind.app"
   mkdir -p "$helper/Contents/MacOS"
