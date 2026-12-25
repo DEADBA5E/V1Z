@@ -1,0 +1,36 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "37e8d6357ff987ccd33bb2d0b40b6a44366af4e9",
+  "cost_usd": 1.5232028999999998,
+  "findings": [
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 192,
+      "message": "When play() is rejected with NotAllowedError (files dropped before any click), the source stays \"file\" with a paused player and a suspended AudioContext, and no later gesture resumes either. Clicking does nothing, re-picking the already selected entry fires no change event, and N calls load() without ctx.resume(), so the track can run silently through the suspended graph. Resume the context and replay on the next pointerdown/keydown, and call ctx.resume() in next()/load().",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 143,
+      "message": "Every NotAllowedError maps to \"Audio access was blocked. Allow it in the browser's site settings\", including the autoplay rejection that audio.onError now forwards for dropped files. That sends the user to a permission that isn't the problem; autoplay blocks need their own text telling them to click or tap the page.",
+      "severity": "advice"
+    },
+    {
+      "file": "37e8d63",
+      "line": 0,
+      "message": "The message says a blocked drop shows the \"tap to allow audio\" error, but no such text exists in the repository; users see the site-settings message, and tapping does not start the audio. Correct the message, or add that prompt and behavior.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/audio.rs",
+      "line": 152,
+      "message": "pick_wanted takes `wanted` and drops the lock before calling select(), so a HUD choose() landing in between is overridden by the scan thread's --audio-device pick, contrary to \"picking another source cancels the wait\". Concurrent select() calls can also publish audio_source out of generation order, leaving the HUD showing the wrong source. Hold one lock across the decision and select() in both paths.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds live audio source picking, per-track preset switching, artwork and track tags to /play, and rebuilds the native HUD from shared web components. Mostly sound from reading (no tests or builds were run), but tracks dropped on /play before any click have no working recovery when the browser blocks autoplay.",
+  "tree": "0ee0a57e778782f5d2e06a51eeadb1e17e74b353",
+  "version": 1
+}
