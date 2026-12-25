@@ -1,0 +1,48 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "c82feffd31112e01f9476d244e6df98c4d5f01db",
+  "cost_usd": 1.8050378,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 213,
+      "message": "The catch handler never checks that the failed art is still the wanted one. If track A's cover fails to decode after track B's cover is already showing (e.g. skipping quickly with N), it overwrites B's art and label with the playlist cover until the next audio change. Ignore failures for art that has since been superseded.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 231,
+      "message": "The undecodable-cover fallback only covers the artwork layer. nowPlaying() still passes the raw embedded picture as now.art, and v1z-now has no image error handler, so the HUD shows a broken image for the same track. Clear now.art, or fall back to the blank cover on an img error.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/renderer.ts",
+      "line": 112,
+      "message": "Every distinct cover is added to the wasm art list and never evicted; ArtLayer.add only pushes. Each 1024px image keeps about 5.6 MB of RGBA mips, so a set with hundreds of different covers can still reach gigabytes, despite the commit saying long sets don't run out of memory. Cap or replace track covers, e.g. by exposing present_artwork.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 182,
+      "message": "Spreading tags copies keys whose value is undefined: clean() returns undefined for a present but empty artist or album, such as FLAC `ARTIST=`. That replaces the \"\" defaults, so Track.artist is undefined despite its string type and v1z-now sets a tooltip reading \"undefined\". Default artist and album the way title is.",
+      "severity": "advice"
+    },
+    {
+      "file": "README.md",
+      "line": 160,
+      "message": "The README documents --audio-device and the audio source only under Windows, as a loopback. The flag now works on macOS and Linux, waits for a device that appears later, and the HUD can switch sources live, so users on those platforms won't find it.",
+      "severity": "advice"
+    },
+    {
+      "file": "THIRD_PARTY_NOTICES.md",
+      "line": 364,
+      "message": "solid-js 1.9.20 is still listed as bundled into the web HUD and site, but this change removes it from web/hud. Drop the entry so the notices match what ships.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Adds live audio-source selection and per-track preset switching to the native app, rebuilds the HUD as shared web components, and gives /play real audio, tags and artwork. I read the code but ran nothing. I found no blocking defects, only narrow edge cases in /play artwork and now-playing, plus stale docs.",
+  "tree": "20d4f6a49b148000568537edc38bde5f1b2b9a96",
+  "version": 1
+}
