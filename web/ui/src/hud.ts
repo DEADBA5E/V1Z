@@ -1,5 +1,5 @@
-import { type Controller, DEFAULT_GRADE, EFFECTS, type HudState } from "./controller";
-import type { ArtEffect } from "./gen/protocol";
+import { type Controller, DEFAULT_GRADE, EFFECTS } from "./controller";
+import type { ArtEffect, State } from "./gen/protocol";
 import { el, icon, sheet } from "./dom";
 import { folderOf, nameOf } from "./library";
 import type { PresetPicker } from "./picker";
@@ -19,6 +19,9 @@ const FADERS = [
   { key: "art_opacity", label: "Art", action: "art.opacity", art: true },
   { key: "art_warp", label: "Warp", action: "art.warp", art: true },
 ] as const;
+
+export const TEST_PULSE = "test pulse";
+export const PULSE_SOURCE = "pulse";
 
 const EFFECT_LABELS: Record<ArtEffect, string> = { none: "None", vinyl: "Vinyl", vhs: "VHS", bounce: "Bounce", pixel: "Pixel", ascii: "ASCII" };
 
@@ -90,6 +93,13 @@ input[type=range]::-moz-range-thumb { width: 1.1em; height: 1.1em; border-radius
 .palettes button i { display: block; width: 1.2em; height: 1.2em; border-radius: 50%; background: conic-gradient(var(--swatch)); }
 .palettes button.swatch { padding: 0; width: 2.25em; }
 .palettes button[aria-checked="true"], .palettes button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.palettes select {
+  min-width: 0; max-width: 100%; height: 2.25em; padding: 0 2em 0 0.9em; border: 1px solid var(--line); border-radius: 999px;
+  background: rgb(255 255 255 / 0.04) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa3b8' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 0.6em center / 1em;
+  font: inherit; font-size: 0.8em; font-weight: 600; color: inherit; appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis;
+}
+.palettes select option { color: #000; }
+.palettes .live { align-self: center; color: var(--dim); font-size: 0.75em; }
 
 :host([shape=card]) .hud { width: 100%; padding: 1em; border-radius: 1.25em; gap: 0.75em; border: 1px solid var(--line); background: var(--glass); backdrop-filter: blur(var(--v1z-blur, 18px)) saturate(1.4); -webkit-backdrop-filter: blur(var(--v1z-blur, 18px)) saturate(1.4); }
 :host([shape=card]) .transport { padding: 0; justify-content: space-between; }
@@ -157,9 +167,15 @@ export class Hud extends HTMLElement {
       }),
     ),
   );
+  private auto = el("button", { type: "button", title: "Switch presets on their own" });
+  private switching = el("div", { className: "palettes", role: "group", ariaLabel: "Switch" }, el("span", {}, "Switch"), el("div", { className: "chips" }, this.auto));
+  private source = el("select", { ariaLabel: "Audio source" });
+  private live = el("span", { className: "live" });
+  private audio = el("div", { className: "palettes" }, el("span", {}, "Audio"), el("div", { className: "chips" }, this.source, this.live));
+  private sourcesKey = "";
   private web = el("button", { type: "button", title: "Web layers (L)" });
   private layers = el("div", { className: "palettes", role: "group", ariaLabel: "Layers" }, el("span", {}, "Layers"), el("div", { className: "chips" }, this.web));
-  private tune = el("div", { className: "tune glass" }, ...this.faders.map((f) => f.row), this.palettes, this.effects, this.layers, el("slot", { name: "tune" }));
+  private tune = el("div", { className: "tune glass" }, ...this.faders.map((f) => f.row), this.palettes, this.effects, this.switching, this.audio, this.layers, el("slot", { name: "tune" }));
   private hud = el("div", { className: "hud" }, this.head, this.transport, this.tune);
   private paletteKey = "";
 
@@ -201,6 +217,8 @@ export class Hud extends HTMLElement {
       if (b) this.ctl?.send({ action: "art.effect", value: b.dataset.effect as ArtEffect });
     });
     this.web.addEventListener("click", () => this.ctl?.send({ action: "web.enabled", value: !this.ctl.state.web }));
+    this.auto.addEventListener("click", () => this.ctl?.send({ action: "preset.auto", value: !this.ctl.state.auto_switch }));
+    this.source.addEventListener("change", () => this.ctl?.send({ action: "audio.source", value: this.source.value }));
     this.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this.removeAttribute("tuning");
     });
@@ -305,7 +323,7 @@ export class Hud extends HTMLElement {
     if (this.pickerEl) this.pickerEl.preset = preset;
     for (const f of this.faders) {
       f.row.hidden = f.art && !s.art;
-      const v = s[f.key as keyof HudState] as number;
+      const v = s[f.key];
       if (f.input !== this.dragging) {
         f.input.value = String(v);
         this.fill(f.input, f.out, v);
@@ -315,12 +333,31 @@ export class Hud extends HTMLElement {
     this.paintPalettes(s);
     this.effects.hidden = this.hides("effects") || !s.art;
     for (const b of this.effects.querySelectorAll<HTMLButtonElement>("[data-effect]")) b.setAttribute("aria-checked", String(b.dataset.effect === s.art_effect));
+    this.paintSwitch(s);
+    this.paintAudio(s);
     this.layers.hidden = this.hides("layers") || s.web_layers <= 0;
     this.web.textContent = s.web_layers > 1 ? `Web · ${s.web_layers}` : "Web";
     this.web.setAttribute("aria-pressed", String(s.web));
   }
 
-  private paintPalettes(s: Readonly<HudState>) {
+  private paintSwitch(s: Readonly<State>) {
+    this.switching.hidden = this.hides("switch") || s.switch_seconds <= 0;
+    this.auto.textContent = !s.auto_switch ? "Auto" : s.switch_on_track ? "Auto · each track" : `Auto · ${Math.round(s.switch_seconds)}s`;
+    this.auto.setAttribute("aria-pressed", String(s.auto_switch));
+  }
+
+  private paintAudio(s: Readonly<State>) {
+    this.audio.hidden = this.hides("audio") || !s.audio_sources.length;
+    const key = s.audio_sources.map((a) => `${a.id}=${a.name}`).join("|");
+    if (key !== this.sourcesKey) {
+      this.sourcesKey = key;
+      this.source.replaceChildren(...s.audio_sources.map((a) => el("option", { value: a.id, textContent: a.name })));
+    }
+    if (this.source.value !== s.audio_source) this.source.value = s.audio_source;
+    this.live.textContent = s.audio === TEST_PULSE && s.audio_source !== PULSE_SOURCE ? "no signal" : "";
+  }
+
+  private paintPalettes(s: Readonly<State>) {
     this.palettes.hidden = this.hides("palettes") || (!s.palettes.length && !s.art);
     const key = `${s.art}|${s.palettes.map((p) => p.name).join(",")}`;
     if (key !== this.paletteKey) {

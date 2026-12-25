@@ -1,10 +1,24 @@
 import { bytes, loadRenderer, type Module, seed, type Viz } from "../viz";
 import type { Audio, Layer, LayerContext, LayerFrame } from "./layers";
-import { type HudState, type Library, parsePalettes, presetUrl, textureUrl } from "@v1z/ui";
+import { type HudState, type Library, parsePalettes, presetUrl, type Telemetry, textureUrl } from "@v1z/ui";
 
 const BLEND_SECONDS = 2.7;
 const FATAL_WINDOW_MS = 3000;
 const PERIOD_SAMPLES = 120;
+const POINTS = 128;
+
+function pick(src: Uint8Array, points: number, max: boolean) {
+  if (src.length <= points) return src;
+  const out = new Uint8Array(points);
+  for (let i = 0; i < points; i++) {
+    const a = Math.floor((i * src.length) / points);
+    const b = Math.max(Math.floor(((i + 1) * src.length) / points), a + 1);
+    let v = src[a];
+    if (max) for (let j = a + 1; j < b; j++) v = Math.max(v, src[j]);
+    out[i] = v;
+  }
+  return out;
+}
 
 export function supported(): string {
   if (!window.isSecureContext) return "The visuals need HTTPS.";
@@ -29,9 +43,14 @@ export class Renderer implements Layer {
   readonly source = true;
 
   onError?: (preset: string, message: string, compile: boolean) => void;
+  onFrame?: (t: Telemetry) => void;
+  audio?: (samples: number) => [Uint8Array, Uint8Array] | undefined;
   scene: [number, number] = [0, 0];
 
   private intervals: number[] = [];
+  private frames = 0;
+  private fps = 0;
+  private started = performance.now();
   private loaded = "";
   private loadedAt = 0;
   private palette = "";
@@ -110,10 +129,27 @@ export class Renderer implements Layer {
   frame(_audio: Audio): LayerFrame | void {
     const viz = this.viz;
     if (!viz) return;
-    viz.set_audio(undefined, undefined);
+    const a = this.wasm && this.audio?.(this.wasm.window_size());
+    viz.set_audio(a?.[0], a?.[1]);
     const f = viz.frame();
     const out = { bands: { bass: f.bass, mid: f.mid, treb: f.treb }, cpu_ms: f.cpu_ms, gpu_ms: f.gpu_ms };
     const interval = f.interval_ms;
+    if (interval > 0) this.fps = this.fps ? this.fps * 0.95 + (1000 / interval) * 0.05 : 1000 / interval;
+    this.frames++;
+    this.onFrame?.({
+      seq: this.frames,
+      time: (performance.now() - this.started) / 1000,
+      frame: this.frames,
+      fps: this.fps,
+      cpu_ms: f.cpu_ms,
+      gpu_ms: f.gpu_ms,
+      missed: f.missed,
+      bass: f.bass,
+      mid: f.mid,
+      treb: f.treb,
+      waveform: pick(f.waveform, POINTS, false),
+      spectrum: pick(f.spectrum, POINTS, true),
+    });
     f.free();
     for (const m of viz.messages()) {
       console.warn(`milkdrop: ${m}`);

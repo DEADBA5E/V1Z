@@ -29,6 +29,44 @@ impl Avoid {
     }
 }
 
+#[derive(Debug)]
+pub struct Rotation {
+    pub auto: bool,
+    pub switch_seconds: f32,
+    last_switch: Instant,
+    track: Option<String>,
+}
+
+impl Rotation {
+    pub fn new(switch_seconds: f32, now: Instant) -> Self {
+        Self { auto: true, switch_seconds, last_switch: now, track: None }
+    }
+
+    pub fn switched(&mut self, now: Instant) {
+        self.last_switch = now;
+    }
+
+    pub fn on_track(&self) -> bool {
+        self.track.is_some()
+    }
+
+    pub fn due(&mut self, now: Instant, track: Option<&str>) -> bool {
+        let changed = track.is_some() && self.track.as_deref() != track;
+        self.track = track.map(Into::into);
+        if !self.auto {
+            return false;
+        }
+        match track {
+            Some(_) => changed,
+            None => now.duration_since(self.last_switch).as_secs_f32() >= self.switch_seconds,
+        }
+    }
+}
+
+pub fn track_key(now: &hud::protocol::NowPlaying) -> Option<String> {
+    (!now.title.is_empty() || !now.artist.is_empty()).then(|| format!("{}\u{1f}{}", now.artist, now.title))
+}
+
 pub struct Sound {
     pub waveform: Vec<u8>,
     pub spectrum: Vec<u8>,
@@ -77,15 +115,13 @@ impl Engine {
 
 pub struct MilkScene {
     md: Milkdrop,
-    pcm: Arc<Pcm>,
+    pub pcm: Arc<Pcm>,
     library: Library,
     current: Option<PathBuf>,
     hub: Arc<Hub>,
-    pub auto: bool,
-    pub switch_seconds: f32,
+    pub rotation: Rotation,
     pub blend: f32,
-    last_switch: Instant,
-    live: bool,
+    audio: String,
     cost: Cost,
     window: Option<(Instant, Option<u64>)>,
     warp: Vec<[f32; 2]>,
@@ -176,13 +212,13 @@ impl MilkScene {
             s.auto_switch = true;
             s.switch_seconds = switch_seconds;
         });
-        let mut me = Self { md, pcm, library, current: None, hub, auto: true, switch_seconds, blend, last_switch: Instant::now(), live: false, cost: Cost::default(), window: None, warp: vec![], trace: vec![], switches: 0, switch_missed: 0, slow: (None, 0) };
+        let mut me = Self { md, pcm, library, current: None, hub, rotation: Rotation::new(switch_seconds, Instant::now()), blend, audio: String::new(), cost: Cost::default(), window: None, warp: vec![], trace: vec![], switches: 0, switch_missed: 0, slow: (None, 0) };
         me.switch(false, 0.0);
         Ok(me)
     }
 
     pub fn switch(&mut self, random: bool, blend: f32) {
-        self.last_switch = Instant::now();
+        self.rotation.switched(Instant::now());
         for _ in 0..8 {
             let Some(p) = (if random { self.library.random() } else { self.library.next() }).map(Path::to_path_buf) else { return };
             let name = self.library.name(&p);
@@ -253,7 +289,7 @@ impl MilkScene {
         let t0 = Instant::now();
         match self.md.load(&path, self.blend) {
             Ok(()) => {
-                self.last_switch = Instant::now();
+                self.rotation.switched(Instant::now());
                 self.window = Some((Instant::now(), self.window.and_then(|(_, base)| base)));
                 let name = self.library.name(&path);
                 self.current = Some(path);
@@ -264,8 +300,20 @@ impl MilkScene {
         }
     }
 
-    pub fn tick(&mut self) {
-        if self.auto && self.last_switch.elapsed().as_secs_f32() >= self.switch_seconds {
+    pub fn set_auto(&mut self, on: bool) {
+        self.rotation.auto = on;
+        self.rotation.switched(Instant::now());
+        self.hub.update(|s| s.auto_switch = on);
+    }
+
+    pub fn tick(&mut self, track: Option<&str>) {
+        let before = self.rotation.on_track();
+        let due = self.rotation.due(Instant::now(), track);
+        let on_track = self.rotation.on_track();
+        if on_track != before {
+            self.hub.update(|s| s.switch_on_track = on_track);
+        }
+        if due {
             self.switch(false, self.blend);
         }
     }
@@ -275,10 +323,10 @@ impl MilkScene {
         if let Some((l, r)) = &window {
             self.hub.publish_audio(l, r);
         }
-        if window.is_some() != self.live {
-            self.live = window.is_some();
-            let source = if self.live { "recorder PCM" } else { "test pulse" };
-            self.hub.update(|s| s.audio = source.into());
+        let audio = self.pcm.label();
+        if audio != self.audio {
+            self.audio = audio.clone();
+            self.hub.update(|s| s.audio = audio);
         }
         let (t0, before) = (Instant::now(), self.md.stats());
         if let Err(e) = self.md.frame(info.time, window.as_ref().map(|(l, r)| (l.as_slice(), r.as_slice()))) {
@@ -321,6 +369,24 @@ impl MilkScene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotation_follows_tracks_when_now_playing_is_known() {
+        let t0 = Instant::now();
+        let later = |s: u64| t0 + std::time::Duration::from_secs(s);
+        let mut r = Rotation::new(30.0, t0);
+        assert!(!r.due(later(10), None));
+        assert!(r.due(later(31), None), "timer without now-playing");
+        r.switched(later(31));
+        assert!(r.due(later(32), Some("a")), "a new track switches");
+        assert!(!r.due(later(500), Some("a")), "the same track holds its preset");
+        assert!(r.due(later(501), Some("b")));
+        assert!(r.due(later(502), None), "back to the timer once now-playing goes away");
+        r.auto = false;
+        assert!(!r.due(later(600), Some("c")));
+        r.auto = true;
+        assert!(!r.due(later(601), Some("c")), "a track that started while auto was off keeps its preset");
+    }
 
     #[test]
     fn loads_shipped_preset_tags() {

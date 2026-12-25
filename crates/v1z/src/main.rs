@@ -62,11 +62,9 @@ struct Args {
     presets: PathBuf,
     #[arg(long, help = "MilkDrop textures (default: Textures next to the presets)")]
     textures: Option<PathBuf>,
-    #[cfg(unix)]
     #[arg(long, default_value_os_t = home().join("Music/DEADCA7/onair/pcm.sock"))]
     pcm: PathBuf,
-    #[cfg(windows)]
-    #[arg(long, help = "Capture this input device (name substring) instead of looping back the default output")]
+    #[arg(long, help = "Start on this input device (name substring) instead of the DEADCA7 recorder (macOS, Linux) or system audio (Windows); the HUD can switch it later")]
     audio_device: Option<String>,
     #[arg(long, value_name = "MONITOR", help = "Window output: borderless fullscreen, on the primary monitor or the given index")]
     fullscreen: Option<Option<usize>>,
@@ -177,7 +175,7 @@ fn main() -> anyhow::Result<()> {
         host: host.clone(),
         scene: "placeholder".into(),
         engine: "placeholder".into(),
-        audio: "none".into(),
+        audio: audio::TEST_PULSE.into(),
         viz_opacity: 1.0,
         art_opacity: 1.0,
         art_warp: 0.8,
@@ -426,13 +424,9 @@ fn run(
     let mut scene = match args.engine {
         Visual::Placeholder => Engine::Placeholder(Placeholder::new()),
         Visual::Milkdrop => {
-            let log_hub = hub.clone();
-            #[cfg(unix)]
-            let pcm = audio::Pcm::listen(args.pcm.clone(), move |m| log_hub.log("audio", Level::Info, m));
-            #[cfg(windows)]
-            let pcm = audio::Pcm::capture(args.audio_device.clone(), move |m| log_hub.log("audio", Level::Info, m));
+            let pcm = audio::Pcm::start(hub.clone(), args.pcm.clone(), args.audio_device.as_deref());
             let root = engine::milkdrop_root(&std::env::current_dir()?, &textures(args))?;
-            hub.update(|s| s.audio = "test pulse".into());
+            hub.update(|s| s.audio = audio::TEST_PULSE.into());
             Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed, avoid)?))
         }
     };
@@ -488,15 +482,10 @@ fn run(
                 (Action::PresetPrev, Engine::Milkdrop(m)) => m.step(-1),
                 (Action::PresetRandom, Engine::Milkdrop(m)) => m.switch(true, m.blend),
                 (Action::PresetLoad(name), Engine::Milkdrop(m)) => m.load_named(name.trim_end_matches(".milk")),
-                (Action::PresetAuto(on), Engine::Milkdrop(m)) => {
-                    m.auto = on;
-                    hub.update(|s| s.auto_switch = on);
-                }
+                (Action::PresetAuto(on), Engine::Milkdrop(m)) => m.set_auto(on),
+                (Action::AudioSource(id), Engine::Milkdrop(m)) => m.pcm.choose(&id),
                 (other, _) => hub.log("v1z", Level::Warn, format!("{other:?} needs MilkDrop")),
             }
-        }
-        if let Engine::Milkdrop(m) = &mut scene {
-            m.tick();
         }
         let time = meter.frames() as f64 / hz;
         if let Engine::Placeholder(p) = &mut scene {
@@ -510,6 +499,9 @@ fn run(
             }
         }
         let state = hub.state();
+        if let Engine::Milkdrop(m) = &mut scene {
+            m.tick(engine::track_key(&state.now).as_deref());
+        }
         let want = state.art_follow.then(|| hub.followed()).flatten();
         if want.as_ref().map(|i| &i.path) != followed.as_ref() {
             match &want {

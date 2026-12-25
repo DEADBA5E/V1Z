@@ -3,7 +3,8 @@ import { decode } from "@msgpack/msgpack";
 import { expect, test } from "vitest";
 import type { ServerMessage } from "@v1z/ui/gen/protocol";
 import { HudMode, Level } from "@v1z/ui/gen/protocol";
-import { decodeMessage, spectrum, waveform } from "./socket";
+import { spectrum, waveform } from "@v1z/ui/telemetry";
+import { decodeMessage } from "./socket";
 
 const fixture = decode(readFileSync(new URL("../../ui/src/gen/fixture.msgpack", import.meta.url))) as ServerMessage[];
 

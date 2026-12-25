@@ -1,51 +1,50 @@
-use super::Pcm;
+use super::Feed;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, Sample, SampleFormat, SizedSample};
-use std::sync::{Arc, mpsc};
+use cpal::{DeviceId, FromSample, Sample, SampleFormat, SizedSample};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-impl Pcm {
-    pub fn capture(device: Option<String>, log: impl Fn(String) + Send + 'static) -> Arc<Self> {
-        let pcm = Self::new();
-        let me = pcm.clone();
-        std::thread::Builder::new()
-            .name("pcm".into())
-            .spawn(move || {
-                let mut last = String::new();
-                loop {
-                    let reason = match me.stream(device.as_deref(), &log) {
-                        Ok(reason) => reason,
-                        Err(e) => format!("{e:#}"),
-                    };
-                    me.set_connected(false);
-                    if reason != last {
-                        log(format!("audio capture stopped: {reason}; using the test pulse"));
-                        last = reason;
-                    }
-                    std::thread::sleep(Duration::from_secs(2));
-                }
-            })
-            .expect("spawn pcm thread");
-        pcm
-    }
+pub const LOOPBACK: bool = cfg!(any(target_os = "macos", windows));
+const POLL: Duration = Duration::from_millis(500);
 
-    fn stream(self: &Arc<Self>, wanted: Option<&str>, log: &impl Fn(String)) -> anyhow::Result<String> {
+pub fn inputs() -> Vec<(String, String)> {
+    let Ok(devices) = cpal::default_host().input_devices() else { return vec![] };
+    let mut seen = std::collections::HashSet::new();
+    devices
+        .filter_map(|d| {
+            let id = d.id().ok()?.to_string();
+            let name = d.description().ok()?.name().to_string();
+            (listed(&id) && seen.insert(id.clone())).then_some((id, name))
+        })
+        .collect()
+}
+
+fn listed(id: &str) -> bool {
+    match id.strip_prefix("alsa:") {
+        Some(pcm) => matches!(pcm, "default" | "pipewire" | "pulse") || pcm.starts_with("default:CARD="),
+        None => true,
+    }
+}
+
+fn name(device: &cpal::Device) -> String {
+    device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "audio device".into())
+}
+
+impl Feed {
+    pub(super) fn capture(&self, input: Option<&str>) -> anyhow::Result<String> {
         let host = cpal::default_host();
-        let (device, config, loopback) = match wanted {
-            Some(name) => {
-                let needle = name.to_lowercase();
-                let found = host.input_devices()?.find(|d| d.to_string().to_lowercase().contains(&needle));
-                let Some(device) = found else {
-                    let names: Vec<String> = host.input_devices()?.map(|d| d.to_string()).collect();
-                    anyhow::bail!("no input device matches {name:?} (inputs: {})", names.join(", "));
-                };
+        let (device, config, label) = match input {
+            Some(id) => {
+                let device = host.device_by_id(&id.parse::<DeviceId>()?).ok_or_else(|| anyhow::anyhow!("input {id} is not connected"))?;
                 let config = device.default_input_config()?;
-                (device, config, false)
+                let label = name(&device);
+                (device, config, label)
             }
             None => {
                 let device = host.default_output_device().ok_or_else(|| anyhow::anyhow!("no default output device"))?;
                 let config = device.default_output_config()?;
-                (device, config, true)
+                let label = format!("System audio ({})", name(&device));
+                (device, config, label)
             }
         };
         let (tx, rx) = mpsc::channel::<String>();
@@ -57,13 +56,20 @@ impl Pcm {
             other => anyhow::bail!("unsupported sample format {other:?}"),
         }?;
         stream.play()?;
+        self.named(label.clone());
         self.set_connected(true);
-        let how = if loopback { "loopback of" } else { "input" };
-        log(format!("audio capture: {how} {device} ({} Hz, {channels} ch, {:?})", config.sample_rate(), config.sample_format()));
-        Ok(rx.recv().unwrap_or_else(|_| "stream closed".into()))
+        self.log(format!("audio capture: {label} ({} Hz, {channels} ch, {:?})", config.sample_rate(), config.sample_format()));
+        while self.current() {
+            match rx.recv_timeout(POLL) {
+                Ok(e) => return Ok(format!("audio capture stopped: {e}")),
+                Err(RecvTimeoutError::Disconnected) => return Ok("audio capture stopped: stream closed".into()),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+        Ok("switched source".into())
     }
 
-    fn build<T>(self: &Arc<Self>, device: &cpal::Device, config: cpal::StreamConfig, channels: usize, errors: mpsc::Sender<String>) -> anyhow::Result<cpal::Stream>
+    fn build<T>(&self, device: &cpal::Device, config: cpal::StreamConfig, channels: usize, errors: mpsc::Sender<String>) -> anyhow::Result<cpal::Stream>
     where
         T: SizedSample + Sample,
         i16: FromSample<T>,
@@ -83,5 +89,15 @@ impl Pcm {
             None,
         )?;
         Ok(stream)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn alsa_lists_one_entry_per_card() {
+        let ids = ["alsa:null", "alsa:pulse", "alsa:hw:CARD=Loopback,DEV=0", "alsa:default:CARD=Loopback", "alsa:dsnoop:CARD=PCH,DEV=0", "coreaudio:BuiltInMicrophoneDevice"];
+        let kept: Vec<&str> = ids.into_iter().filter(|id| super::listed(id)).collect();
+        assert_eq!(kept, ["alsa:pulse", "alsa:default:CARD=Loopback", "coreaudio:BuiltInMicrophoneDevice"]);
     }
 }

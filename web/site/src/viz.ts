@@ -6,6 +6,8 @@ export interface Frame {
   bass: number;
   mid: number;
   treb: number;
+  readonly waveform: Uint8Array;
+  readonly spectrum: Uint8Array;
   free(): void;
 }
 

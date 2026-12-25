@@ -4,8 +4,6 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
-    "jsx": "preserve",
-    "jsxImportSource": "solid-js",
     "types": [
       "vite/client",
       "node"
@@ -23,7 +21,12 @@
       "vitest": [
         "./node_modules/vitest"
       ]
-    }
+    },
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ]
   },
   "include": [
     "src",
