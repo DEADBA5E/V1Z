@@ -1,0 +1,24 @@
+{
+  "base": "88fbb43459026c1b2744abd30ea7431c38858c17",
+  "commit": "a1a5fd95921a52c5db21b10bb6e443118cf2058d",
+  "cost_usd": 2.4444539,
+  "findings": [
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 609,
+      "message": "The retry-once-then-crashed logic, driven by the .current and .retried files, is inline in main and has no test. A regression would again tag interrupted presets as broken and drop them from rotation, or retry a crashing preset forever. Extract the decision (crashed, retried, done -\u003e retry, record or ignore) into a function and table-test it.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 88,
+      "message": "Tests cover only visible(); nothing exercises the index handler's ?all query. ?all is the documented way to pick a hidden preset by hand, so if it stopped parsing or the hidden set were no longer applied, no test would fail. Add a handler test comparing /library/index.json with and without ?all.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Extends survey tags to all 9,795 presets, skips slow presets in auto-switch, hides skipped presets from the HUD picker unless ?all is given, and retries an interrupted survey preset once. I found no blocking problems from reading the code; I did not run the tests. Two changed behaviours have no test.",
+  "tree": "e604c078000056800f5dbf73824e60ba3c57e0be",
+  "version": 1
+}
