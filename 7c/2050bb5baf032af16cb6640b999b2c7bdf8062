@@ -1,0 +1,36 @@
+{
+  "base": "3a80b10c4f9d3a1eaf7ca88a042143909ca5ff9b",
+  "commit": "13136f32fff82acb76ddc2da7022352b2395ba12",
+  "cost_usd": 1.7259396999999999,
+  "findings": [
+    {
+      "file": "crates/android/src/pace.rs",
+      "line": 5,
+      "message": "The slow limit is a fixed 35 ms per frame, whatever the display's refresh rate. On a TV output running at 24 or 25 Hz, vsync alone gives 40-42 ms, so every preset is judged too slow after about 7 s and written to slow.txt for good. Scale the limits to the real refresh rate.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 181,
+      "message": "A failed write to slow.txt (for example, full storage on a TV stick) propagates through switch and frame to run, and android_main then exits the process. Failing to remember a slow preset should be logged, not close the visualizer mid-show; it also returns before self.next() runs.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/lib.rs",
+      "line": 156,
+      "message": "On WindowResized the surface is set to window.width()/height(). ANativeWindow normally reports the window's own size there, not the 1280x720 set with set_buffers_geometry, so a resize would move output to e.g. 1920x1080. That raises GPU cost and can get presets marked slow. Reuse the configured output size.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/pace.rs",
+      "line": 24,
+      "message": "The logic that drops to 30 fps and permanently skips presets has no tests, nor does the new Library::avoid. too_slow reads Instant::now() itself and the crate only compiles for Android, so it can't be tested on a host. Pass `now` in, as Rotation::due does, and move it to a shared crate.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds an Android TV app with Pro DJ Link tracks, covers and HUD, and makes V1Z run its own L1NK listener when no watcher is found. The shared desktop, web and iOS changes look sound from reading; nothing was built or run. The findings are Android edge cases around slow-preset handling and window resizes.",
+  "tree": "7c2050bb5baf032af16cb6640b999b2c7bdf8062",
+  "version": 1
+}
