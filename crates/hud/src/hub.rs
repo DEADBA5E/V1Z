@@ -1,5 +1,7 @@
 use crate::art::ArtCache;
 use crate::autopilot::Autopilot;
+use crate::lead::Lead;
+use crate::lights::Lights;
 use crate::protocol::{Action, AudioWindow, Level, LogLine, ServerMessage, State, Telemetry, patch};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, mpsc};
@@ -19,6 +21,8 @@ pub struct Hub {
     art: ArtCache,
     autopilot: Mutex<Autopilot>,
     followed: Mutex<Option<Arc<render::art::Image>>>,
+    lead: Mutex<Option<Lead>>,
+    lights: Lights,
 }
 
 impl Hub {
@@ -35,8 +39,14 @@ impl Hub {
             art: ArtCache::default(),
             autopilot: Mutex::default(),
             followed: Mutex::default(),
+            lead: Mutex::default(),
+            lights: Lights::default(),
         });
         (hub, rx)
+    }
+
+    pub fn read<T>(&self, f: impl FnOnce(&State) -> T) -> T {
+        f(&self.state.lock().unwrap())
     }
 
     pub fn state(&self) -> State {
@@ -132,6 +142,25 @@ impl Hub {
 
     pub fn set_followed(&self, img: Option<Arc<render::art::Image>>) {
         *self.followed.lock().unwrap() = img;
+    }
+
+    pub fn lead(&self) -> Option<Lead> {
+        self.lead.lock().unwrap().clone()
+    }
+
+    pub fn set_lead(&self, lead: Option<Lead>) {
+        *self.lead.lock().unwrap() = lead;
+    }
+
+    pub fn lights(&self) -> &Lights {
+        &self.lights
+    }
+
+    pub fn set_preset(&self, name: String, blend: f32) {
+        self.update(|s| s.preset = name);
+        if self.read(|s| s.autopilot) {
+            self.lights.advance(blend);
+        }
     }
 
     pub fn uptime(&self) -> f64 {

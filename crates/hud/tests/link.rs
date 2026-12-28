@@ -145,6 +145,27 @@ async fn autopilot_flies_on_the_cues_of_the_master() {
 }
 
 #[tokio::test]
+async fn the_master_drives_the_sound_while_the_hud_follows_another_deck() {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let watcher = Arc::new(Watcher { streams: Mutex::new(vec![rx]), art_hits: AtomicUsize::new(0), png: vec![] });
+    let wave = async |Path(hash): Path<String>| if hash == "quiet" { [0u8, 127, 0, 0, 127, 0] } else { [127u8, 0, 0, 127, 0, 0] };
+    let addr = serve(Router::new().route("/api/events", get(events)).route("/waveform/{hash}", get(wave)).with_state(watcher)).await;
+    let (hub, _actions) = Hub::new(State::default());
+    let link = tokio::spawn(hud::link::run(hub.clone(), Target::Fixed(addr)));
+    let deck = |player: u8, wave: &str, master: bool| format!("event: deck\ndata: {{\"deck\":{{\"player\":{player},\"playing\":true,\"master\":{master},\"bpm\":120,\"beat\":9,\"beatInBar\":1,\"position\":4000,\"track\":{{\"duration\":200,\"waveform\":\"{wave}\"}}}},\"focus\":1,\"player\":{player},\"type\":\"deck\"}}\n\n");
+    let levels = || hub.lead().map(|l| (l.player, l.levels(std::time::Instant::now())));
+    tx.send(deck(1, "quiet", false)).unwrap();
+    until(&hub, "the focused deck", |_| levels() == Some((1, [0.0, 1.0, 0.0]))).await;
+    tx.send(deck(2, "loud", true)).unwrap();
+    let s = until(&hub, "the master", |_| levels() == Some((2, [1.0, 0.0, 0.0]))).await;
+    assert_eq!((s.focus, s.waveform.columns.as_str()), (1, "AH8AAH8A"), "the HUD stays on the focused deck");
+    drop(tx);
+    until(&hub, "disconnect", |s| s.link.is_empty()).await;
+    assert!(hub.lead().is_none());
+    link.abort();
+}
+
+#[tokio::test]
 async fn slow_covers_and_waveforms_do_not_hold_up_the_beats() {
     let (tx, rx) = mpsc::unbounded_channel();
     let watcher = Arc::new(Watcher { streams: Mutex::new(vec![rx]), art_hits: AtomicUsize::new(0), png: vec![] });

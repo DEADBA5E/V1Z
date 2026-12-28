@@ -1,5 +1,5 @@
 use crate::audio::Pcm;
-use hud::{Hub, Level, Rotation, Sound};
+use hud::{Hub, Level, Rotation, Sound, Synth};
 use milkdrop::presets::Library;
 use milkdrop::{Config, Milkdrop};
 use render::{FrameInfo, Gpu, Placeholder, Scene};
@@ -68,6 +68,7 @@ impl Engine {
 pub struct MilkScene {
     md: Milkdrop,
     pub pcm: Arc<Pcm>,
+    synth: Synth,
     library: Library,
     current: Option<PathBuf>,
     hub: Arc<Hub>,
@@ -164,7 +165,7 @@ impl MilkScene {
             s.auto_switch = true;
             s.switch_seconds = switch_seconds;
         });
-        let mut me = Self { md, pcm, library, current: None, hub, rotation: Rotation::new(switch_seconds, Instant::now()), blend, audio: String::new(), cost: Cost::default(), window: None, warp: vec![], trace: vec![], switches: 0, switch_missed: 0, slow: (None, 0) };
+        let mut me = Self { md, pcm, synth: Synth::default(), library, current: None, hub, rotation: Rotation::new(switch_seconds, Instant::now()), blend, audio: String::new(), cost: Cost::default(), window: None, warp: vec![], trace: vec![], switches: 0, switch_missed: 0, slow: (None, 0) };
         me.switch(false, 0.0);
         Ok(me)
     }
@@ -179,7 +180,7 @@ impl MilkScene {
                 Ok(()) => {
                     self.window = Some((Instant::now(), self.window.and_then(|(_, base)| base)));
                     self.current = Some(p);
-                    self.hub.update(|s| s.preset = name.clone());
+                    self.hub.set_preset(name.clone(), blend);
                     self.hub.log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", t0.elapsed().as_secs_f64() * 1000.0));
                     return;
                 }
@@ -245,7 +246,7 @@ impl MilkScene {
                 self.window = Some((Instant::now(), self.window.and_then(|(_, base)| base)));
                 let name = self.library.name(&path);
                 self.current = Some(path);
-                self.hub.update(|s| s.preset = name.clone());
+                self.hub.set_preset(name.clone(), self.blend);
                 self.hub.log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", t0.elapsed().as_secs_f64() * 1000.0));
             }
             Err(e) => self.hub.log("milkdrop", Level::Warn, format!("{e:#}")),
@@ -271,11 +272,13 @@ impl MilkScene {
     }
 
     fn render(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, info: &FrameInfo) {
-        let window = self.pcm.window(milkdrop::window_size());
+        let live = self.pcm.window(milkdrop::window_size());
+        let lead = if live.is_none() { self.hub.lead() } else { None };
+        let audio = lead.as_ref().map_or_else(|| self.pcm.label(), |l| format!("Link · deck {}", l.player));
+        let window = live.or_else(|| Some(self.synth.window(&lead?, Instant::now(), milkdrop::window_size())));
         if let Some((l, r)) = &window {
             self.hub.publish_audio(l, r);
         }
-        let audio = self.pcm.label();
         if audio != self.audio {
             self.audio = audio.clone();
             self.hub.update(|s| s.audio = audio);

@@ -1,7 +1,8 @@
 use crate::bench::Bench;
 use crate::bundle::Files;
+use crate::lights::Plug;
 use crate::link::Link;
-use hud::{Action, HudMode, Hub, Level, Meter, Pace, Rotation, Sound};
+use hud::{Action, HudMode, Hub, Level, Meter, Pace, Rotation, Sound, Synth};
 use milkdrop::presets::Library;
 use milkdrop::{Config, Milkdrop};
 use render::{Compositor, FrameInfo, Gpu, Scene};
@@ -19,14 +20,17 @@ const SKIP: [&str; 5] = ["strobe", "empty", "broken", "transition", "slow"];
 const SWITCH_SECONDS: f32 = 30.0;
 
 struct Stage {
+    audio: String,
     hub: Arc<Hub>,
     md: Milkdrop,
+    synth: Synth,
     warp: Vec<[f32; 2]>,
 }
 
 impl Scene for Stage {
     fn render(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, info: &FrameInfo) {
-        if let Err(e) = self.md.frame(info.time, None) {
+        let window = self.listen();
+        if let Err(e) = self.md.frame(info.time, window.as_ref().map(|(l, r)| (l.as_slice(), r.as_slice()))) {
             self.hub.log("milkdrop", Level::Error, format!("{e:#}"));
         }
         for (fatal, m) in self.md.messages() {
@@ -38,6 +42,20 @@ impl Scene for Stage {
     fn warp(&mut self) -> Option<(&[[f32; 2]], u32, u32)> {
         let (w, h) = self.md.warp(&mut self.warp);
         Some((&self.warp, w, h))
+    }
+}
+
+impl Stage {
+    fn listen(&mut self) -> Option<(Vec<u8>, Vec<u8>)> {
+        let lead = self.hub.lead();
+        let audio = lead.as_ref().map_or_else(|| "test pulse".into(), |l| format!("Link · deck {}", l.player));
+        if audio != self.audio {
+            self.audio.clone_from(&audio);
+            self.hub.update(|s| s.audio = audio);
+        }
+        let window = self.synth.window(&lead?, Instant::now(), milkdrop::window_size());
+        self.hub.publish_audio(&window.0, &window.1);
+        Some(window)
     }
 }
 
@@ -76,6 +94,7 @@ pub struct Show {
     pace: Pace,
     output: (u32, u32),
     palette: String,
+    plug: Plug,
     rotation: Rotation,
     skipped: PathBuf,
     stage: Stage,
@@ -117,9 +136,10 @@ impl Show {
             pace: Pace::new(Duration::from_secs_f64(comp.period_ms() / 1000.0), Instant::now()),
             output: comp.size(),
             palette: String::new(),
+            plug: Plug::default(),
             rotation: Rotation::new(SWITCH_SECONDS, Instant::now()),
             skipped: files.skipped.clone(),
-            stage: Stage { hub, md, warp: vec![] },
+            stage: Stage { audio: String::new(), hub, md, synth: Synth::default(), warp: vec![] },
         };
         show.advance(false, 0.0);
         Ok(show)
@@ -140,7 +160,7 @@ impl Show {
                 self.loaded = Instant::now();
                 self.set_reduced(self.heavy.contains(path));
                 self.hub().log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", start.elapsed().as_secs_f32() * 1000.0));
-                self.hub().update(|s| s.preset = name.clone());
+                self.hub().set_preset(name.clone(), blend);
                 if let Some(b) = &mut self.bench {
                     b.start(name);
                 }
@@ -252,6 +272,10 @@ impl Show {
         self.avoid(&path);
     }
 
+    pub fn lights_out(&self) {
+        self.hub().lights().disconnect();
+    }
+
     pub fn resume(&mut self) {
         self.drawn = None;
         self.pace.restart(Instant::now());
@@ -287,6 +311,7 @@ impl Show {
                 Some(path) => _ = self.play(path, BLEND),
                 None => self.hub().log("milkdrop", Level::Warn, format!("no preset named {name:?} in the library")),
             },
+            Action::LightsAccess => crate::lights::ask(),
             other => self.hub().log("v1z", Level::Warn, format!("{other:?} isn't available on Android TV")),
         }
     }
@@ -327,6 +352,7 @@ impl Show {
         while let Ok(action) = self.link.actions.try_recv() {
             self.act(action);
         }
+        self.plug.check(&self.link.hub);
         let cue = self.hub().fly();
         let state = self.hub().state();
         self.follow(comp, &state);

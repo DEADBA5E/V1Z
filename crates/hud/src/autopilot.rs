@@ -113,7 +113,7 @@ pub struct Cues {
 
 impl Cues {
     pub fn observe(&mut self, feed: &Feed, now: Instant) -> Option<String> {
-        let lead = feed.decks.values().find(|d| d.master && d.playing).or_else(|| feed.focused()).map(|d| d.player);
+        let lead = feed.lead().map(|d| d.player);
         self.heads.retain(|player, _| feed.decks.contains_key(player));
         self.hits.retain(|_, at| now.duration_since(*at) < REARM);
         let mut played = None;

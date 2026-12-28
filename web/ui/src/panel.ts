@@ -2,7 +2,7 @@ import type { Cards } from "./cards";
 import "./cards";
 import { type Controller, DEFAULT_GRADE, EFFECTS } from "./controller";
 import { Bound, child, el, icon, sheet } from "./dom";
-import { ArtEffect, HudMode, type State, type Telemetry } from "./gen/protocol";
+import { ArtEffect, HudMode, LightsStatus, type State, type Telemetry } from "./gen/protocol";
 import { EFFECT_LABELS, ICONS } from "./hud";
 import type { PresetPicker } from "./picker";
 import { clock, presetName } from "./track";
@@ -11,6 +11,8 @@ import "./wave";
 export const MODES = [HudMode.Full, HudMode.Compact, HudMode.Hidden] as const;
 
 const LOG_LINES = 40;
+
+const LIGHTS: Record<LightsStatus, string> = { none: "Lights", blocked: "Allow lights", connected: "Lights", unplugged: "Lights unplugged" };
 
 const faderCss = `
 .fader { display: flex; align-items: center; gap: 0.6em; min-width: 0; }
@@ -224,6 +226,10 @@ export class Panel extends Bound {
   private look = lookOf((a) => this.send(a));
   private grade = fader("Color", 0, (v) => this.send({ action: "art.grade", value: v }));
   private opacity = fader("HUD", 0.1, (v) => this.send({ action: "hud.opacity", value: v }));
+  private lights = button("Lights", "Turn the lights on or off", () => this.pressLights());
+  private strobe = button("Strobe", "Flash the strobe", () => this.send({ action: "lights.strobe", value: !this.ctl?.state.lights_strobe }));
+  private glow = fader("Lights", 0, (v) => this.send({ action: "lights.level", value: v }));
+  private rig = el("div", { className: "row" }, this.lights, this.strobe);
   private colors = el("div", { className: "row colors", role: "group", ariaLabel: "Color" });
   private effect = el("select", { ariaLabel: "Effect", title: "Artwork effect" }, ...EFFECTS.map((fx) => el("option", { value: fx, textContent: fx === ArtEffect.None ? "No effect" : EFFECT_LABELS[fx] })));
   private source = el("select", { ariaLabel: "Audio source", title: "Audio source" });
@@ -264,9 +270,10 @@ export class Panel extends Bound {
     this.adjust = el(
       "div",
       { className: "group adjust" },
-      el("div", { className: "faders" }, viz.root, art.root, warp.root, this.grade.root, this.opacity.root),
+      el("div", { className: "faders" }, viz.root, art.root, warp.root, this.grade.root, this.opacity.root, this.glow.root),
       this.colors,
       el("div", { className: "row" }, this.effect, this.source),
+      this.rig,
     );
     const foot = el("div", { className: "foot" }, el("div", { className: "row modes" }, ...this.modes, this.qr), el("div", { className: "status" }, this.dot, this.host, this.fps, this.more));
     this.pane = el("aside", { className: "pane" }, this.play, this.adjust, this.log, foot);
@@ -283,6 +290,24 @@ export class Panel extends Bound {
 
   attributeChangedCallback() {
     this.paint();
+  }
+
+  private pressLights() {
+    const s = this.ctl?.state;
+    if (s?.lights === LightsStatus.Blocked) this.send({ action: "lights.access" });
+    else this.send({ action: "lights.enabled", value: !s?.lights_on });
+  }
+
+  private paintLights(s: Readonly<State>) {
+    const ready = s.lights === LightsStatus.Connected;
+    this.rig.hidden = !s.lights || s.lights === LightsStatus.None;
+    this.strobe.hidden = this.glow.root.hidden = !ready;
+    this.lights.disabled = s.lights === LightsStatus.Unplugged;
+    this.lights.textContent = LIGHTS[s.lights] ?? LIGHTS.none;
+    press(this.lights, ready && s.lights_on);
+    press(this.strobe, s.lights_strobe);
+    this.glow.set(s.lights_level);
+    this.glow.root.classList.toggle("off", !s.lights_on);
   }
 
   private open(on: boolean) {
@@ -326,6 +351,7 @@ export class Panel extends Bound {
     this.effect.hidden = !s.art;
     this.effect.value = s.art_effect;
     this.paintSources(s);
+    this.paintLights(s);
     MODES.forEach((m, i) => press(this.modes[i], s.mode === m));
     this.qr.hidden = typeof s.qr !== "boolean";
     press(this.qr, !!s.qr);

@@ -1,4 +1,4 @@
-import { type Action, ArtEffect, HudMode, type Level, type LogLine, type Palette, type State, type Telemetry } from "./gen/protocol";
+import { type Action, ArtEffect, HudMode, type Level, LightsStatus, type LogLine, type Palette, type State, type Telemetry } from "./gen/protocol";
 
 export type HudState = State;
 
@@ -57,6 +57,10 @@ export const EMPTY: State = {
   now: { player: 0, title: "", artist: "", album: "", key: "", bpm: 0, art: "" },
   waveform: { columns: "", cues: [], duration: 0 },
   playhead: { beat: 0, playing: false, position: 0, tempo: 1 },
+  lights: LightsStatus.None,
+  lights_on: false,
+  lights_level: 0,
+  lights_strobe: false,
 };
 
 export class Listeners<T extends unknown[] = []> {
@@ -172,6 +176,12 @@ export function reduce(state: HudState, action: Action): Partial<HudState> | und
       return { qr: action.value };
     case "hud.opacity":
       return { hud_opacity: Math.min(1, Math.max(0.1, action.value)) };
+    case "lights.enabled":
+      return { lights_on: action.value };
+    case "lights.level":
+      return { lights_level: unit(action.value) };
+    case "lights.strobe":
+      return { lights_strobe: action.value };
     default:
       return undefined;
   }

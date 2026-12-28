@@ -55,6 +55,10 @@ pub struct State {
     pub now: NowPlaying,
     pub waveform: Waveform,
     pub playhead: Playhead,
+    pub lights: LightsStatus,
+    pub lights_on: bool,
+    pub lights_level: f32,
+    pub lights_strobe: bool,
 }
 
 impl State {
@@ -68,6 +72,17 @@ impl State {
             ..Default::default()
         }
     }
+}
+
+#[typeshare]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LightsStatus {
+    #[default]
+    None,
+    Blocked,
+    Connected,
+    Unplugged,
 }
 
 #[typeshare]
@@ -293,6 +308,14 @@ pub enum Action {
     ArtGrade(f32),
     #[serde(rename = "hud.opacity")]
     HudOpacity(f32),
+    #[serde(rename = "lights.access")]
+    LightsAccess,
+    #[serde(rename = "lights.enabled")]
+    LightsEnabled(bool),
+    #[serde(rename = "lights.level")]
+    LightsLevel(f32),
+    #[serde(rename = "lights.strobe")]
+    LightsStrobe(bool),
     #[serde(rename = "hud.qr")]
     HudQr(bool),
 }
