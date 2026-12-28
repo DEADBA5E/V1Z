@@ -2,6 +2,7 @@
 
 mod bench;
 mod bundle;
+mod link;
 mod memory;
 mod pace;
 mod show;
@@ -15,6 +16,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 const REFRESH_MHZ: u32 = 60_000;
+const OUTPUT: (u32, u32) = (1280, 720);
 const POLL_UNPACKING: Duration = Duration::from_millis(50);
 const SCENE: (u32, u32) = (960, 540);
 
@@ -38,8 +40,8 @@ fn property(name: &str) -> Option<String> {
     (n > 0).then(|| String::from_utf8_lossy(&buf[..n as usize]).into_owned())
 }
 
-fn scene_size() -> (u32, u32) {
-    property("debug.v1z.scene").and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or(SCENE)
+fn size_property(name: &str) -> Option<(u32, u32)> {
+    property(name).and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
 }
 
 struct Host {
@@ -53,7 +55,8 @@ struct Host {
 impl Host {
     fn surface(&self) -> anyhow::Result<Option<(wgpu::Surface<'static>, (u32, u32))>> {
         let Some(window) = self.app.native_window() else { return Ok(None) };
-        let size = (window.width().max(1) as u32, window.height().max(1) as u32);
+        let size = size_property("debug.v1z.output").unwrap_or(OUTPUT);
+        window.set_buffers_geometry(size.0 as i32, size.1 as i32, None)?;
         let raw = RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(window.ptr().cast()));
         let surface = unsafe { self.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle { raw_display_handle: Some(RawDisplayHandle::Android(AndroidDisplayHandle::new())), raw_window_handle: raw }) }?;
         Ok(Some((surface, size)))
@@ -77,7 +80,7 @@ impl Host {
                 let Some(unpacking) = self.unpacking.take() else { return Ok(()) };
                 let files = unpacking.join().map_err(|_| anyhow::anyhow!("unpacking panicked"))??;
                 let target = Target::Window { instance: self.instance.clone(), surface, refresh_mhz: REFRESH_MHZ };
-                let comp = Compositor::new(Options { target, size, scene_size: scene_size(), frame_latency: 2 })?;
+                let comp = Compositor::new(Options { target, size, scene_size: size_property("debug.v1z.scene").unwrap_or(SCENE), frame_latency: 2, grade_table: true })?;
                 eprintln!("v1z: output {}x{}, scene {:?}", size.0, size.1, comp.scene_size());
                 let show = Show::new(&comp, &files)?;
                 self.stage = Some((comp, show));
@@ -102,6 +105,7 @@ impl Host {
             let act: fn(&mut Show) = match key.key_code() {
                 Keycode::DpadRight | Keycode::MediaNext => |s| s.next(),
                 Keycode::DpadLeft | Keycode::MediaPrevious => |s| s.back(),
+                Keycode::DpadUp | Keycode::DpadDown | Keycode::Menu | Keycode::Info => |s| s.cycle_hud(),
                 Keycode::DpadCenter | Keycode::Enter | Keycode::MediaPlayPause => |s| s.toggle_auto(),
                 _ => return InputStatus::Unhandled,
             };
@@ -131,7 +135,7 @@ fn run(app: &AndroidApp) -> anyhow::Result<()> {
                     MainEvent::InitWindow { .. } => created = true,
                     MainEvent::TerminateWindow { .. } => host.hide(),
                     MainEvent::WindowResized { .. } => resized = true,
-                    MainEvent::Destroy => quit = true,
+                    MainEvent::Stop | MainEvent::Destroy => quit = true,
                     _ => {}
                 }
             }

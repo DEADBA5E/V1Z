@@ -390,6 +390,7 @@ pub struct ArtLayer {
     warp_tex: wgpu::Texture,
     sampler: wgpu::Sampler,
     scene_view: wgpu::TextureView,
+    table: Option<Table>,
     empty: wgpu::Texture,
     images: Vec<Image>,
     idx: Option<usize>,
@@ -492,32 +493,77 @@ fn art_texture(device: &wgpu::Device, queue: &wgpu::Queue, img: &Image) -> wgpu:
     tex
 }
 
+const PALETTE_UNIFORMS: usize = 72;
+const GRADE_UNIFORM: usize = 83;
+const GRADE_MODE_UNIFORM: usize = 92;
+
+struct Table {
+    bind: wgpu::BindGroup,
+    drawn: Vec<f32>,
+    flat: wgpu::RenderPipeline,
+    pipeline: wgpu::RenderPipeline,
+    view: wgpu::TextureView,
+    wanted: Vec<f32>,
+}
+
+impl Table {
+    const STEPS: u32 = 16;
+
+    fn new(device: &wgpu::Device, entry: &wgpu::BindGroupLayoutEntry, uniform: &wgpu::Buffer, source: &str, flat: wgpu::RenderPipeline) -> Self {
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("grade"), entries: &[*entry] });
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("grade"),
+            size: crate::extent(Self::STEPS * Self::STEPS, Self::STEPS),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        Self {
+            bind: device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grade"), layout: &layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }] }),
+            drawn: vec![],
+            flat,
+            pipeline: crate::fullscreen_pipeline(device, &layout, source, "fs_table", format, None),
+            view: texture.create_view(&Default::default()),
+            wanted: vec![],
+        }
+    }
+}
+
 impl ArtLayer {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, scene_view: wgpu::TextureView) -> Self {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, scene_view: wgpu::TextureView, grade_table: bool) -> Self {
         let tex_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("art"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
-                    count: None,
-                },
-                tex_entry(1),
-                tex_entry(2),
-                tex_entry(3),
-                tex_entry(4),
-                wgpu::BindGroupLayoutEntry { binding: 5, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-            ],
-        });
-        let pipeline = crate::fullscreen_pipeline(device, &layout, include_str!("art.wgsl"), "fs", format, None);
+        let uniform_entry = wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        };
+        let mut entries = vec![
+            uniform_entry,
+            tex_entry(1),
+            tex_entry(2),
+            tex_entry(3),
+            tex_entry(4),
+            wgpu::BindGroupLayoutEntry { binding: 5, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+        ];
+        if grade_table {
+            entries.push(tex_entry(6));
+        }
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("art"), entries: &entries });
+        let source = if grade_table { concat!(include_str!("art.wgsl"), include_str!("grade_table.wgsl")) } else { concat!(include_str!("art.wgsl"), include_str!("grade.wgsl")) };
+        let pipeline = crate::fullscreen_pipeline(device, &layout, source, "fs", format, None);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor { label: Some("art"), size: 400, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let table = grade_table.then(|| Table::new(device, &uniform_entry, &uniform, source, crate::fullscreen_pipeline(device, &layout, source, "fs_flat", format, None)));
         let warp_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("warp"),
             size: crate::extent(WARP_W, WARP_H),
@@ -547,7 +593,7 @@ impl ArtLayer {
             texture_binding_view_dimension: None,
         });
         queue.write_texture(empty.as_image_copy(), &[0; 4], wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: None }, crate::extent(1, 1));
-        let bind = Self::make_bind(device, &layout, &uniform, &scene_view, &empty, &empty, &warp_tex, &sampler);
+        let bind = Self::make_bind(device, &layout, &uniform, &scene_view, &empty, &empty, &warp_tex, &sampler, table.as_ref());
         let me = Self {
             pipeline,
             layout,
@@ -555,6 +601,7 @@ impl ArtLayer {
             warp_tex,
             sampler,
             scene_view,
+            table,
             empty,
             images: vec![],
             idx: None,
@@ -582,26 +629,27 @@ impl ArtLayer {
         prev: &wgpu::Texture,
         warp: &wgpu::Texture,
         sampler: &wgpu::Sampler,
+        table: Option<&Table>,
     ) -> wgpu::BindGroup {
-        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("art"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(scene) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&view(art)) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&view(prev)) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&view(warp)) },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(sampler) },
-            ],
-        })
+        let [art, prev, warp] = [art, prev, warp].map(|t| t.create_view(&Default::default()));
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(scene) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&art) },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&prev) },
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&warp) },
+            wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(sampler) },
+        ];
+        if let Some(t) = table {
+            entries.push(wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&t.view) });
+        }
+        device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("art"), layout, entries: &entries })
     }
 
     fn rebind(&mut self, device: &wgpu::Device) {
         let art = self.art_tex.as_ref().unwrap_or(&self.empty);
         let prev = self.prev_tex.as_ref().unwrap_or(art);
-        self.bind = Self::make_bind(device, &self.layout, &self.uniform, &self.scene_view, art, prev, &self.warp_tex, &self.sampler);
+        self.bind = Self::make_bind(device, &self.layout, &self.uniform, &self.scene_view, art, prev, &self.warp_tex, &self.sampler, self.table.as_ref());
     }
 
     pub fn add(&mut self, img: Image) {
@@ -724,6 +772,17 @@ impl ArtLayer {
         self.state.idle()
     }
 
+    pub fn flat(&self, look: &Look) -> Option<&wgpu::RenderPipeline> {
+        self.table.as_ref().filter(|_| look.opacity <= 0.001).map(|t| &t.flat)
+    }
+
+    pub fn draw_table(&mut self, enc: &mut wgpu::CommandEncoder) {
+        if let Some(t) = self.table.as_mut().filter(|t| t.drawn != t.wanted) {
+            crate::pass::draw(enc, &t.view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), &t.pipeline, &t.bind, None);
+            t.drawn.clone_from(&t.wanted);
+        }
+    }
+
     pub fn warp_source(&self) -> WarpSource {
         self.source
     }
@@ -753,6 +812,11 @@ impl ArtLayer {
         let lod = (img_h / on_screen.max(1.0)).log2().max(0.0);
         let u = self.state.uniforms(look, w, h, time, lod, false);
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&u));
+        if let Some(t) = &mut self.table {
+            t.wanted.clear();
+            t.wanted.extend_from_slice(&u[..PALETTE_UNIFORMS]);
+            t.wanted.extend([u[GRADE_UNIFORM], u[GRADE_MODE_UNIFORM]]);
+        }
     }
 }
 

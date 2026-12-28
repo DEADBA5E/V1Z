@@ -36,6 +36,7 @@ pub struct Options {
     pub size: (u32, u32),
     pub scene_size: (u32, u32),
     pub frame_latency: u32,
+    pub grade_table: bool,
 }
 
 pub struct Gpu {
@@ -196,7 +197,7 @@ impl Compositor {
     }
 
     pub async fn create(opts: Options) -> anyhow::Result<Self> {
-        let Options { target, size, scene_size, frame_latency } = opts;
+        let Options { target, size, scene_size, frame_latency, grade_table } = opts;
         #[cfg(target_os = "linux")]
         let mut kms_target = None;
         let (instance, surface, (w, h), period_ms) = match target {
@@ -271,7 +272,7 @@ impl Compositor {
             texture_binding_view_dimension: None,
         });
         let copy = (fullscreen_pipeline(&gpu.device, &layout, blit, "fs", format, None), pass::texture_bind(&gpu.device, &layout, &scene, &linear));
-        let art = art::ArtLayer::new(&gpu.device, &gpu.queue, format, scene.create_view(&Default::default()));
+        let art = art::ArtLayer::new(&gpu.device, &gpu.queue, format, scene.create_view(&Default::default()), grade_table);
         let timer = Timer::new(&gpu);
         let modifiers = dmabuf_modifiers(&gpu.adapter);
 
@@ -481,10 +482,13 @@ impl Compositor {
         let scene_view = self.scene.create_view(&Default::default());
         scene.render(&self.gpu, &mut enc, &scene_view, &info);
         let (ow, oh) = (self.size.0 as f32, self.size.1 as f32);
-        if !self.art.idle() {
+        if !self.art.idle() && self.art.flat(&self.look).is_none() {
             self.art.set_warp(&self.gpu.queue, scene.warp(), info.time as f32, self.bass, ow / oh);
         }
         self.art.update(&self.gpu.device, &self.gpu.queue, &self.look, (self.period_ms / 1000.0) as f32, info.time as f32, ow, oh);
+        if !self.art.idle() {
+            self.art.draw_table(&mut enc);
+        }
         self.composite(&mut enc, &view, slot);
         if let (Some(t), Some(slot)) = (&self.timer, slot) {
             t.resolve(&mut enc, slot);
@@ -543,7 +547,7 @@ impl Compositor {
             })
         };
         let layers: Vec<&wgpu::BindGroup> = self.layers.iter().filter(|_| self.layers_visible).filter_map(|l| l.bound.as_ref().map(|(_, b)| b)).collect();
-        let (pipeline, bind) = if self.art.idle() && self.look.viz >= 1.0 { (&self.copy.0, &self.copy.1) } else { (&self.art.pipeline, &self.art.bind) };
+        let (pipeline, bind) = if (self.art.idle() || self.look.grade <= 0.001 && self.art.flat(&self.look).is_some()) && self.look.viz >= 1.0 { (&self.copy.0, &self.copy.1) } else { (self.art.flat(&self.look).unwrap_or(&self.art.pipeline), &self.art.bind) };
         pass::draw(enc, view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), pipeline, bind, ts(hud.is_none() && layers.is_empty()));
         for (i, bind) in layers.iter().enumerate() {
             pass::draw(enc, view, wgpu::LoadOp::Load, &self.over, bind, ts(hud.is_none() && i + 1 == layers.len()));

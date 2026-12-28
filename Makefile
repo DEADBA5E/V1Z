@@ -24,6 +24,7 @@ L1NK_VERSION := v0.0.0-20261228023012-7367ccc1ab75
 L1NK_OS      ?= $(shell $(GO) env GOOS)
 L1NK_ARCH    ?= $(shell $(GO) env GOARCH)
 L1NK_OUT     ?= target/release
+L1NK_CGO     ?= 0
 L1NK_GOPATH   = $(CURDIR)/build/l1nk/$(L1NK_OS)-$(L1NK_ARCH)
 V1Z_ARGS  ?= --connector HDMI-A-2 --art $$HOME/v1z-rust/assets/artwork --art $$HOME/hud-spike/src/assets/cover-angles.jpg
 WIN_ARGS  ?= --fullscreen
@@ -221,7 +222,7 @@ hud-web: web/hud/node_modules
 
 l1nk:
 	mkdir -p $(L1NK_OUT)
-	cache="$$($(GO) env GOMODCACHE)" && CGO_ENABLED=0 GOBIN= GOFLAGS= GOMODCACHE="$$cache" GOPATH=$(L1NK_GOPATH) GOOS=$(L1NK_OS) GOARCH=$(L1NK_ARCH) \
+	cache="$$($(GO) env GOMODCACHE)" && CGO_ENABLED=$(L1NK_CGO) GOBIN= GOFLAGS= GOMODCACHE="$$cache" GOPATH=$(L1NK_GOPATH) GOOS=$(L1NK_OS) GOARCH=$(L1NK_ARCH) \
 		$(GO) install -trimpath -ldflags "-s -w" github.com/DEADBA5E/L1NK/cmd/l1nk@$(L1NK_VERSION)
 	install -m 755 "$$(find $(L1NK_GOPATH)/bin -type f -name 'l1nk*')" $(L1NK_OUT)/
 

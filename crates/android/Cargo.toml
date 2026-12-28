@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6", features = ["native-activity"] }
 anyhow.workspace = true
+hud = { path = "../hud" }
 libc.workspace = true
 milkdrop = { path = "../milkdrop" }
 raw-window-handle = "0.6"

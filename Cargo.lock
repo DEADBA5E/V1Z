@@ -81,6 +81,7 @@ version = "0.1.0"
 dependencies = [
  "android-activity",
  "anyhow",
+ "hud",
  "libc",
  "milkdrop",
  "raw-window-handle",

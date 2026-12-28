@@ -3,8 +3,10 @@ mod files;
 mod hub;
 pub mod link;
 mod listener;
+pub mod meter;
 pub mod mdns;
 pub mod protocol;
+mod rotation;
 mod server;
 #[cfg(all(feature = "wpe", target_os = "linux"))]
 pub mod webview;
@@ -14,7 +16,9 @@ pub use art::ArtCache;
 pub use hub::{Hub, LOG_LINES};
 pub use listener::Listener;
 pub use mdns::Mdns;
+pub use meter::{Meter, Sound};
 pub use protocol::{Action, HudMode, Level, State, Telemetry};
+pub use rotation::{Rotation, track_key};
 pub use server::{downsample, router, spawn};
 
 pub fn lan_ip() -> Option<std::net::IpAddr> {

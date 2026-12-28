@@ -223,7 +223,7 @@ fn sphereArtworkMask(uv: vec2f, rectMask: f32, amount: f32) -> f32 {
 @fragment fn fs(v: V) -> @location(0) vec4f {
     let vUV = v.uv;
     let scene = textureSampleLevel(uScene, samp, vec2f(vUV.x, 1.0 - vUV.y), 0.0).rgb * vizOpacity();
-    let composite = grade(scene);
+    let composite = gradeScene(scene);
     let opacity = clamp(artPresence() * artOpacity(), 0.0, 1.0);
     if (opacity <= 0.001) { return vec4f(composite, 1.0); }
 

@@ -1,9 +1,23 @@
-use hud::Telemetry;
+use crate::protocol::Telemetry;
 use render::FrameStats;
 use std::collections::VecDeque;
 use std::time::Instant;
 
-use crate::engine::Sound;
+pub struct Sound {
+    pub waveform: Vec<u8>,
+    pub spectrum: Vec<u8>,
+    pub levels: [f32; 3],
+}
+
+impl Sound {
+    pub fn new(wave: &[f32], spectrum: &[f32], levels: [f32; 3]) -> Self {
+        Self {
+            waveform: wave[..480].iter().map(|v| (v.clamp(-128.0, 127.0) as i8) as u8).collect(),
+            spectrum: spectrum.iter().map(|v| (v.max(0.0).sqrt() * 300.0).min(255.0) as u8).collect(),
+            levels,
+        }
+    }
+}
 
 pub fn synthetic(t: f64) -> Sound {
     let beat = (1.0 - (t * 2.0).fract()).powi(3) as f32;

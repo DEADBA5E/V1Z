@@ -23,6 +23,18 @@ mkdir -p "$out/apk/lib/armeabi-v7a" "$out/apk/assets" "$out/bundle"
 "$bin/llvm-readelf" -d "$out/apk/lib/armeabi-v7a/libv1z.so" | grep -q 'libc++_shared' &&
 	cp "$bin/../sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so" "$out/apk/lib/armeabi-v7a/"
 
+l1nk="$out/apk/lib/armeabi-v7a/libl1nk.so"
+export GOARM=7
+if [ -n "${L1NK_DIR:-}" ]; then
+	(cd "$L1NK_DIR" && CC="$clang" CGO_ENABLED=1 GOARCH=arm GOOS=android go build -trimpath -ldflags "-s -w" -o "$l1nk" ./cmd/l1nk)
+else
+	CC="$clang" make -C "$repo" l1nk L1NK_ARCH=arm L1NK_CGO=1 L1NK_OS=android L1NK_OUT="$out"
+	mv "$out/l1nk" "$l1nk"
+fi
+
+javac -nowarn --release 8 -cp "$platform" -d "$out/classes" "$repo"/android/java/com/deadv1z/tv/*.java
+"$tools/d8" --release --min-api 28 --lib "$platform" --output "$out/apk" "$out"/classes/com/deadv1z/tv/*.class
+
 cp -R "$repo/crates/milkdrop/root/data" "$out/bundle/data"
 cp -RL "$presets" "$out/bundle/presets"
 cp -RL "$textures" "$out/bundle/textures"
@@ -32,7 +44,7 @@ COPYFILE_DISABLE=1 tar -C "$out/bundle" --format pax -cf "$out/apk/assets/bundle
 
 "$tools/aapt2" compile --dir "$repo/android/res" -o "$out/res.zip"
 "$tools/aapt2" link -o "$out/base.apk" -I "$platform" --manifest "$repo/android/AndroidManifest.xml" --min-sdk-version 28 --target-sdk-version 34 --version-code "$(date +%s)" ${DEBUG:+--debug-mode} "$out/res.zip"
-(cd "$out/apk" && zip -qr "$out/base.apk" assets && zip -qr0 "$out/base.apk" lib)
+(cd "$out/apk" && zip -qr "$out/base.apk" assets classes.dex && zip -qr0 "$out/base.apk" lib)
 "$tools/zipalign" -f -p 4 "$out/base.apk" "$out/aligned.apk"
 
 keystore="${KEYSTORE:-$HOME/.android/debug.keystore}"

@@ -190,18 +190,22 @@ scheduled task in the signed-in session. `make win-stop` closes it.
 
 ### Android TV
 
-The visuals only, for now: MilkDrop runs on its built-in test pulse, without
-live audio, now playing or the HUD. Built from macOS for 32-bit ARM with the
-`vkd3d` source and tools that `make web-deps` fetches, plus Java and the
+MilkDrop runs on its built-in test pulse for now, without live audio. Tracks,
+covers and the HUD come from Pro DJ Link as in the other apps: V1Z follows a
+L1NK watcher on the network, or runs its own on the TV. Built from macOS for
+32-bit ARM with the `vkd3d` source and tools that `make web-deps` fetches, plus
+Go, Java and the
 Android SDK (platform 34, build-tools 34.0.0, NDK 27.2.12479018):
 
 ```sh
 rustup target add armv7-linux-androideabi
 export SPIRV_INCLUDE=$(brew --prefix)/include
+make hud-web
 PRESETS=~/Library/Application\ Support/DEADCA7/CreamOfTheCrop/Presets android/build.sh   # target/android/V1Z.apk
 adb install -r target/android/V1Z.apk
 ```
 
-On the remote, left and right change the preset and OK holds the current one.
+On the remote, left and right change the preset, up and down change the HUD, and
+OK holds the current preset. The QR code opens the same controls on a phone.
 Presets that can't keep 60 fps run at 30, and ones that can't keep 30 are
 skipped from then on.

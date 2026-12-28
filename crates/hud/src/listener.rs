@@ -14,19 +14,24 @@ const START: Duration = Duration::from_secs(10);
 pub struct Listener {
     program: PathBuf,
     mode: String,
+    name: Option<String>,
     patience: Duration,
     running: Option<(Child, SocketAddr)>,
 }
 
 impl Listener {
     pub fn new(program: PathBuf, mode: &str) -> Self {
-        Self { program, mode: mode.into(), patience: START, running: None }
+        Self { program, mode: mode.into(), name: None, patience: START, running: None }
     }
 
     pub fn bundled(mode: &str) -> Self {
         let name = format!("l1nk{}", std::env::consts::EXE_SUFFIX);
         let beside = std::env::current_exe().ok().map(|exe| exe.with_file_name(&name)).filter(|p| p.is_file());
         Self::new(beside.unwrap_or_else(|| name.into()), mode)
+    }
+
+    pub fn named(self, name: &str) -> Self {
+        Self { name: Some(name.into()), ..self }
     }
 
     pub fn addr(&mut self) -> Option<SocketAddr> {
@@ -41,6 +46,7 @@ impl Listener {
         let port = free_port()?;
         let mut child = Command::new(&self.program)
             .args(["watch", "-link", "-attached", "-upstream", "auto", "-mode", &self.mode, "-addr", &format!(":{port}")])
+            .args(self.name.iter().flat_map(|n| ["-name", n]))
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())

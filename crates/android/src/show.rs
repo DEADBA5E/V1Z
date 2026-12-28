@@ -1,21 +1,25 @@
 use crate::bench::Bench;
 use crate::bundle::Files;
+use crate::link::Link;
 use crate::pace::Pace;
+use hud::{Action, HudMode, Hub, Level, Meter, Rotation, Sound};
 use milkdrop::presets::Library;
 use milkdrop::{Config, Milkdrop};
 use render::{Compositor, FrameInfo, Gpu, Scene};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const BLEND: f32 = 2.7;
 const HISTORY: usize = 64;
 const MESH: u32 = 32;
 const SKIP: [&str; 5] = ["strobe", "empty", "broken", "transition", "slow"];
-const SWITCH: Duration = Duration::from_secs(30);
+const SWITCH_SECONDS: f32 = 30.0;
 
 struct Stage {
+    hub: Arc<Hub>,
     md: Milkdrop,
     warp: Vec<[f32; 2]>,
 }
@@ -23,10 +27,10 @@ struct Stage {
 impl Scene for Stage {
     fn render(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, info: &FrameInfo) {
         if let Err(e) = self.md.frame(info.time, None) {
-            eprintln!("v1z: {e:#}");
+            self.hub.log("milkdrop", Level::Error, format!("{e:#}"));
         }
-        for (_, m) in self.md.messages() {
-            eprintln!("v1z: milkdrop: {m}");
+        for (fatal, m) in self.md.messages() {
+            self.hub.log("milkdrop", if fatal { Level::Error } else { Level::Warn }, m);
         }
         self.md.blit(&gpu.device, enc, target, info.format);
     }
@@ -37,33 +41,39 @@ impl Scene for Stage {
     }
 }
 
-fn library(files: &Files, seed: u64) -> anyhow::Result<Library> {
+fn tags(files: &Files) -> anyhow::Result<HashMap<String, Vec<String>>> {
     #[derive(serde::Deserialize)]
     struct Survey {
         presets: HashMap<String, Vec<String>>,
     }
+    let survey: Survey = serde_json::from_slice(&std::fs::read(files.root.join("presets.json"))?)?;
+    Ok(survey.presets)
+}
+
+fn library(files: &Files, tags: &HashMap<String, Vec<String>>, seed: u64) -> anyhow::Result<Library> {
     let mut library = Library::scan(&files.presets, seed);
     anyhow::ensure!(!library.presets.is_empty(), "no presets in {}", files.presets.display());
-    let survey: Survey = serde_json::from_slice(&std::fs::read(files.root.join("presets.json"))?)?;
-    library.tag(&survey.presets, &SKIP.map(String::from));
+    library.tag(tags, &SKIP.map(String::from));
     for name in std::fs::read_to_string(&files.slow).unwrap_or_default().lines() {
         if let Some(path) = library.find(name).map(Path::to_path_buf) {
             library.avoid(&path);
         }
     }
-    eprintln!("v1z: {} presets, skipping {}", library.presets.len(), library.avoided());
     Ok(library)
 }
 
 pub struct Show {
-    auto: bool,
     bench: Option<Bench>,
+    followed: Option<PathBuf>,
     history: Vec<PathBuf>,
     library: Library,
+    link: Link,
+    meter: Meter,
     pace: Pace,
+    palette: String,
+    rotation: Rotation,
     slow: PathBuf,
     stage: Stage,
-    switched: Instant,
 }
 
 impl Show {
@@ -72,49 +82,87 @@ impl Show {
         let (width, height) = comp.scene_size();
         let bench = Bench::from_properties();
         let seed = if bench.is_some() { 1 } else { SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64 };
-        let library = library(files, seed)?;
+        let tags = tags(files)?;
+        let library = library(files, &tags, seed)?;
+        let hidden = tags.into_iter().filter(|(_, t)| t.iter().any(|t| SKIP.contains(&t.as_str()))).map(|(name, _)| name).collect();
+        let link = Link::start(files, hidden)?;
+        let hub = link.hub.clone();
         let cfg = Config { root: files.root.clone(), preset_dir: Some(files.presets.clone()), width, height, seed: 1, fixed_fps: None, mesh: crate::property("debug.v1z.mesh").and_then(|m| m.parse().ok()).unwrap_or(MESH) };
         let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
-        md.set_log(|m| eprintln!("v1z: milkdrop: {m}"));
-        let mut show = Self { auto: true, bench, history: vec![], library, pace: Pace::new(), slow: files.slow.clone(), stage: Stage { md, warp: vec![] }, switched: Instant::now() };
-        show.advance(0.0);
+        let log = hub.clone();
+        md.set_log(move |m| log.log("milkdrop", Level::Warn, m));
+        hub.log("v1z", Level::Info, format!("{} presets, skipping {}", library.presets.len(), library.avoided()));
+        let ((ow, oh), presets) = (comp.size(), library.presets.len() as u32);
+        hub.update(|s| {
+            s.output = format!("{ow}x{oh} · scene {width}x{height}");
+            s.presets = presets;
+            s.auto_switch = true;
+            s.switch_seconds = SWITCH_SECONDS;
+        });
+        let mut show = Self {
+            bench,
+            followed: None,
+            history: vec![],
+            library,
+            link,
+            meter: Meter::default(),
+            pace: Pace::new(),
+            palette: String::new(),
+            rotation: Rotation::new(SWITCH_SECONDS, Instant::now()),
+            slow: files.slow.clone(),
+            stage: Stage { hub, md, warp: vec![] },
+        };
+        show.advance(false, 0.0);
         Ok(show)
     }
 
+    fn hub(&self) -> &Hub {
+        &self.link.hub
+    }
+
     fn load(&mut self, path: &Path, blend: f32) -> bool {
-        self.switched = Instant::now();
+        let start = Instant::now();
+        self.rotation.switched(start);
         self.pace = Pace::new();
         let name = self.library.name(path);
         match self.stage.md.load(path, blend) {
             Ok(()) => {
-                eprintln!("v1z: preset {name} ({:.0} ms)", self.switched.elapsed().as_secs_f32() * 1000.0);
+                self.hub().log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", start.elapsed().as_secs_f32() * 1000.0));
+                self.hub().update(|s| s.preset = name.clone());
                 if let Some(b) = &mut self.bench {
                     b.start(name);
                 }
                 true
             }
             Err(e) => {
-                eprintln!("v1z: skipping {name}: {e:#}");
+                self.hub().log("milkdrop", Level::Warn, format!("skipping {name}: {e:#}"));
                 false
             }
         }
     }
 
-    fn advance(&mut self, blend: f32) {
+    fn play(&mut self, path: PathBuf, blend: f32) -> bool {
+        let loaded = self.load(&path, blend);
+        if loaded {
+            self.history.push(path);
+            if self.history.len() > HISTORY {
+                self.history.remove(0);
+            }
+        }
+        loaded
+    }
+
+    fn advance(&mut self, random: bool, blend: f32) {
         for _ in 0..8 {
-            let Some(path) = self.library.next().map(Path::to_path_buf) else { return };
-            if self.load(&path, blend) {
-                self.history.push(path);
-                if self.history.len() > HISTORY {
-                    self.history.remove(0);
-                }
+            let Some(path) = (if random { self.library.random() } else { self.library.next() }).map(Path::to_path_buf) else { return };
+            if self.play(path, blend) {
                 return;
             }
         }
     }
 
     pub fn next(&mut self) {
-        self.advance(BLEND);
+        self.advance(false, BLEND);
     }
 
     pub fn back(&mut self) {
@@ -128,7 +176,7 @@ impl Show {
     fn drop_slow(&mut self) -> anyhow::Result<()> {
         let Some(path) = self.history.pop() else { return Ok(()) };
         let name = self.library.name(&path);
-        eprintln!("v1z: too slow here, won't play again: {name}");
+        self.hub().log("v1z", Level::Info, format!("too slow here, won't play again: {name}"));
         self.library.avoid(&path);
         writeln!(std::fs::OpenOptions::new().create(true).append(true).open(&self.slow)?, "{name}")?;
         self.next();
@@ -139,27 +187,93 @@ impl Show {
         self.pace = Pace::new();
     }
 
+    fn set_auto(&mut self, on: bool) {
+        self.rotation.auto = on;
+        self.rotation.switched(Instant::now());
+        self.hub().update(|s| s.auto_switch = on);
+    }
+
     pub fn toggle_auto(&mut self) {
-        self.auto = !self.auto;
-        self.switched = Instant::now();
-        eprintln!("v1z: auto-switch {}", if self.auto { "on" } else { "off" });
+        self.set_auto(!self.rotation.auto);
+    }
+
+    pub fn cycle_hud(&mut self) {
+        self.hub().update(|s| {
+            s.mode = match s.mode {
+                HudMode::Full => HudMode::Compact,
+                HudMode::Compact => HudMode::Hidden,
+                HudMode::Hidden => HudMode::Full,
+            }
+        });
+    }
+
+    fn act(&mut self, action: Action) {
+        match action {
+            Action::PresetNext => self.next(),
+            Action::PresetPrev => self.back(),
+            Action::PresetRandom => self.advance(true, BLEND),
+            Action::PresetAuto(on) => self.set_auto(on),
+            Action::PresetLoad(name) => match self.library.find(name.trim_end_matches(".milk")).map(Path::to_path_buf) {
+                Some(path) => _ = self.play(path, BLEND),
+                None => self.hub().log("milkdrop", Level::Warn, format!("no preset named {name:?} in the library")),
+            },
+            other => self.hub().log("v1z", Level::Warn, format!("{other:?} isn't available on Android TV")),
+        }
+    }
+
+    fn switch(&mut self, track: Option<&str>) -> anyhow::Result<()> {
+        let before = self.rotation.on_track();
+        let due = self.rotation.due(Instant::now(), track);
+        let on_track = self.rotation.on_track();
+        if on_track != before {
+            self.hub().update(|s| s.switch_on_track = on_track);
+        }
+        if self.pace.too_slow() && self.rotation.auto {
+            self.drop_slow()?;
+        } else if due {
+            self.next();
+        }
+        Ok(())
+    }
+
+    fn follow(&mut self, comp: &mut Compositor, state: &hud::State) {
+        let want = state.art_follow.then(|| self.hub().followed()).flatten();
+        if want.as_ref().map(|i| &i.path) != self.followed.as_ref() {
+            match &want {
+                Some(img) => comp.present_artwork(img),
+                None => comp.release_artwork(),
+            }
+            self.followed = want.map(|i| i.path.clone());
+            let name = self.followed.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+            self.hub().update(|s| s.art_image = name);
+        }
+        if state.art_palette != self.palette {
+            self.palette.clone_from(&state.art_palette);
+            comp.set_palette(&self.palette);
+        }
+        comp.set_look(state.look());
     }
 
     pub fn frame(&mut self, comp: &mut Compositor) -> anyhow::Result<()> {
+        while let Ok(action) = self.link.actions.try_recv() {
+            self.act(action);
+        }
+        let state = self.hub().state();
+        self.follow(comp, &state);
         let stats = comp.frame(&mut self.stage)?;
+        let (wave, spectrum) = self.stage.md.sound();
+        let sound = Sound::new(&wave, &spectrum, self.stage.md.levels());
+        comp.set_bass(sound.levels[0]);
+        let telemetry = self.meter.sample(&stats, sound);
+        self.hub().publish(telemetry);
         match &mut self.bench {
             Some(b) => {
                 if b.frame(comp.gpu(), &stats) {
-                    self.advance(0.0);
+                    self.advance(false, 0.0);
                 }
             }
             None => {
-                let slow = self.pace.too_slow();
-                if self.auto && slow {
-                    self.drop_slow()?;
-                } else if self.auto && self.switched.elapsed() >= SWITCH {
-                    self.next();
-                }
+                self.switch(hud::track_key(&state.now).as_deref())?;
                 self.pace.wait();
             }
         }

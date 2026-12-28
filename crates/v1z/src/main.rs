@@ -1,7 +1,6 @@
 mod audio;
 mod engine;
 mod pointer;
-mod telemetry;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod window;
 
@@ -339,17 +338,6 @@ fn art_name(p: &std::path::Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-fn look(s: &State) -> render::art::Look {
-    render::art::Look {
-        opacity: if s.art { s.art_opacity } else { 0.0 },
-        warp: s.art_warp,
-        grade: s.art_grade,
-        viz: s.viz_opacity,
-        effect: s.art_effect.index(),
-        ..Default::default()
-    }
-}
-
 fn textures(args: &Args) -> PathBuf {
     args.textures.clone().unwrap_or_else(|| args.presets.with_file_name("Textures"))
 }
@@ -427,7 +415,7 @@ fn run(
     size: (u32, u32),
     resize: &Resize,
 ) -> anyhow::Result<()> {
-    let mut comp = Compositor::new(Options { target, size, scene_size: args.scene, frame_latency: args.frame_latency })?;
+    let mut comp = Compositor::new(Options { target, size, scene_size: args.scene, frame_latency: args.frame_latency, grade_table: false })?;
     let _ = ready.send(comp.dmabuf_modifiers().to_vec());
     #[cfg(target_os = "linux")]
     let has_overlay = overlay.is_some();
@@ -474,7 +462,7 @@ fn run(
             }
         });
     }
-    let mut meter = telemetry::Meter::default();
+    let mut meter = hud::Meter::default();
     let mut warp_source = "";
     let mut followed: Option<PathBuf> = None;
     let mut palette = String::new();
@@ -508,7 +496,7 @@ fn run(
         }
         let time = meter.frames() as f64 / hz;
         if let Engine::Placeholder(p) = &mut scene {
-            p.level = telemetry::synthetic(time).levels[0];
+            p.level = hud::meter::synthetic(time).levels[0];
         }
         if let Some((w, h)) = resize.lock().unwrap().take() {
             comp.resize(w, h);
@@ -519,7 +507,7 @@ fn run(
         }
         let state = hub.state();
         if let Engine::Milkdrop(m) = &mut scene {
-            m.tick(engine::track_key(&state.now).as_deref());
+            m.tick(hud::track_key(&state.now).as_deref());
         }
         let want = state.art_follow.then(|| hub.followed()).flatten();
         if want.as_ref().map(|i| &i.path) != followed.as_ref() {
@@ -543,7 +531,7 @@ fn run(
             palette = state.art_palette.clone();
             comp.set_palette(&palette);
         }
-        comp.set_look(look(&state));
+        comp.set_look(state.look());
         let (cursor, alpha) = pointer.cursor();
         comp.set_cursor(cursor, alpha);
         let stats = comp.frame(&mut scene)?;
