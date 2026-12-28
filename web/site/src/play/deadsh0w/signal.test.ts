@@ -29,4 +29,15 @@ describe("Signal", () => {
     expect(play(2, (t) => ({ bass: 0.5, treb: pulse(t) })).filter((r) => r.snare)).toHaveLength(4);
     expect(play(2, (t) => ({ bass: pulse(t), treb: pulse(t) })).some((r) => r.snare)).toBe(false);
   });
+
+  it("calls a sustained bass dropout a breakdown", () => {
+    const readings = play(10, (t) => ({ bass: t < 2 ? 2 : t > 8 ? 2 : 0.1 }));
+    const breaks = readings.filter((r) => r.breakdown);
+    expect(breaks).toHaveLength(1);
+    expect(breaks[0].time).toBeCloseTo(4, 0);
+  });
+
+  it("never breaks down over a quiet intro", () => {
+    expect(play(6, () => ({ bass: 0.1 })).some((r) => r.breakdown)).toBe(false);
+  });
 });

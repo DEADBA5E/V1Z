@@ -5,7 +5,7 @@ import type { Reading } from "../deadsh0w/signal";
 import { SandPlate } from "./sandPlate";
 
 const PAGE = { height: 540, scale: 1, width: 960 };
-const QUIET: Reading = { drop: false, dt: 1 / 60, follow: 0, full: 0, high: 0, kick: false, low: 0, snare: false, time: 0 };
+const QUIET: Reading = { breakdown: false, drop: false, dt: 1 / 60, follow: 0, full: 0, high: 0, kick: false, low: 0, snare: false, time: 0 };
 const defaults = (s: SandPlate): Params => Object.fromEntries(s.params.map((p) => [p.id, p.value]));
 
 function draw(sketch: SandPlate, reading: Partial<Reading> = {}, params: Params = {}) {

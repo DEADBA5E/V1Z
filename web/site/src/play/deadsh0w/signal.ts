@@ -6,8 +6,12 @@ const HIT = 1.25;
 const REARM = 1.05;
 const HIT_GAP_SECONDS = 0.2;
 const DROP_SECONDS = 6;
+const BREAKDOWN_SECONDS = 2;
+const QUIET_LEVEL = 0.25;
+const LOUD_LEVEL = 0.5;
 
 export interface Reading {
+  breakdown: boolean;
   drop: boolean;
   dt: number;
   follow: number;
@@ -38,7 +42,10 @@ class Onset {
 
 export class Signal {
   private bass = new Onset();
+  private breaking = false;
   private follow = 0;
+  private loud = false;
+  private quietFor = 0;
   private treb = new Onset();
 
   read({ bass, dt, mid, time, treb }: Audio): Reading {
@@ -48,6 +55,7 @@ export class Signal {
     const gap = this.bass.hit(bass, dt);
     const snare = this.treb.hit(treb, dt) !== undefined && bass < 1;
     return {
+      breakdown: this.breakdown(low, dt),
       drop: gap !== undefined && gap >= DROP_SECONDS && Number.isFinite(gap),
       dt,
       follow: this.follow,
@@ -58,5 +66,18 @@ export class Signal {
       snare,
       time,
     };
+  }
+
+  private breakdown(low: number, dt: number): boolean {
+    this.loud = this.loud || low > LOUD_LEVEL;
+    if (!this.loud || low > QUIET_LEVEL) {
+      this.quietFor = 0;
+      this.breaking = false;
+      return false;
+    }
+    this.quietFor += dt;
+    if (this.breaking || this.quietFor < BREAKDOWN_SECONDS) return false;
+    this.breaking = true;
+    return true;
   }
 }

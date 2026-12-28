@@ -5,7 +5,7 @@ import type { Reading } from "./signal";
 import { E8, Landscape, Loom, Sand, type Sketch, Wave } from "./sketches";
 
 const PAGE = { height: 540, scale: 1, width: 960 };
-const QUIET: Reading = { drop: false, dt: 1 / 60, follow: 0, full: 0, high: 0, kick: false, low: 0, snare: false, time: 5 };
+const QUIET: Reading = { breakdown: false, drop: false, dt: 1 / 60, follow: 0, full: 0, high: 0, kick: false, low: 0, snare: false, time: 5 };
 
 const defaults = (s: Sketch): Params => Object.fromEntries(s.params.map((p) => [p.id, p.value]));
 
