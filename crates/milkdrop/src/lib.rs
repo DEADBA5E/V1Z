@@ -3,7 +3,7 @@ mod pipeline;
 pub mod presets;
 mod wgsl;
 
-pub use gpu::{Stats, Tap};
+pub use gpu::{Held, Stats, Tap};
 
 use anyhow::{Context, bail};
 use gpu::{D3d9Gpu, Draw};
@@ -69,6 +69,16 @@ extern "C" fn md_gpu_shader(p: *mut c_void, id: u32, spirv: *const c_void, size:
     let bytes = unsafe { std::slice::from_raw_parts(spirv as *const u8, size as usize) };
     let inputs = unsafe { std::ptr::read_unaligned(inputs as *const [u32; 4]) };
     ctx(p).shader(id, bytes, inputs) as c_int
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn md_gpu_release_texture(p: *mut c_void, id: u32) {
+    ctx(p).release_texture(id);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn md_gpu_release_shader(p: *mut c_void, id: u32) {
+    ctx(p).release_shader(id);
 }
 
 #[unsafe(no_mangle)]
@@ -234,6 +244,10 @@ impl Milkdrop {
 
     pub fn taps(&mut self) -> Vec<Tap> {
         self.gpu.taps.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    pub fn held(&self) -> Held {
+        self.gpu.held()
     }
 
     pub fn stats(&self) -> Stats {

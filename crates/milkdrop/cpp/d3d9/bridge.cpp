@@ -4,15 +4,20 @@
 #include <d3dx9.h>
 #include <vkd3d_shader.h>
 
+#include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
 
 static void *gpu;
+static std::atomic<bool> exiting;
 
 void bridge_set_context(void *ctx) {
     gpu = ctx;
+    static const int registered = std::atexit([] { exiting = true; });
+    (void)registered;
 }
 
 int bridge_shaders_pending() {
@@ -149,6 +154,17 @@ public:
     void *pixelShader(Device &device, const std::vector<DWORD> &code) override {
         PixelProgram *p = compile(device, code);
         return p ? p : &failedProgram;
+    }
+    void textureReleased(uint32_t id) override {
+        if (!exiting)
+            md_gpu_release_texture(gpu, id);
+    }
+    void shaderReleased(void *shader) override {
+        auto *p = static_cast<PixelProgram *>(shader);
+        if (exiting || p == &failedProgram)
+            return;
+        md_gpu_release_shader(gpu, p->id);
+        delete p;
     }
     void stretch(Device &, Surface *, const RECT *, Surface *, const RECT *, D3DTEXTUREFILTERTYPE) override { d3d9_note("unhandled", "StretchRect"); }
     void readback(Device &, Surface *, Surface *) override { d3d9_note("unhandled", "GetRenderTargetData"); }

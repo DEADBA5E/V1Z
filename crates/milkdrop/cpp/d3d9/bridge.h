@@ -28,7 +28,9 @@ struct GpuDraw {
 extern "C" {
 void md_gpu_texture(void *ctx, uint32_t id, int width, int height, int depth, int levels, int format, int renderTarget, int autoMips);
 void md_gpu_upload(void *ctx, uint32_t id, int level, const void *data, int bytesPerRow, int width, int height, int depth);
+void md_gpu_release_texture(void *ctx, uint32_t id);
 int md_gpu_shader(void *ctx, uint32_t id, const void *spirv, int size, const uint32_t *inputLocation);
+void md_gpu_release_shader(void *ctx, uint32_t id);
 void md_gpu_clear(void *ctx, uint32_t id, uint32_t color);
 void md_gpu_draw(void *ctx, const GpuDraw *draw);
 void md_gpu_present(void *ctx);
