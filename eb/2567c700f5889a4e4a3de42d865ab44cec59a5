@@ -1,0 +1,42 @@
+{
+  "base": "64d893b55721ecc45a9f9f673151c9d7f6c3903f",
+  "commit": "a1d3031317158b6b3bd609e0899f96656e84cb25",
+  "cost_usd": 1.3117976,
+  "findings": [
+    {
+      "file": "crates/android/src/pace.rs",
+      "line": 3,
+      "message": "The limits are fixed for a 60 Hz display, but presentation is vsynced (Fifo). On a 50 Hz output every frame takes 20 ms, above FULL_MS, so every preset is forced to a juddering 30 fps. At 24 or 25 Hz every frame exceeds HALF_MS, so each preset is dropped after two windows and written to slow.txt for good, even though the device is fast enough. Derive the limits from the display's real refresh rate; REFRESH_MHZ in lib.rs is hard-coded to 60 Hz too.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 130,
+      "message": "An error opening or writing slow.txt propagates through frame() and run(), and android_main then exits the process. On a TV with full storage, the first slow preset closes the app instead of being skipped. Log the write failure and carry on to the next preset.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 118,
+      "message": "back() pops the history before loading and ignores the result of load(). If the load fails, the top of the history no longer matches the preset on screen, so a later drop_slow() can permanently blacklist the wrong preset. Only pop the history once the load succeeds, or fall back to another preset.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/pace.rs",
+      "line": 24,
+      "message": "The rules that drop to 30 fps and permanently skip presets have no tests. They read Instant::now() directly and sit in a crate compiled only for Android, so host tests can't reach them. Pass the time in and put Pace where `cargo test` runs, then cover settle, half rate, strikes and recovery.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/milkdrop/src/presets.rs",
+      "line": 59,
+      "message": "The new Library::avoid has no test, although the existing table tests cover tag, next and random. Add a case showing that an avoided preset stops playing, that tagged skips are kept, and that an unknown path is ignored.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Adds an Android TV build that plays the MilkDrop presets, with shared changes to the preset library, mesh size and compositor. The shared changes look safe for existing platforms, but slow-preset detection assumes a 60 Hz display and misjudges presets on TVs running at 50 Hz or lower. I reviewed by reading only; nothing was built or run.",
+  "tree": "eb2567c700f5889a4e4a3de42d865ab44cec59a5",
+  "version": 1
+}
