@@ -296,6 +296,12 @@ v1z-hud v1z-now {
   font-size: 0.85em;
 }
 
+v1z-hud v1z-wave {
+  flex: 1 1 100%;
+  margin-bottom: 0.6em;
+  font-size: 0.85em;
+}
+
 .pair {
   position: absolute;
   left: 50%;
@@ -316,9 +322,7 @@ v1z-hud v1z-now {
 }
 
 .pair v1z-join {
-  --v1z-qr: min(14rem, 60vw);
-  --v1z-join-font: 11px/1.3;
-  --v1z-join-width: min(14rem, 60vw);
+  width: min(14rem, 60vw);
 }
 
 .pair p {

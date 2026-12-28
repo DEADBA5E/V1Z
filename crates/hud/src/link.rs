@@ -1,18 +1,40 @@
+use crate::autopilot::Cues;
 use crate::hub::Hub;
 use crate::listener::Listener;
 use crate::mdns::{LINK_SERVICE, Mdns};
-use crate::protocol::{self, Level, NowPlaying};
+use crate::protocol::{self, CuePoint, Level, NowPlaying, Playhead, Waveform};
 use anyhow::{Context, bail};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::task::JoinSet;
 
 const SEARCH: Duration = Duration::from_secs(5);
 const SILENCE: Duration = Duration::from_secs(15);
 const MAX_ART: usize = 16 << 20;
+const MAX_WAVEFORM: usize = 64 << 10;
 const BACKOFF: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(30));
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Cue {
+    pub beat: u32,
+    pub color: String,
+    pub end: u32,
+    pub hot: String,
+    pub name: String,
+    pub time: u32,
+}
+
+impl Cue {
+    pub fn label(&self) -> String {
+        [&self.name, &self.hot].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| format!("at beat {}", self.beat))
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -24,6 +46,8 @@ pub struct Track {
     pub key: String,
     pub bpm: f64,
     pub duration: u32,
+    pub cues: Vec<Cue>,
+    pub waveform: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -41,7 +65,10 @@ pub struct Deck {
     pub bpm: f64,
     pub track_bpm: f64,
     pub pitch: f64,
+    pub beat: u32,
     pub beat_in_bar: u8,
+    pub position: u32,
+    pub track_id: u32,
     pub origin: String,
     pub art: String,
     pub track: Option<Track>,
@@ -176,6 +203,18 @@ impl Feed {
             art: if d.art == art { art.into() } else { String::new() },
         }
     }
+
+    pub fn waveform(&self, columns: &str) -> Waveform {
+        let Some(t) = self.focused().and_then(|d| d.track.as_ref()) else { return Waveform::default() };
+        let cue = |c: &Cue| CuePoint { beat: c.beat, color: c.color.clone(), end: c.end, hot: c.hot.clone(), name: c.name.clone(), time: c.time };
+        Waveform { columns: columns.into(), cues: t.cues.iter().map(cue).collect(), duration: t.duration }
+    }
+
+    pub fn playhead(&self) -> Playhead {
+        let Some(d) = self.focused() else { return Playhead::default() };
+        let tempo = if d.bpm > 0.0 && d.track_bpm > 0.0 { d.bpm / d.track_bpm } else { 1.0 };
+        Playhead { beat: d.beat, playing: d.playing, position: d.position, tempo: tempo as f32 }
+    }
 }
 
 pub enum Target {
@@ -242,7 +281,8 @@ pub async fn run(hub: Arc<Hub>, mut target: Target) {
         };
         lost = !own;
         let began = Instant::now();
-        let mut session = Session { hub: &hub, client: &client, base: base_url(&addr), name, connected: false, art: String::new() };
+        let loader = Loader { hub: hub.clone(), client: client.clone(), base: base_url(&addr) };
+        let mut session = Session { loader, loads: JoinSet::new(), name, connected: false, art: String::new(), waveform: Default::default() };
         let err = session.follow().await.err();
         let connected = session.connected;
         hub.update(|s| {
@@ -250,6 +290,8 @@ pub async fn run(hub: Arc<Hub>, mut target: Target) {
             s.decks.clear();
             s.focus = 0;
             s.now = NowPlaying::default();
+            s.waveform = Waveform::default();
+            s.playhead = Playhead::default();
         });
         hub.set_followed(None);
         if connected && began.elapsed() > BACKOFF.1 {
@@ -271,75 +313,142 @@ fn base_url(addr: &str) -> String {
     if addr.contains("://") { addr.trim_end_matches('/').into() } else { format!("http://{addr}") }
 }
 
-struct Session<'a> {
-    hub: &'a Arc<Hub>,
-    client: &'a reqwest::Client,
+enum Loaded {
+    Cover(String, anyhow::Result<Arc<render::art::Image>>),
+    Columns(String, anyhow::Result<String>),
+}
+
+#[derive(Clone)]
+struct Loader {
+    hub: Arc<Hub>,
+    client: reqwest::Client,
     base: String,
+}
+
+struct Session {
+    loader: Loader,
+    loads: JoinSet<Loaded>,
     name: String,
     connected: bool,
     art: String,
+    waveform: (String, String),
 }
 
-impl Session<'_> {
+impl Session {
     async fn follow(&mut self) -> anyhow::Result<()> {
-        let mut resp = self.client.get(format!("{}/api/events", self.base)).header("accept", "text/event-stream").send().await?.error_for_status()?;
+        let mut resp = self.loader.client.get(format!("{}/api/events", self.loader.base)).header("accept", "text/event-stream").send().await?.error_for_status()?;
         let mut sse = Sse::default();
         let mut feed = Feed::default();
+        let mut cues = Cues::default();
+        let mut heard = tokio::time::Instant::now();
         loop {
-            let Some(chunk) = tokio::time::timeout(SILENCE, resp.chunk()).await.map_err(|_| anyhow::anyhow!("went silent"))?? else { return Ok(()) };
+            let chunk = tokio::select! {
+                Some(Ok(loaded)) = self.loads.join_next() => {
+                    self.keep(loaded);
+                    self.show(&feed);
+                    continue;
+                }
+                chunk = tokio::time::timeout_at(heard + SILENCE, resp.chunk()) => chunk.map_err(|_| anyhow::anyhow!("went silent"))??,
+            };
+            let Some(chunk) = chunk else { return Ok(()) };
+            heard = tokio::time::Instant::now();
             let mut changed = false;
             for (event, data) in sse.push(&chunk) {
                 match feed.apply(&event, &data) {
-                    Ok(()) => changed = true,
-                    Err(e) => self.hub.log("link", Level::Warn, format!("bad {e:#}")),
+                    Ok(()) => {
+                        changed = true;
+                        if let Some(cue) = cues.observe(&feed, Instant::now()) {
+                            self.loader.hub.cue(cue);
+                        }
+                    }
+                    Err(e) => self.loader.hub.log("link", Level::Warn, format!("bad {e:#}")),
                 }
             }
             if !self.connected && changed {
                 self.connected = true;
                 let name = if feed.name.is_empty() { &self.name } else { &feed.name };
-                let label = if name.is_empty() { self.base.trim_start_matches("http://").to_string() } else { format!("{name} · {}", self.base.trim_start_matches("http://")) };
-                self.hub.log("link", Level::Info, format!("following L1NK {label}"));
-                self.hub.update(|s| s.link = label);
+                let label = if name.is_empty() { self.loader.base.trim_start_matches("http://").to_string() } else { format!("{name} · {}", self.loader.base.trim_start_matches("http://")) };
+                self.loader.hub.log("link", Level::Info, format!("following L1NK {label}"));
+                self.loader.hub.update(|s| s.link = label);
             }
             if changed {
-                self.sync(&feed).await;
+                self.sync(&feed);
             }
         }
     }
 
-    async fn sync(&mut self, feed: &Feed) {
+    fn sync(&mut self, feed: &Feed) {
         let want = feed.focused().map(|d| d.art.clone()).unwrap_or_default();
         if want != self.art {
             self.art = want.clone();
-            self.hub.set_followed(None);
+            self.loader.hub.set_followed(None);
             if !want.is_empty() {
-                match self.fetch(&want).await {
-                    Ok(img) => self.hub.set_followed(Some(img)),
-                    Err(e) => {
-                        self.hub.log("link", Level::Warn, format!("cover {want}: {e:#}"));
-                    }
-                }
+                let loader = self.loader.clone();
+                self.loads.spawn(async move {
+                    let cover = loader.cover(&want).await;
+                    Loaded::Cover(want, cover)
+                });
             }
         }
-        let art = if self.hub.followed().is_some() { self.art.as_str() } else { "" };
+        let want = feed.focused().and_then(|d| d.track.as_ref()).map(|t| t.waveform.clone()).unwrap_or_default();
+        if want != self.waveform.0 {
+            self.waveform = (want.clone(), String::new());
+            if !want.is_empty() {
+                let loader = self.loader.clone();
+                self.loads.spawn(async move {
+                    let columns = loader.columns(&want).await;
+                    Loaded::Columns(want, columns)
+                });
+            }
+        }
+        self.show(feed);
+    }
+
+    fn keep(&mut self, loaded: Loaded) {
+        let hub = &self.loader.hub;
+        match loaded {
+            Loaded::Cover(hash, Ok(img)) if hash == self.art => hub.set_followed(Some(img)),
+            Loaded::Columns(hash, Ok(columns)) if hash == self.waveform.0 => self.waveform.1 = columns,
+            Loaded::Cover(hash, Err(e)) => hub.log("link", Level::Warn, format!("cover {hash}: {e:#}")),
+            Loaded::Columns(hash, Err(e)) => hub.log("link", Level::Warn, format!("waveform {hash}: {e:#}")),
+            _ => {}
+        }
+    }
+
+    fn show(&self, feed: &Feed) {
+        let hub = &self.loader.hub;
+        let art = if hub.followed().is_some() { self.art.as_str() } else { "" };
         let (decks, focus, now) = (feed.decks(), feed.focus.into(), feed.now(art));
-        self.hub.update(|s| {
+        let (waveform, playhead) = (feed.waveform(&self.waveform.1), feed.playhead());
+        hub.update(|s| {
             s.decks = decks;
             s.focus = focus;
             s.now = now;
+            s.waveform = waveform;
+            s.playhead = playhead;
         });
     }
+}
 
-    async fn fetch(&self, hash: &str) -> anyhow::Result<Arc<render::art::Image>> {
+impl Loader {
+    async fn get(&self, path: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
+        let resp = self.client.get(format!("{}/{path}", self.base)).timeout(Duration::from_secs(10)).send().await?.error_for_status()?;
+        let bytes = resp.bytes().await?;
+        if bytes.len() > limit {
+            bail!("{} bytes is too big", bytes.len());
+        }
+        Ok(bytes.to_vec())
+    }
+
+    async fn columns(&self, hash: &str) -> anyhow::Result<String> {
+        Ok(BASE64_STANDARD.encode(self.get(&format!("waveform/{hash}"), MAX_WAVEFORM).await?))
+    }
+
+    async fn cover(&self, hash: &str) -> anyhow::Result<Arc<render::art::Image>> {
         let bytes = match self.hub.art().get(hash) {
             Some(b) => b,
             None => {
-                let resp = self.client.get(format!("{}/art/{hash}", self.base)).timeout(Duration::from_secs(10)).send().await?.error_for_status()?;
-                let bytes = resp.bytes().await?;
-                if bytes.len() > MAX_ART {
-                    bail!("{} bytes is too big", bytes.len());
-                }
-                let bytes: Arc<[u8]> = bytes.to_vec().into();
+                let bytes: Arc<[u8]> = self.get(&format!("art/{hash}"), MAX_ART).await?.into();
                 self.hub.art().put(hash, bytes.clone())?;
                 bytes
             }

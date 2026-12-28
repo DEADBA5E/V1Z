@@ -1,7 +1,7 @@
 import { Bound, el, sheet } from "./dom";
 import type { Deck, State } from "./gen/protocol";
+import { coverUrl } from "./track";
 
-export const coverUrl = (art: string) => (!art ? "" : /[:/]/.test(art) ? art : `/art/now/${art}`);
 export const bpm = (v: number) => (v > 0 ? v.toFixed(1) : "—");
 
 const css = sheet(`

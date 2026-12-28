@@ -115,6 +115,7 @@ fn apply(hub: &Hub, action: Action) {
     match action {
         Action::HudMode(mode) => hub.update(|s| s.mode = mode),
         Action::ArtEnabled(on) => hub.update(|s| s.art = on),
+        Action::Autopilot(on) => hub.set_autopilot(on),
         Action::ArtEffect(e) => hub.update(|s| s.art_effect = e),
         Action::ArtFollow(on) => hub.update(|s| s.art_follow = on),
         Action::WebEnabled(on) => hub.update(|s| s.web = on),
@@ -127,6 +128,7 @@ fn apply(hub: &Hub, action: Action) {
         Action::ArtOpacity(v) => hub.update(|s| s.art_opacity = v.clamp(0.0, 1.0)),
         Action::ArtWarp(v) => hub.update(|s| s.art_warp = v.clamp(0.0, 1.0)),
         Action::ArtGrade(v) => hub.update(|s| s.art_grade = v.clamp(0.0, 1.0)),
+        Action::HudQr(on) => hub.update(|s| s.qr = Some(on)),
         Action::HudOpacity(v) => hub.update(|s| s.hud_opacity = v.clamp(0.1, 1.0)),
         Action::TelemetrySubscribe(_) | Action::TelemetryUnsubscribe | Action::AudioSubscribe(_) => {}
         other => hub.act(other),

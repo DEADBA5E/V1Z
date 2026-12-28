@@ -12,6 +12,15 @@ export interface AudioWindow {
 	right: Uint8Array;
 }
 
+export interface CuePoint {
+	beat: number;
+	color: string;
+	end: number;
+	hot: string;
+	name: string;
+	time: number;
+}
+
 export interface Deck {
 	player: number;
 	model: string;
@@ -65,6 +74,13 @@ export interface Palette {
 	colors: string[];
 }
 
+export interface Playhead {
+	beat: number;
+	playing: boolean;
+	position: number;
+	tempo: number;
+}
+
 export enum HudMode {
 	Full = "full",
 	Compact = "compact",
@@ -80,6 +96,12 @@ export enum ArtEffect {
 	Ascii = "ascii",
 }
 
+export interface Waveform {
+	columns: string;
+	cues: CuePoint[];
+	duration: number;
+}
+
 export interface State {
 	mode: HudMode;
 	url: string;
@@ -92,6 +114,7 @@ export interface State {
 	auto_switch: boolean;
 	switch_seconds: number;
 	switch_on_track: boolean;
+	autopilot: boolean;
 	audio: string;
 	audio_source: string;
 	audio_sources: AudioSource[];
@@ -105,6 +128,7 @@ export interface State {
 	art_warp: number;
 	art_grade: number;
 	hud_opacity: number;
+	qr?: boolean;
 	art_follow: boolean;
 	art_palette: string;
 	palettes: Palette[];
@@ -114,6 +138,8 @@ export interface State {
 	decks: Deck[];
 	focus: number;
 	now: NowPlaying;
+	waveform: Waveform;
+	playhead: Playhead;
 }
 
 export interface Subscribe {
@@ -145,6 +171,7 @@ export type Action =
 	| { action: "preset.prev", value?: undefined }
 	| { action: "preset.random", value?: undefined }
 	| { action: "preset.auto", value: boolean }
+	| { action: "autopilot", value: boolean }
 	| { action: "preset.load", value: string }
 	| { action: "audio.source", value: string }
 	| { action: "screenshot", value?: undefined }
@@ -158,7 +185,8 @@ export type Action =
 	| { action: "art.opacity", value: number }
 	| { action: "art.warp", value: number }
 	| { action: "art.grade", value: number }
-	| { action: "hud.opacity", value: number };
+	| { action: "hud.opacity", value: number }
+	| { action: "hud.qr", value: boolean };
 
 export type ServerMessage = 
 	| { type: "hello", data: {

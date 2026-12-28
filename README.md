@@ -146,6 +146,12 @@ joins Pro DJ Link once it hears a player and shares the feed on port 8791
 `--link-mode rekordbox` for an OMNIS-DUO, and `--no-listen` when rekordbox runs
 on the same computer, since both need the same ports.
 
+Autopilot (the button in the HUD, or `--autopilot`) plays the visuals from the
+track's cue points: when the master deck reaches a memory or hot cue, V1Z
+switches the preset and changes the visuals' opacity, the artwork's opacity and
+the warp. Turning it off brings back your own settings. It needs tracks with cue
+points and a beat grid. /play has it too.
+
 In /play, the phone button (or R) shows a QR code. Scanning it opens
 /remote on the phone, which controls that screen through a private room the
 site server relays. The room lasts while the page is open, and survives a

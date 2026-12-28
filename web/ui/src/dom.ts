@@ -44,28 +44,7 @@ button:active { transform: translateY(1px); }
 .row { display: flex; align-items: center; gap: 0.5em; min-width: 0; }
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag { color: var(--dim); font-size: 0.85em; white-space: nowrap; }
-.meter { display: grid; grid-template-columns: auto minmax(0.8em, 1fr) auto; align-items: center; gap: 0.35em; min-width: 0; }
-.meter .label { color: var(--dim); font-size: 0.85em; }
-.meter i { height: 0.45em; border-radius: 3px; background: rgb(255 255 255 / 0.1); overflow: hidden; }
-.meter b { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #4f8cff, var(--accent)); }
-.meter.hot b { background: linear-gradient(90deg, #ffb347, var(--error)); }
-.meter .val { font-size: 0.9em; text-align: right; font-variant-numeric: tabular-nums; }
 `);
-
-export function meter(label: string, warn = false) {
-  const fill = el("b");
-  const val = el("span", { className: "val", textContent: "—" });
-  const root = el("span", { className: "meter" }, el("span", { className: "label", textContent: label }), el("i", {}, fill), val);
-  return {
-    root,
-    set(v: number, text: string) {
-      const k = Math.max(0, Math.min(1, v));
-      fill.style.width = `${k * 100}%`;
-      val.textContent = text;
-      root.classList.toggle("hot", warn && k > 0.8);
-    },
-  };
-}
 
 export abstract class Bound extends HTMLElement {
   protected ctl?: Controller;

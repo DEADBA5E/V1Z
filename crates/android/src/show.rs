@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const BLEND: f32 = 2.7;
+const FREEZE: Duration = Duration::from_secs(2);
+const FRESH: Duration = Duration::from_secs(1);
 const HISTORY: usize = 64;
 const MESH: u32 = 32;
 const REDUCED: f32 = 2.0 / 3.0;
@@ -64,11 +66,13 @@ fn library(files: &Files, tags: &HashMap<String, Vec<String>>, seed: u64) -> any
 
 pub struct Show {
     bench: Option<Bench>,
+    drawn: Option<Instant>,
     followed: Option<PathBuf>,
     heavy: HashSet<PathBuf>,
     history: Vec<PathBuf>,
     library: Library,
     link: Link,
+    loaded: Instant,
     meter: Meter,
     pace: Pace,
     output: (u32, u32),
@@ -102,11 +106,13 @@ impl Show {
         });
         let mut show = Self {
             bench,
+            drawn: None,
             followed: None,
             heavy: HashSet::new(),
             history: vec![],
             library,
             link,
+            loaded: Instant::now(),
             meter: Meter::default(),
             pace: Pace::new(Duration::from_secs_f64(comp.period_ms() / 1000.0), Instant::now()),
             output: comp.size(),
@@ -131,6 +137,7 @@ impl Show {
         self.pace.restart(Instant::now());
         match loaded {
             Ok(()) => {
+                self.loaded = Instant::now();
                 self.set_reduced(self.heavy.contains(path));
                 self.hub().log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", start.elapsed().as_secs_f32() * 1000.0));
                 self.hub().update(|s| s.preset = name.clone());
@@ -201,15 +208,33 @@ impl Show {
         }
         self.history.pop();
         self.hub().log("v1z", Level::Info, format!("too slow here, won't play again: {name}"));
-        self.library.avoid(&path);
+        self.avoid(&path);
+        self.next();
+    }
+
+    fn avoid(&mut self, path: &Path) {
+        let name = self.library.name(path);
+        self.library.avoid(path);
         let saved = std::fs::OpenOptions::new().create(true).append(true).open(&self.skipped).and_then(|mut f| writeln!(f, "{name}"));
         if let Err(e) = saved {
             self.hub().log("v1z", Level::Warn, format!("can't remember {name}: {e}"));
         }
-        self.next();
+    }
+
+    fn froze(&mut self) {
+        let now = Instant::now();
+        let Some(before) = self.drawn.replace(now) else { return };
+        let stall = now - before;
+        if stall < FREEZE || self.loaded + FRESH < before {
+            return;
+        }
+        let Some(path) = self.history.last().cloned() else { return };
+        self.hub().log("v1z", Level::Info, format!("froze for {:.1} s, won't play again: {}", stall.as_secs_f32(), self.library.name(&path)));
+        self.avoid(&path);
     }
 
     pub fn resume(&mut self) {
+        self.drawn = None;
         self.pace.restart(Instant::now());
     }
 
@@ -283,6 +308,7 @@ impl Show {
         while let Ok(action) = self.link.actions.try_recv() {
             self.act(action);
         }
+        let cue = self.hub().fly();
         let state = self.hub().state();
         self.follow(comp, &state);
         let stats = comp.frame(&mut self.stage)?;
@@ -298,7 +324,11 @@ impl Show {
                 }
             }
             None => {
+                self.froze();
                 self.switch(hud::track_key(&state.now).as_deref());
+                if cue && self.rotation.auto {
+                    self.advance(false, hud::CUE_BLEND);
+                }
                 std::thread::sleep(self.pace.wait(Instant::now()));
             }
         }
