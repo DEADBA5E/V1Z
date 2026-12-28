@@ -1,7 +1,6 @@
 mod audio;
 mod engine;
 mod pointer;
-mod presets;
 mod telemetry;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod window;

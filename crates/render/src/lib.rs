@@ -171,6 +171,7 @@ pub struct Compositor {
     art: art::ArtLayer,
     look: art::Look,
     bass: f32,
+    copy: (wgpu::RenderPipeline, wgpu::BindGroup),
     over: wgpu::RenderPipeline,
     cursor: Cursor,
     layout: wgpu::BindGroupLayout,
@@ -269,6 +270,7 @@ impl Compositor {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
+        let copy = (fullscreen_pipeline(&gpu.device, &layout, blit, "fs", format, None), pass::texture_bind(&gpu.device, &layout, &scene, &linear));
         let art = art::ArtLayer::new(&gpu.device, &gpu.queue, format, scene.create_view(&Default::default()));
         let timer = Timer::new(&gpu);
         let modifiers = dmabuf_modifiers(&gpu.adapter);
@@ -287,6 +289,7 @@ impl Compositor {
             art,
             look: art::Look::default(),
             bass: 1.0,
+            copy,
             over,
             cursor,
             layout,
@@ -377,6 +380,19 @@ impl Compositor {
         self.size = (w, h);
     }
 
+    pub fn detach_surface(&mut self) {
+        self.surface = None;
+        self.prev_acquire = None;
+    }
+
+    pub fn attach_surface(&mut self, surface: wgpu::Surface<'static>, (w, h): (u32, u32)) {
+        let Some(c) = &mut self.config else { return };
+        (c.width, c.height) = (w.max(1), h.max(1));
+        surface.configure(&self.gpu.device, c);
+        self.size = (c.width, c.height);
+        self.surface = Some(surface);
+    }
+
     pub fn add_artwork(&mut self, img: art::Image) {
         self.art.add(img);
         if self.art.count() == 1 {
@@ -465,7 +481,9 @@ impl Compositor {
         let scene_view = self.scene.create_view(&Default::default());
         scene.render(&self.gpu, &mut enc, &scene_view, &info);
         let (ow, oh) = (self.size.0 as f32, self.size.1 as f32);
-        self.art.set_warp(&self.gpu.queue, scene.warp(), info.time as f32, self.bass, ow / oh);
+        if !self.art.idle() {
+            self.art.set_warp(&self.gpu.queue, scene.warp(), info.time as f32, self.bass, ow / oh);
+        }
         self.art.update(&self.gpu.device, &self.gpu.queue, &self.look, (self.period_ms / 1000.0) as f32, info.time as f32, ow, oh);
         self.composite(&mut enc, &view, slot);
         if let (Some(t), Some(slot)) = (&self.timer, slot) {
@@ -525,7 +543,8 @@ impl Compositor {
             })
         };
         let layers: Vec<&wgpu::BindGroup> = self.layers.iter().filter(|_| self.layers_visible).filter_map(|l| l.bound.as_ref().map(|(_, b)| b)).collect();
-        pass::draw(enc, view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), &self.art.pipeline, &self.art.bind, ts(hud.is_none() && layers.is_empty()));
+        let (pipeline, bind) = if self.art.idle() && self.look.viz >= 1.0 { (&self.copy.0, &self.copy.1) } else { (&self.art.pipeline, &self.art.bind) };
+        pass::draw(enc, view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), pipeline, bind, ts(hud.is_none() && layers.is_empty()));
         for (i, bind) in layers.iter().enumerate() {
             pass::draw(enc, view, wgpu::LoadOp::Load, &self.over, bind, ts(hud.is_none() && i + 1 == layers.len()));
         }

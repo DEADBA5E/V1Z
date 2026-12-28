@@ -177,3 +177,21 @@ first run.
 From the Mac, `make win-rs` syncs to `nuc-win`, builds there and starts V1Z on
 its desktop. SSH sessions can't open windows, so it starts V1Z through a
 scheduled task in the signed-in session. `make win-stop` closes it.
+
+### Android TV
+
+The visuals only, for now: MilkDrop runs on its built-in test pulse, without
+live audio, now playing or the HUD. Built from macOS for 32-bit ARM with the
+`vkd3d` source and tools that `make web-deps` fetches, plus Java and the
+Android SDK (platform 34, build-tools 34.0.0, NDK 27.2.12479018):
+
+```sh
+rustup target add armv7-linux-androideabi
+export SPIRV_INCLUDE=$(brew --prefix)/include
+PRESETS=~/Library/Application\ Support/DEADCA7/CreamOfTheCrop/Presets android/build.sh   # target/android/V1Z.apk
+adb install -r target/android/V1Z.apk
+```
+
+On the remote, left and right change the preset and OK holds the current one.
+Presets that can't keep 60 fps run at 30, and ones that can't keep 30 are
+skipped from then on.

@@ -311,6 +311,10 @@ impl State {
         self.bounce_blend += ((if self.visible == 3 { 1.0 } else { 0.0 }) - self.bounce_blend) * (dt * 2.5).min(1.0);
     }
 
+    pub fn idle(&self) -> bool {
+        !self.has_art && !self.has_palette && self.active == 0.0
+    }
+
     pub fn uniforms(&self, look: &Look, w: f32, h: f32, time: f32, art_lod: f32, repeat: bool) -> [f32; 100] {
         let mut u = [0.0f32; 100];
         for i in 0..9 {
@@ -714,6 +718,10 @@ impl ArtLayer {
         }
         self.scratch = field;
         self.upload_warp(queue);
+    }
+
+    pub fn idle(&self) -> bool {
+        self.state.idle()
     }
 
     pub fn warp_source(&self) -> WarpSource {

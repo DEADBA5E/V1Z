@@ -1,0 +1,21 @@
+[package]
+name = "android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "v1z"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
+anyhow.workspace = true
+libc.workspace = true
+milkdrop = { path = "../milkdrop" }
+raw-window-handle = "0.6"
+render = { path = "../render" }
+serde.workspace = true
+serde_json.workspace = true
+tar = { version = "0.4", default-features = false }
+wgpu.workspace = true

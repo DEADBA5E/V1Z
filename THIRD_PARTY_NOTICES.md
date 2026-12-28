@@ -15,11 +15,12 @@ others under the licenses below. Their licenses, not V1Z's, govern those parts.
 | `_mingw_unicode.h`, MinGW-w64 | `third_party/dxvk-native/directx` | Public domain | |
 | stb_image 2.34, Sean Barrett | `third_party/stb` | MIT or public domain | |
 | wgpu-hal 31.0.1, the gfx-rs developers | `third_party/wgpu-hal` | MIT or Apache-2.0 | Modified: `third_party/wgpu-hal.patch` |
+| Noto Emoji melting face, Google | `android/res/drawable-nodpi/melt.png` | Apache-2.0 | |
 | vkd3d-shader 2.2, the vkd3d project authors | Downloaded by `make` from <https://dl.winehq.org/vkd3d/source/vkd3d-2.2.tar.xz> | LGPL-2.1-or-later | Modified: `third_party/vkd3d.patch` |
 | projectM, the projectM Team | `third_party/projectm` (submodule, used by `backend` built with `-tags projectm` and by the macOS `frontend`) | LGPL-2.1 | |
 
 vkd3d-shader is linked as a shared library on macOS and Linux, and statically
-in the WebAssembly, iOS and Windows builds. The `backend` and the macOS
+in the WebAssembly, iOS, Android and Windows builds. The `backend` and the macOS
 `frontend` link projectM statically. In every case the complete source of V1Z
 and its build scripts is in this repository. The vkd3d-shader source is the
 upstream release above plus `third_party/vkd3d.patch`, and the projectM source
