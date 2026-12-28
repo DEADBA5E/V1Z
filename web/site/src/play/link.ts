@@ -201,13 +201,20 @@ export class Link {
         heard();
         const events = sse.push(value);
         if (!events.length) continue;
-        for (const [event, data] of events) feed.apply(event, data);
+        for (const [event, data] of events) {
+          try {
+            feed.apply(event, data);
+          } catch (e) {
+            console.warn(`link: bad ${event}: ${e}`);
+          }
+        }
         this.feed = feed;
         this.fetchCover(stopped);
         this.onChange?.();
       }
     } finally {
       clearTimeout(timer);
+      silent.abort();
     }
   }
 

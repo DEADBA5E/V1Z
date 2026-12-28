@@ -40,10 +40,10 @@ describe("Feed", () => {
 describe("Link", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  const serve = (art: () => Response) => {
+  const serve = (art: (init?: RequestInit) => Response | Promise<Response>) => {
     let push!: (s: string) => void;
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-      if (url.includes("/art/")) return Promise.resolve(art());
+      if (url.includes("/art/")) return Promise.resolve(art(init));
       const body = new ReadableStream<Uint8Array>({
         start(c) {
           push = (s) => c.enqueue(new TextEncoder().encode(s));
@@ -89,6 +89,34 @@ describe("Link", () => {
     await vi.waitFor(() => push(sse("snapshot", { focus: 3, decks: [deck(3, "Three", { art: "abc" })] })));
     await vi.waitFor(() => expect(link.playing?.settled).toBe(true));
     expect(link.playing?.cover).toBeUndefined();
+    link.stop();
+  });
+
+  it("settles when a cover takes too long", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const slow = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(slow.signal);
+    const push = serve((init) => new Promise((_, fail) => init!.signal!.addEventListener("abort", () => fail(new Error("timed out")))));
+    const link = new Link();
+    link.start("localhost:8791");
+    await vi.waitFor(() => push(sse("snapshot", { focus: 3, decks: [deck(3, "Three", { art: "abc" })] })));
+    await vi.waitFor(() => expect(link.playing?.settled).toBe(false));
+    slow.abort();
+    await vi.waitFor(() => expect(link.playing?.settled).toBe(true));
+    link.stop();
+    timeout.mockRestore();
+  });
+
+  it("stays connected through a bad event", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const push = serve(() => new Response(""));
+    const link = new Link();
+    link.onLost = vi.fn();
+    link.start("localhost:8791");
+    await vi.waitFor(() => push(sse("snapshot", { focus: 3, decks: [deck(3, "Three")] })));
+    push("event: deck\ndata: {oops\n\n" + sse("deck", { focus: 3, player: 3, deck: deck(3, "Next") }));
+    await vi.waitFor(() => expect(link.playing?.now.title).toBe("Next"));
+    expect(link.onLost).not.toHaveBeenCalled();
     link.stop();
   });
 
