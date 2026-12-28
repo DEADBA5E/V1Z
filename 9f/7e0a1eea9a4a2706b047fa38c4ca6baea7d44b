@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "0b126c1df554555a9cee07ca2a13887d0b1a5336",
+  "cost_usd": 1.4324309000000002,
+  "findings": [
+    {
+      "file": "web/server/cmd/server/main.go",
+      "line": 89,
+      "message": "requestHost always trusts the client's X-Forwarded-Host, and the redirect is sent with `Cache-Control: public, max-age=86400` and no `Vary: X-Forwarded-Host`. If a shared cache keyed on Host sits in front, one request to deadv1z.com with a forged `X-Forwarded-Host: vizlab.app` would cache a 301 from deadv1z.com back to itself, a redirect loop that lasts a day. Fixes: only trust the header behind a known proxy, add Vary, or make the redirect private.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "The range adds the preset survey and classifier, keeps tagged presets out of auto-switch, limits /play and the landing page to trusted presets, holds a preset switch until its shaders are ready, and redirects vizlab.app to deadv1z.com. It looks safe, with one caching risk in the new redirect.",
+  "tree": "9f7e0a1eea9a4a2706b047fa38c4ca6baea7d44b",
+  "version": 1
+}

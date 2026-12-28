@@ -1,0 +1,36 @@
+{
+  "base": "c617d939d695ee04fcaaafa432bf4b7d9d70d8c6",
+  "commit": "192990c3ed7f3130b5af4f0d1e0c4657c17f71c8",
+  "cost_usd": 0.7354435000000001,
+  "findings": [
+    {
+      "file": "web/hud/src/viz.ts",
+      "line": 66,
+      "message": "When the visuals render in a browser through the hub, the client builds the preset URL as `/presets/${name}.milk`, and `presetUrl` does the same for `/library/presets`. A preset stored as `b.MILK` is indexed as `b`, so on a case-sensitive filesystem like the nuc these requests 404. The upper-case .MILK fix in the commit message therefore only covers the native renderer.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 49,
+      "message": "`preset_index` copies the symlink-safe walk and the name-joining logic from `v1z::presets::Library` (`walk` and `name`). If the two copies drift apart, the hub's /library index will list names that `Library::find` cannot resolve, and picking one silently falls back to `root/name.milk`. Consider sharing one walker.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 129,
+      "message": "On /play the `LocalController` starts from `EMPTY`, which has `art_opacity: 1`, while the renderer starts with art at 0 (`set_look(1, 0, 0, 0, 0)`). The first fader move, palette pick or web toggle calls `renderer.look(c.state)`, which raises art opacity to 1 without the user asking. Seed the controller with the renderer's initial look.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/presets.rs",
+      "line": 71,
+      "message": "`step` treats only presets in the exact same folder as neighbours. On the base of the library (presets directly in root) or a one-preset folder, `preset.next` and `preset.prev` stay on the same preset with nothing shown to the user. Consider falling back to the next folder, or at least add an engine-level test for the `None` fallback, which currently jumps to a random preset.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The preset browser now loads presets by their exact library name, so names with dots and upper-case .MILK files work on the native renderer. The change also adds named palettes, preset.prev, the hub's /library endpoints and a shared HUD and picker. It is mostly sound, but upper-case .MILK presets still fail whenever a browser fetches the preset file itself.",
+  "tree": "9811e9adde0d0e90e198ed7da6313fc79fff3f5e",
+  "version": 1
+}

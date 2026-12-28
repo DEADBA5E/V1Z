@@ -1,0 +1,24 @@
+{
+  "base": "88fbb43459026c1b2744abd30ea7431c38858c17",
+  "commit": "a38e47e0bfadc41bad023a2e9fa7c559cdbc9285",
+  "cost_usd": 2.5603757,
+  "findings": [
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 81,
+      "message": "The --skip help still says a skipped preset \"can still be picked by hand\", but --skip now also removes it from the HUD picker's search and folders. Someone reading --help won't know why presets are missing or that opening the HUD with ?all brings them back, so the text should say both.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 197,
+      "message": "avoid() is now called here and again in run() (line 434), so the preset tags file is read and parsed twice at startup. When it is missing or invalid, the HUD log shows the same \"no preset tags\" warning twice. Load Avoid once in main and pass it to run.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Tags the whole preset library, keeps slow presets out of auto-rotation, hides skipped presets from the HUD picker (with ?all to show them), and retries a preset once before a survey records it as crashed. It looks safe to ship, with two small cleanups suggested. The diff was truncated, so I did not check every tag entry.",
+  "tree": "316e754c551ce4781c2d79810ce4b4f6e2f6b7ef",
+  "version": 1
+}

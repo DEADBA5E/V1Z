@@ -1,0 +1,11 @@
+{
+  "base": "db6194e53e6789da9987805e8ee91ab52247c26b",
+  "commit": "4a9f3aee527d2239538c6d1e5feb6f91ed424a3f",
+  "cost_usd": 0.1528021,
+  "findings": [],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Documentation-only change that moves the pipeline movie to the top of the README and regroups the pipeline sections under \"How it works\". It is safe: the image path resolves and a search found no references to the renamed headings.",
+  "tree": "bd73252800d44fa58a25b6ea7796025c33cb41c8",
+  "version": 1
+}

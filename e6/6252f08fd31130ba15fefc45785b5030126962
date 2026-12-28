@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "bde54fd4d45fbb326e1cac63345e7054bbd58127",
+  "cost_usd": 1.492681,
+  "findings": [
+    {
+      "file": "web/server/cmd/server/main.go",
+      "line": 84,
+      "message": "The redirect trusts the first X-Forwarded-Host entry, and the two-proxy test shows proxies append to it, so any client can put vizlab.app first on a request for deadv1z.com and get a 301 back to the same URL. That 301 is sent with `Cache-Control: public, max-age=86400` and no `Vary: X-Forwarded-Host`. If any shared cache sits in front, one such request could cache a redirect loop for every visitor. Add a Vary header or drop `public` on the redirect.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The range adds the preset survey, survey-driven auto-switch and /play filtering, held preset swaps while shaders compile, and a host redirect from vizlab.app and www to deadv1z.com that reads the first X-Forwarded-Host entry. The changes look sound, apart from a cache risk in the redirect.",
+  "tree": "e66252f08fd31130ba15fefc45785b5030126962",
+  "version": 1
+}

@@ -1,0 +1,24 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "f655bbf7eccfa8cec2900a7c0bfea4908c043227",
+  "cost_usd": 0.9910941000000001,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 253,
+      "message": "The `() =\u003e []` handler only catches a failed fetch. It does not catch `r.json()` rejecting, for example when a host's SPA fallback serves index.html with a 200. In that case Promise.all rejects and /play fails to start instead of offering the whole library, which the commit message promises. Add `.catch(() =\u003e [])` after the `then`.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 545,
+      "message": "A resumed survey skips every path already in survey.jsonl, including presets recorded as render-failed by an earlier poster error. Those presets stay tagged broken until someone deletes their lines by hand, so existing survey results don't get what f655bbf's message promises. Consider re-running render-failed records on resume, or say in the commit message that old records need to be removed.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The range adds md-survey and md-classify, auto-switch that skips tagged presets, a trusted-only /play, and a hold on preset swaps until shaders are ready. The last commit turns a failed poster write into a note in the record. The change is mostly sound, with two smaller gaps: one in /play's fallback and one in how resumed surveys treat old results.",
+  "tree": "b0e5bf6cc0af5410c085efb08d9030532f31f68e",
+  "version": 1
+}

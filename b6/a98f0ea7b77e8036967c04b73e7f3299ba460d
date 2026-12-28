@@ -1,0 +1,11 @@
+{
+  "base": "d374af58b6d88624617485c2dd75cd37a89982d1",
+  "commit": "443a7f545f8a70c94955c74d25ba859112dfa541",
+  "cost_usd": 0.3507806,
+  "findings": [],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "Across the four commits, the renderer URLs get a version taken from the renderer's own files so deploys aren't served stale, /play gets a right-hand HUD column at 900px and wider, preset names stop at two lines, and the picker only rebuilds its grid when the folder or search changes. I found nothing wrong with layout, cache-busting or picker state, and the change looks safe.",
+  "tree": "b6a98f0ea7b77e8036967c04b73e7f3299ba460d",
+  "version": 1
+}

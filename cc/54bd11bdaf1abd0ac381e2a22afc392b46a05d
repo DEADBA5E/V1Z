@@ -1,0 +1,36 @@
+{
+  "base": "921ad1cf04ec47ddd4bb731f0744ce03f4072e9d",
+  "commit": "4aca0e373af8108bce60d5ec9f9248ed9aaa91d9",
+  "cost_usd": 0.39015590000000006,
+  "findings": [
+    {
+      "file": "README.md",
+      "line": 0,
+      "message": "The rewrite deletes all documentation for backend/ and frontend/, which still ship (backend/api.go, backend/v1z.service, frontend/Package.swift). Readers lose the control API reference, the systemd rollback steps and the god workflow (`god review` is required before pushing). Keep a short section for those components or move it to a backend README.",
+      "severity": "advice"
+    },
+    {
+      "file": "docs/pipeline.gif",
+      "line": 0,
+      "message": "A 12 MB binary is committed straight into git history. Every clone pays for it forever, and each run of `make pipeline-gif` adds another 12 MB. Consider a smaller or shorter render (fewer frames or colours, or webp/mp4), Git LFS, or hosting it outside the repo.",
+      "severity": "advice"
+    },
+    {
+      "file": "README.md",
+      "line": 3,
+      "message": "The tagline promises Windows apps, but the README's own diagram marks Windows as TODO and no Windows build target exists. Users will expect a Windows app that isn't there.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/milkdrop/src/gpu.rs",
+      "line": 356,
+      "message": "The new tap path (copy the target on end_pass, drain through Milkdrop::taps) is public API with no test. Only the md-stages example uses it, so a regression such as a missed final pass or wrong dimensions would go unnoticed until the GIF is regenerated.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change rewrites the README around the Rust MilkDrop engine, adds an opt-in hook that copies each render pass's output, and adds an md-stages example plus a `make pipeline-gif` target that renders a 12 MB stage-by-stage GIF. The code is safe because the hook is off unless called; the main problem is the README dropping docs for the Go backend and Swift frontend.",
+  "tree": "cc54bd11bdaf1abd0ac381e2a22afc392b46a05d",
+  "version": 1
+}

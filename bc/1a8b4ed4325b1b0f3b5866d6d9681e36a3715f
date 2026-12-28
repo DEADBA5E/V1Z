@@ -1,0 +1,30 @@
+{
+  "base": "c617d939d695ee04fcaaafa432bf4b7d9d70d8c6",
+  "commit": "6d9264bbcb8b7a21131ec757c3765630f8bfad91",
+  "cost_usd": 0.717696,
+  "findings": [
+    {
+      "file": "crates/v1z/src/engine.rs",
+      "line": 220,
+      "message": "`load_named` rebuilds the path with `with_extension(\"milk\")`, which replaces everything after the last dot in the name. `/library/index.json` lists names such as \"martin - v1.0\" or \"b\" (from b.MILK), so picking them in the new hub browser tries to open \"martin - v1.milk\" or \"b.milk\" and fails. Append \".milk\" to the name, or look the name up in `Library::presets`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/hud/src/viz.ts",
+      "line": 152,
+      "message": "The in-browser hub renderer applies the look but never calls `set_palette`, and its `Viz` interface has no such method. Palette chips picked on the remote or the display overlay therefore have no effect when the visuals render in the browser view. Add a `set_palette` call driven by an effect on `conn.state.art_palette`.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 49,
+      "message": "`preset_index` duplicates the symlink-safe walk in `crates/v1z/src/presets.rs`, so the hub index and the engine's library can drift apart (they already handle names differently). Consider having v1z reuse `hud::files::preset_index`, or move the walk into a shared helper.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This range adds named palettes, `preset.prev`, step-through-folder navigation, a /library endpoint on the hub and one shared HUD and picker web component. It is mostly sound, but the hub's new preset browser sends names that `load_named` can mangle, so some presets show up in the browser and then fail to load.",
+  "tree": "bc1a8b4ed4325b1b0f3b5866d6d9681e36a3715f",
+  "version": 1
+}

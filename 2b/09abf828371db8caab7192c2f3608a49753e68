@@ -1,0 +1,24 @@
+{
+  "base": "5fa722f89c8fa3bb88188aa6c2fd7aa37f719707",
+  "commit": "67a36fd79fdc66b54961019aae25800c9e7f8e4d",
+  "cost_usd": 0.8944957000000001,
+  "findings": [
+    {
+      "file": "Makefile",
+      "line": 31,
+      "message": "`$(if $(CEF),...)` turns the cef feature on for any non-empty value, so `make nuc-rs CEF=0` or `CEF=no` still builds with Chromium. Use `ifeq ($(CEF),1)` or say in the help text that any value enables it.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/weblayer/src/lib.rs",
+      "line": 144,
+      "message": "Nothing tests `sweep_caches`, which deletes directories. Parsing `v1z-web-\u003cpid\u003e`, skipping names like the `v1z-web-\u003cpid\u003e.log` Weston log, and the liveness check are new. Move the name parsing into a pure function with a table test, like `listening` in x11.rs, so a later rename can't make the sweep delete the wrong entries.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The commit gives each v1z run its own Chromium profile and clears out profiles from runs that have ended. It also lets a layer have only one frame request waiting at a time, adds `CEF=1` to the nuc build and bundles the newest framework. It looks safe; the findings are small.",
+  "tree": "2b09abf828371db8caab7192c2f3608a49753e68",
+  "version": 1
+}

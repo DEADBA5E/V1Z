@@ -1,0 +1,54 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "deb1620201aaf12d3d0f5871706e054a516e945f",
+  "cost_usd": 1.3805009,
+  "findings": [
+    {
+      "file": "web/ui/src/hud.ts",
+      "line": 356,
+      "message": "The select isn't synced while the HUD has focus, which is the case right after using it. On /play, granting the mic or loading files changes the source list, so replaceChildren resets the select to its first option (\"Test pulse\") and it stays there. After a denied mic or cancelled file dialog it keeps the unused source, and picking that again fires no change event, so the user can't retry. Resync after a choice or list rebuild even when focused.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/v1z/src/audio.rs",
+      "line": 119,
+      "message": "If the --audio-device name doesn't match at startup, V1Z falls back to the recorder or loopback for good. The old Windows capture loop retried the name every 2 seconds, so an interface that enumerates after V1Z starts (e.g. a DJM at boot) was picked up; now it is never used until someone selects it in the HUD. Keep the requested name and select it when a rescan finds it.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 63,
+      "message": "select() doesn't check after its awaits that it is still the latest request. If the user picks another source or drops files while the mic or tab prompt is open, granting it later overrides the newer choice; it also overwrites this.node/this.stream without releasing them, so two sources feed the analyser and an earlier capture can stay open. Use a generation token and stop stale streams.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 211,
+      "message": "The timer resets only after a load succeeds, so once 30s pass every 1s tick starts another random load. Renderer.load drops the previous one when a new one is pending, so if a preset takes over a second to fetch, auto-switch keeps superseding itself and may never switch; when offline it retries and shows an error every second. Reset the timer when the switch starts, or skip while a load is in flight.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 86,
+      "message": "The player only handles \"ended\". A file that passes the type or extension check but can't be decoded (e.g. an unsupported codec) never ends, so the playlist stops there until the user presses N. Advance on the \"error\" event too, stopping if every file fails.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 265,
+      "message": "The typing guard only exempts HTMLInputElement, but the HUD now has an audio \u003cselect\u003e. With it focused, arrow keys and Space change presets and are preventDefault-ed, so the audio source can't be chosen by keyboard. Exempt HTMLSelectElement here and in the /viz handler in web/hud/src/main.ts.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/hud/src/viz.ts",
+      "line": 150,
+      "message": "follow() runs on every hub change, including each log line, and calls loadPreset whenever the preset isn't loaded. After a failed load, every later patch or log refetches the broken preset and warns again, where the old effect ran only when the preset name changed. Remember the last attempted name, as is done for artImage.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds selectable audio sources and per-track preset switching to the native app and /play, rebuilds the HUD as shared web components, and adds macOS audio permission strings. Not safe as is: the audio picker shows the wrong source after common choices, async source changes can race, and --audio-device no longer waits for a late device.",
+  "tree": "693d5f4f554419cc1c0251ef0865caac6e21c811",
+  "version": 1
+}

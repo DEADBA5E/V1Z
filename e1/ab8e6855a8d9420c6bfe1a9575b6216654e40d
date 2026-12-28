@@ -1,0 +1,42 @@
+{
+  "base": "c44bcd1e5044140e3767cd02c8a9390cfb18ad20",
+  "commit": "a38a865276a8ad0afa4b8100f03ee6ba6bb7b4f0",
+  "cost_usd": 1.1808468,
+  "findings": [
+    {
+      "file": "web/site/src/stage.ts",
+      "line": 127,
+      "message": "play() awaits the cover and the preset fetch before calling viz.load, and loadPreset only sets `loaded` after its fetch. Overlapping plays (fast scrolling between scenes, or a phrase change during a retarget) can therefore finish out of order. The visible scene can end up running an older scene's preset or cover. Track a play generation and drop stale completions.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/groove.ts",
+      "line": 23,
+      "message": "`playing` stays false until after `await this.ctx.resume()`, so a quick double click on a sound button calls start() twice and creates two intervals. stop() clears only the last one. The leaked scheduler keeps playing notes the user can't turn off. Set the timer (or a starting flag) before awaiting, or clear any existing interval in start().",
+      "severity": "advice"
+    },
+    {
+      "file": "Makefile",
+      "line": 130,
+      "message": "The vkd3d 2.2 tarball is piped from curl into tar, patched and compiled into the shipped renderer with no checksum check. A compromised or changed download goes into the build without notice. Pin and verify a sha256 before extracting.",
+      "severity": "advice"
+    },
+    {
+      "file": "Makefile",
+      "line": 128,
+      "message": "The rule runs `rm -rf $(VKD3D_SRC)` on a user-overridable variable. If someone points VKD3D_SRC at an existing checkout or directory of their own, that directory is deleted. Consider extracting into a Makefile-owned directory instead.",
+      "severity": "advice"
+    },
+    {
+      "file": "a38a865",
+      "line": 0,
+      "message": "This one commit mixes two changes: a semantic patch to the vkd3d HLSL compiler and `make web-deps`, which also change how `make viz-web` builds the HUD renderer, and the landing page itself. The compiler patch changes shader codegen (bool negation, flattening, register splitting) with no tests. Splitting it into its own commit with release notes on the renderer behavior it fixes would make it reviewable and bisectable.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds the DEADV1Z landing page, which runs the WebGPU MilkDrop renderer live, along with Makefile targets and a patched vkd3d 2.2 toolchain for the wasm build. It is mostly sound and isolated from the Go code, but has a few client-side race conditions and an unverified source download.",
+  "tree": "e1ab8e6855a8d9420c6bfe1a9575b6216654e40d",
+  "version": 1
+}

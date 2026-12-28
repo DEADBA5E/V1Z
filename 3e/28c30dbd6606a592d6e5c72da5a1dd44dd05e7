@@ -1,0 +1,18 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "2d64a12ddda7cb0bcd4d7ea0f5e80d3f51f58ef5",
+  "cost_usd": 1.4620452,
+  "findings": [
+    {
+      "file": "web/ui/src/hud.ts",
+      "line": 221,
+      "message": "The Audio source is sent only on the select's `change` event, which does not fire when the already selected option is picked again. Once files are playing in /play, choosing \"Audio files (N)\" never reopens the file dialog, so the user must switch to another source first (stopping playback) or drag files in to load different tracks.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds live audio source selection and per-track preset switching to the apps and /play, and rebuilds the native HUD from shared web components without Solid. From reading the code (no tests were run) I found no blocking bugs, only one gap in the /play audio picker.",
+  "tree": "3e28c30dbd6606a592d6e5c72da5a1dd44dd05e7",
+  "version": 1
+}

@@ -1,0 +1,18 @@
+{
+  "base": "c617d939d695ee04fcaaafa432bf4b7d9d70d8c6",
+  "commit": "49b87433e6915f5175a84672bd8423460a5d22de",
+  "cost_usd": 0.6982085,
+  "findings": [
+    {
+      "file": "crates/v1z/src/engine.rs",
+      "line": 219,
+      "message": "load_named only checks the Library scanned at startup, but the hub rescans the folder for /library/index.json on every request (crates/hud/src/files.rs:81). A preset added while v1z is running shows up in the picker, but picking it only logs \"no preset named …\" and nothing loads, where before this commit it loaded. Either build the hub index from the same Library or rescan when a name is not found.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The commit makes preset.load resolve names only against the display's scanned Library, so names that point outside the presets folder are logged and ignored. The change is safe, but the hub's preset browser and the display can now disagree about which presets exist.",
+  "tree": "84e010251cd1940a102b20bd0fe9f0d6a41abdbb",
+  "version": 1
+}

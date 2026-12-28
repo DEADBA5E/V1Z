@@ -1,0 +1,54 @@
+{
+  "base": "5fa722f89c8fa3bb88188aa6c2fd7aa37f719707",
+  "commit": "6ddcb85658437d31790fa033ed98ac97dca1b714",
+  "cost_usd": 1.3277424,
+  "findings": [
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 218,
+      "message": "On macOS, `--layer` with `--output headless` or `kms` calls `Host::init` with `external_message_pump`. The main thread then blocks in `render.join()`, so nothing ever calls `do_message_loop_work()`. The `post_ui` tasks that create browsers and send begin-frames never run, and the layer silently never appears. Pump CEF on the main thread while waiting, or reject the combination.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/weblayer/src/lib.rs",
+      "line": 86,
+      "message": "On Windows, `Settings` turns on neither `multi_threaded_message_loop` nor `external_message_pump`, and `pump()` only works on macOS. CEF's UI thread never runs, so a cef build accepts `--layer` and then does nothing, with no error. `import` would also bail on Windows. Fail fast in `Host::init` on unsupported platforms instead.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/weblayer/src/lib.rs",
+      "line": 49,
+      "message": "`std::env::set_var(\"DISPLAY\", …)` runs after `hud::spawn`, mDNS and the link threads have started (`main.rs:183-201`). Other threads may read the environment at the same moment, through getaddrinfo or tokio, which is undefined behaviour and can crash. Set DISPLAY before spawning any threads, or pass the display to CEF another way, such as an `--display` switch in `on_before_command_line_processing`.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/weblayer/src/lib.rs",
+      "line": 272,
+      "message": "`view_rect` uses the `size` captured when the layer opens, and nothing calls `was_resized` when `comp.resize` runs (`main.rs:473`). After a window resize or fullscreen toggle, the page keeps its old size and the full-screen draw stretches it to the new aspect ratio.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/weblayer/Cargo.toml",
+      "line": 0,
+      "message": "weblayer is always a workspace member (`members = [\"crates/*\"]`), even though only the optional cef feature uses it. Any workspace-wide `cargo build`, `check`, `clippy` or `test`, and rust-analyzer, will build cef-dll-sys, which downloads the CEF distribution and needs cmake. Consider `default-members` or excluding the crate unless it is wanted.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/weblayer/src/lib.rs",
+      "line": 57,
+      "message": "On macOS the host needs a .app bundle with 'v1z Helper*' apps, but the only bundling script is `spikes/cef-layer/bundle.sh`, which is hardcoded for cef-layer. As committed, nobody can run `v1z --layer` on macOS. Add a v1z bundle step or document how to run it.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/window.rs",
+      "line": 116,
+      "message": "If `run_app` returns an error after CEF has initialized, the `?` returns before `web.shutdown()`. CEF is never shut down, which can hang or crash at exit. Store the error and shut down before returning it.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds `v1z --layer URL` (cef feature): CEF renders pages off-screen, the frames are copied into a LayerSlot ring, and the compositor draws them between the visuals and the HUD. It works on Linux with a multi-threaded CEF loop. But macOS outside window mode, and Windows in any mode, never run CEF's message loop, so layers silently never appear there.",
+  "tree": "8602e3fe6ba6b8e2288a9ad53d8300374ecd202a",
+  "version": 1
+}

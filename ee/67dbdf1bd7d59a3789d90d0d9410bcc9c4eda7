@@ -1,0 +1,18 @@
+{
+  "base": "d374af58b6d88624617485c2dd75cd37a89982d1",
+  "commit": "1d3fd0870383432458308d12cff1074012a7abbf",
+  "cost_usd": 0.7330292,
+  "findings": [
+    {
+      "file": "web/ui/src/picker.ts",
+      "line": 152,
+      "message": "Reopening now skips `scrollIntoView` whenever the folder and search text are unchanged. If the playing preset moved to another tile in the same folder while the drawer was closed (next, previous or random), the drawer opens at its old scroll position and the highlighted tile can be off-screen. Remember the preset that was last scrolled to and scroll again when `current` differs, even if the grid does not need to re-render.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Across three commits, this makes deploys bust the renderer cache with a content hash, adds a desktop HUD column (900px and wider), limits long preset names to two lines, and stops the preset drawer re-rendering when it reopens on the same view. The change looks safe; the one issue is that the drawer can reopen scrolled away from the preset that is now playing.",
+  "tree": "ee67dbdf1bd7d59a3789d90d0d9410bcc9c4eda7",
+  "version": 1
+}

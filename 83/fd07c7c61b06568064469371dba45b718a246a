@@ -1,0 +1,48 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "a19dc665c4a28a66cb0ba15a7110139bfadf1ee6",
+  "cost_usd": 1.3272575,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 198,
+      "message": "Browsers fire `cancel`, not `change`, when a file dialog is dismissed with an empty input (it is always reset to \"\"), so this repaint branch never runs. The select stays on \"Audio files…\" while the old source plays, and picking it again fires no change event, so the dialog can't be reopened until some later state update repaints the HUD. Add a `cancel` listener that calls `controller.update({})`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 101,
+      "message": "When every chosen file fails to decode, the handler just stops: `source`, `label` and `track` still name the last file though nothing is playing. The picker shows a source that isn't playing, the visuals get silence, and auto-switch stays stuck on that track. Fall back to the test pulse and report the error, as `select()` does.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 109,
+      "message": "If the first file can't be decoded, the error handler skips to the next one, but the first `player.play()` promise also rejects through `play()` into `fail`. The user sees a raw media error while the next file plays normally. Pressing N during the first load can surface an AbortError the same way. Handle rejections from superseded or skipped loads here.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 69,
+      "message": "`Groove.start()` sets `navigator.audioSession.type = \"playback\"` and nothing resets it. Safari rejects `getUserMedia` while the session is playback-only, so choosing Demo beat and then a microphone is likely to fail there until reload. Set the type to `play-and-record` or `auto` before capturing.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/hud/src/viz.ts",
+      "line": 121,
+      "message": "With A loaded and B still fetching, a change back to A returns early on `name === loaded` without clearing `pending`. B then finishes and loads, and since `attempted` is already A, /viz keeps showing B while the hub says A. Clear `pending` when the request is for the loaded preset; `Renderer.load` in /play already handles this case.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 53,
+      "message": "The new source-selection logic (newest choice wins, abandoned captures stopped, fallback on denial, skipping undecodable files) has no tests, though it is the main behavior this change promises. Add tests with stubbed `mediaDevices`, `AudioContext` and `Audio` covering overlapping selects, a denied mic and failing files.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Moves the HUD to shared web components, adds live audio-source selection to the native app and /play, and makes auto-switch follow tracks. It is mostly sound, but cancelling the /play file dialog leaves the Audio picker on the wrong source, which the commit message says is fixed.",
+  "tree": "83fd07c7c61b06568064469371dba45b718a246a",
+  "version": 1
+}

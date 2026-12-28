@@ -1,0 +1,24 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "27739fa1623864f4fdb68314b79d40cc502e3017",
+  "cost_usd": 1.7466296000000001,
+  "findings": [
+    {
+      "file": "web/server/relay/relay.go",
+      "line": 109,
+      "message": "When the relay-wide 64 MB cap is reached, send closes whichever peer is next sent a message, not the peers holding the backlog. About 64 non-reading remotes (8 rooms) queued near 1 MB each make every healthy display and phone get closed as \"too slow\" until the stalled writes time out, so a few hostile clients can still knock out all rooms. Evict the peer with the largest queue, or drop the message for peers with little queued.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/server/relay/relay_test.go",
+      "line": 101,
+      "message": "Nothing tests the behavior this commit adds: no case has a remote that stops reading, so the 1 MB per-peer drop, the 64 MB total, and the sent/drain accounting that returns bytes to the shared counter are unverified. A leak in that counter would eventually make the relay refuse every message until a restart.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Adds selectable audio sources, artwork and tags in /play, shared HUD web components, and a phone remote relayed by the site server with per-peer and global queue limits. I found no data loss or auth hole by reading (nothing was run), but the global queue cap drops the wrong clients when it is reached.",
+  "tree": "14dea0f6bee7a7907f7f82449efd07f1b7ae8436",
+  "version": 1
+}

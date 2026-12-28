@@ -1,0 +1,30 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "a3ed60da002137f4ab42f6c1b55374d343a4aad5",
+  "cost_usd": 0.6777463,
+  "findings": [
+    {
+      "file": "web/site/src/play/layers.ts",
+      "line": 199,
+      "message": "Stack.feed() stores the host's bands, but on every tick the MilkDrop source layer replaces this.bands with its own analysis. Renderer.frame also calls set_audio(undefined, undefined). So window.__play.feed() does nothing in the default ?layers=milkdrop,... setups, and a native host can't drive the layers as the commit message promises. Make fed bands win over the source layer, or pass them to MilkDrop, or document that feed only works without milkdrop.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/layers.ts",
+      "line": 137,
+      "message": "feed() copies bass, mid and treb without checking them. A host that sends a partial object or strings puts undefined or NaN into the rings uniforms, and the layer silently renders garbage or black. Coerce the values with Number() and fall back to the current value when one isn't finite.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/stage.ts",
+      "line": 34,
+      "message": "The landing page still tests for WebGPU with \"gpu\" in navigator, which is true in browsers like WPE where navigator.gpu is null. The landing stage will still hit the script error that /play was just fixed for. Use the same !navigator.gpu check here.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This range adds the Go deadv1z server, which serves the site and the preset library, plus /play with its layer stack, an embed mode and audio feeding for native hosts. The server side looks sound. The new feed() is overwritten every frame whenever the MilkDrop layer is in the stack.",
+  "tree": "5b147ff7d731b65967a573776d5a11b80332b748",
+  "version": 1
+}
