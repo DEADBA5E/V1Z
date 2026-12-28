@@ -23,4 +23,12 @@ describe("Rotation", () => {
     r.auto = true;
     expect(r.due(s(601), "c")).toBe(false);
   });
+
+  it("keeps the preset when joining a track already playing", () => {
+    const r = new Rotation(30, 0);
+    r.joined("a");
+    expect(r.due(1000, "a")).toBe(false);
+    r.joined("b");
+    expect(r.due(2000, "b")).toBe(true);
+  });
 });

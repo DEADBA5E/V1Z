@@ -39,13 +39,6 @@ export async function thumbnail(image: Blob, side = THUMB_SIDE): Promise<string>
   return `data:image/jpeg;base64,${btoa(binary)}`;
 }
 
-export function fingerprint(b: Uint8Array): string {
-  let h = 0x811c9dc5;
-  const step = Math.max(1, Math.floor(b.length / 4096));
-  for (let i = 0; i < b.length; i += step) h = Math.imul(h ^ b[i], 0x01000193);
-  return `${b.length.toString(36)}-${(h >>> 0).toString(36)}`;
-}
-
 export class Playlist {
   items: Art[] = covers.map((c) => ({ name: `cover:${c.name}`, label: `${c.title} · ${c.artist}`, bytes: () => png(c) }));
   private at = 0;
