@@ -9,6 +9,7 @@ cef=$(find "$root" -maxdepth 5 -name "Chromium Embedded Framework.framework" -ty
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks"
 cp "$bin" "$app/Contents/MacOS/$name"
+[ ! -f "$(dirname "$bin")/l1nk" ] || cp "$(dirname "$bin")/l1nk" "$app/Contents/MacOS/l1nk"
 cp -R "$cef" "$app/Contents/Frameworks/"
 plist() {
   cat > "$1/Contents/Info.plist" <<PLIST

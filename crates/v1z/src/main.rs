@@ -30,6 +30,21 @@ enum Output {
     Headless,
 }
 
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum LinkMode {
+    Cdj,
+    Rekordbox,
+}
+
+impl LinkMode {
+    fn name(self) -> &'static str {
+        match self {
+            LinkMode::Cdj => "cdj",
+            LinkMode::Rekordbox => "rekordbox",
+        }
+    }
+}
+
 #[derive(Parser, Debug, Clone)]
 #[command(about = "V1Z visualizer: renders to the projector with the HUD on top")]
 struct Args {
@@ -79,10 +94,14 @@ struct Args {
     skip: Vec<String>,
     #[arg(long, help = "Fixed seed for the preset order (default: random)")]
     preset_seed: Option<u64>,
-    #[arg(long, help = "L1NK now-playing watcher as host:port (default: the first one found over mDNS)")]
+    #[arg(long, help = "L1NK now-playing watcher as host:port (default: the first one found over mDNS, or our own)")]
     link: Option<String>,
     #[arg(long, conflicts_with = "link", help = "Don't follow a L1NK now-playing watcher")]
     no_link: bool,
+    #[arg(long, help = "Don't join Pro DJ Link when no L1NK watcher is found, such as when rekordbox runs on this computer")]
+    no_listen: bool,
+    #[arg(long, value_enum, default_value_t = LinkMode::Cdj, help = "How to join Pro DJ Link: cdj, or rekordbox for an OMNIS-DUO")]
+    link_mode: LinkMode,
     #[arg(long, help = "Don't advertise the hub over mDNS")]
     no_mdns: bool,
     #[arg(long, default_value_os_t = default_art_cache(), help = "Where to keep cover art fetched from L1NK")]
@@ -211,9 +230,10 @@ fn main() -> anyhow::Result<()> {
             Err(e) => hub.log("mdns", Level::Warn, format!("{e:#}")),
         }
     }
-    let link = match (&args.link, args.no_link, mdns) {
-        (Some(addr), _, _) => Some(hud::link::Target::Fixed(addr.clone())),
-        (None, false, Some(m)) => Some(hud::link::Target::Discover(m)),
+    let listener = (!args.no_listen).then(|| hud::Listener::bundled(args.link_mode.name()));
+    let link = match (&args.link, args.no_link) {
+        (Some(addr), _) => Some(hud::link::Target::Fixed(addr.clone())),
+        (None, false) if mdns.is_some() || listener.is_some() => Some(hud::link::Target::Discover { mdns, listener }),
         _ => None,
     };
     if let Some(target) = link {
