@@ -94,6 +94,11 @@ UINT d3d9_vertex_count(D3DPRIMITIVETYPE type, UINT primitives) {
 Surface::Surface(Device *device, const D3DSURFACE_DESC &desc, Texture *container, UINT level)
     : device(device), desc(desc), container(container), level(level), pitch(desc.Width * d3d9_bytes_per_pixel(desc.Format)), id(device->nextId()) {}
 
+Surface::~Surface() {
+    if (backend)
+        device->backend->textureReleased(id);
+}
+
 HRESULT Surface::GetDevice(IDirect3DDevice9 **out) {
     *out = device;
     device->AddRef();
@@ -153,6 +158,8 @@ Texture::Texture(Device *device, UINT width, UINT height, UINT levelCount, DWORD
 Texture::~Texture() {
     for (Surface *s : levels)
         s->Release();
+    if (backend)
+        device->backend->textureReleased(id);
 }
 
 HRESULT Texture::GetDevice(IDirect3DDevice9 **out) {
@@ -199,6 +206,11 @@ VolumeTexture::VolumeTexture(Device *device, UINT width, UINT height, UINT depth
     desc.Height = height;
     desc.Depth = depth;
     bits.resize(size_t(width) * height * depth * d3d9_bytes_per_pixel(format));
+}
+
+VolumeTexture::~VolumeTexture() {
+    if (backend)
+        device->backend->textureReleased(id);
 }
 
 HRESULT VolumeTexture::GetDevice(IDirect3DDevice9 **out) {
@@ -264,6 +276,12 @@ static size_t shaderWords(const DWORD *code) {
 
 template <typename Base>
 Shader<Base>::Shader(Device *device, const DWORD *c) : device(device), code(c, c + shaderWords(c)), hash(fnv(code.data(), code.size() * 4)) {}
+
+template <typename Base>
+Shader<Base>::~Shader() {
+    if (backend)
+        device->backend->shaderReleased(backend);
+}
 
 template <typename Base>
 HRESULT Shader<Base>::GetDevice(IDirect3DDevice9 **out) {

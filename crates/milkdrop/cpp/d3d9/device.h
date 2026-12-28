@@ -16,6 +16,7 @@ UINT d3d9_bytes_per_pixel(D3DFORMAT format);
 class Surface : public ComObject<StubIDirect3DSurface9> {
 public:
     Surface(Device *device, const D3DSURFACE_DESC &desc, Texture *container, UINT level);
+    ~Surface() override;
 
     HRESULT STDMETHODCALLTYPE GetDevice(IDirect3DDevice9 **out) override;
     D3DRESOURCETYPE STDMETHODCALLTYPE GetType() override { return D3DRTYPE_SURFACE; }
@@ -65,6 +66,7 @@ public:
 class VolumeTexture : public ComObject<StubIDirect3DVolumeTexture9> {
 public:
     VolumeTexture(Device *device, UINT width, UINT height, UINT depth, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool);
+    ~VolumeTexture() override;
 
     HRESULT STDMETHODCALLTYPE GetDevice(IDirect3DDevice9 **out) override;
     D3DRESOURCETYPE STDMETHODCALLTYPE GetType() override { return D3DRTYPE_VOLUMETEXTURE; }
@@ -97,6 +99,7 @@ template <typename Base>
 class Shader : public ComObject<Base> {
 public:
     Shader(Device *device, const DWORD *code);
+    ~Shader() override;
     HRESULT STDMETHODCALLTYPE GetDevice(IDirect3DDevice9 **out) override;
     HRESULT STDMETHODCALLTYPE GetFunction(void *out, UINT *size) override;
 
@@ -150,6 +153,8 @@ public:
     virtual void readback(Device &device, Surface *src, Surface *dst) = 0;
     virtual void shaderCreated(Device &device, bool pixel, const std::vector<DWORD> &code, uint64_t hash) = 0;
     virtual void *pixelShader(Device &, const std::vector<DWORD> &) { return nullptr; }
+    virtual void textureReleased(uint32_t) {}
+    virtual void shaderReleased(void *) {}
     virtual void present(Device &device) = 0;
 };
 

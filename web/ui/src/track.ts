@@ -1,5 +1,6 @@
 import type { CuePoint, Playhead, State } from "./gen/protocol";
-import { folderOf, LIBRARY, nameOf, thumbUrl } from "./library";
+import { cutTitle } from "./cuts/catalog";
+import { CUTS, folderOf, LIBRARY, nameOf, thumbUrl } from "./library";
 
 const COAST_MS = 1_000;
 
@@ -42,10 +43,11 @@ export interface Card {
 
 export const presetName = (s: Readonly<State>) => s.preset.replace(/\.milk$/, "") || s.scene;
 
-export function cardsOf(s: Readonly<State>, library = LIBRARY): Card[] {
+export function cardsOf(s: Readonly<State>, library = LIBRARY, cutLibrary = CUTS): Card[] {
   const { art, artist, title } = s.now;
   const tracks = title || artist ? [{ image: coverUrl(art), above: artist, below: title || "untitled" }] : [];
   const preset = presetName(s);
   const presets = preset ? [{ image: s.preset ? thumbUrl(preset, library) : "", above: folderOf(preset).replaceAll("/", " · ") || s.engine, below: nameOf(preset) }] : [];
-  return [...tracks, ...presets];
+  const cuts = s.cut && s.cut_opacity > 0 ? [{ image: thumbUrl(s.cut, cutLibrary), above: "Cut", below: cutTitle(s.cut) }] : [];
+  return [...tracks, ...presets, ...cuts];
 }

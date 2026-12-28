@@ -1,5 +1,5 @@
 mod art;
-mod autopilot;
+mod cuts;
 mod files;
 mod hub;
 mod lead;
@@ -10,7 +10,6 @@ pub mod meter;
 pub mod mdns;
 mod pace;
 pub mod protocol;
-mod rotation;
 mod server;
 mod synth;
 #[cfg(all(feature = "wpe", target_os = "linux"))]
@@ -18,15 +17,15 @@ pub mod webview;
 
 pub use files::Files;
 pub use art::ArtCache;
-pub use autopilot::CUE_BLEND;
-pub use hub::{Hub, LOG_LINES};
+pub use autopilot::{CUE_BLEND, Rotation, froze};
+pub use cuts::bundled as bundled_cuts;
+pub use hub::{CUT_OPACITY, Hub, LOG_LINES};
 pub use lead::Lead;
 pub use listener::Listener;
 pub use mdns::Mdns;
 pub use meter::{Meter, Sound};
 pub use pace::Pace;
-pub use protocol::{Action, HudMode, Level, State, Telemetry};
-pub use rotation::{Rotation, froze, track_key};
+pub use protocol::{Action, HudMode, Level, State, Telemetry, track_key};
 pub use server::{downsample, router, spawn};
 pub use synth::Synth;
 

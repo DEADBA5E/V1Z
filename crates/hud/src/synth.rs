@@ -58,7 +58,8 @@ impl Synth {
 mod tests {
     use super::*;
     use crate::lead::tests::{deck, feed};
-    use crate::lead::{Bands, Tracker};
+    use crate::lead::Tracker;
+    use autopilot::Bands;
     use crate::link::Deck;
     use std::sync::Arc;
 

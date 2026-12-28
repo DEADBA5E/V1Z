@@ -1,3 +1,4 @@
+import { cutThumb } from "./cuts/catalog";
 
 export interface Folder {
   path: string;
@@ -17,11 +18,12 @@ export interface Library {
   leaves: Folder[];
 }
 
+export const CUTS = "/cuts";
 export const LIBRARY = "/library";
 
 export const encodePath = (p: string) => p.split("/").map(encodeURIComponent).join("/");
 export const presetUrl = (p: string, base = LIBRARY) => `${base}/presets/${encodePath(p)}.milk`;
-export const thumbUrl = (p: string, base = LIBRARY) => `${base}/thumbs/${encodePath(p)}.jpg`;
+export const thumbUrl = (p: string, base = LIBRARY) => (base === CUTS ? cutThumb(p) : `${base}/thumbs/${encodePath(p)}.jpg`);
 export const textureUrl = (t: string, base = LIBRARY) => `${base}/textures/${encodeURIComponent(t)}`;
 export const folderOf = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf("/")));
 export const nameOf = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -50,6 +52,12 @@ export function buildLibrary(presets: string[], textures: string[] = [], base = 
   };
   walk(root);
   return { base, root, presets, textures, folders, leaves };
+}
+
+export function neighbor(list: readonly string[], current: string, by: number): string | undefined {
+  const at = list.indexOf(current);
+  if (at < 0) return list.at(by > 0 ? 0 : -1);
+  return list[(((at + by) % list.length) + list.length) % list.length];
 }
 
 export function trustedLibrary(lib: Library, trusted: string[]): Library {

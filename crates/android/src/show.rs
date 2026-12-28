@@ -111,6 +111,7 @@ impl Show {
         let hidden = tags.into_iter().filter(|(_, t)| t.iter().any(|t| SKIP.contains(&t.as_str()))).map(|(name, _)| name).collect();
         let link = Link::start(files, hidden)?;
         let hub = link.hub.clone();
+        hub.set_cuts(hud::bundled_cuts(seed));
         let cfg = Config { root: files.root.clone(), preset_dir: Some(files.presets.clone()), width, height, seed: 1, mesh: crate::property("debug.v1z.mesh").and_then(|m| m.parse().ok()).unwrap_or(MESH), ..Config::default() };
         let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
         let log = hub.clone();
@@ -217,6 +218,14 @@ impl Show {
         self.hub().update(|s| s.output = format!("{}x{} · scene {}x{}", output.0, output.1, side(w), side(h)));
     }
 
+    fn rest_cut(&mut self) -> bool {
+        let rested = self.hub().rest_cut();
+        if rested {
+            self.pace.restart(Instant::now());
+        }
+        rested
+    }
+
     fn too_slow(&mut self) {
         let Some(path) = self.history.last().cloned() else { return };
         let name = self.library.name(&path);
@@ -226,6 +235,10 @@ impl Show {
             self.pace.restart(Instant::now());
             return;
         }
+        if self.rest_cut() {
+            return;
+        }
+        self.hub().forgive_cut();
         if !self.rotation.auto {
             return;
         }
@@ -267,6 +280,9 @@ impl Show {
             self.next();
         }
         let Some(stall) = self.drawn.replace(now).and_then(|drawn| hud::froze(self.loaded, drawn, now)) else { return };
+        if self.rest_cut() {
+            return;
+        }
         let Some(path) = self.history.last().cloned() else { return };
         self.hub().log("v1z", Level::Info, format!("froze for {:.1} s, won't play again: {}", stall.as_secs_f32(), self.library.name(&path)));
         self.avoid(&path);

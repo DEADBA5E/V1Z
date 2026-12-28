@@ -1,14 +1,15 @@
 import "@fontsource-variable/inter";
 import "./remote.css";
 import { decode, encode } from "@msgpack/msgpack";
-import "@v1z/ui";
+import { cutLibrary, type PresetPicker } from "@v1z/ui";
 import type { ServerMessage } from "@v1z/ui/gen/protocol";
 import { type Codec, HubSocket } from "@v1z/ui/socket";
 import { loadPlayable } from "../playable";
 
 const banner = document.querySelector<HTMLElement>("[data-slot=banner]")!;
 const panel = document.querySelector("v1z-panel")!;
-const picker = document.querySelector("v1z-picker")!;
+const picker = document.querySelector<PresetPicker>("#picker")!;
+const cutPicker = document.querySelector<PresetPicker>("#cut-picker")!;
 
 const codec: Codec = {
   encode: (a) => encode(a) as Uint8Array<ArrayBuffer>,
@@ -36,12 +37,14 @@ if (!room || !key) {
     else if (!conn.connected) say(seen ? "Reconnecting to the screen…" : "Connecting to the screen…");
     else if (!conn.state.engine) say("Waiting for the screen…");
     else say("");
-    if (conn.ended && picker.isOpen) picker.close();
+    if (conn.ended) for (const p of [picker, cutPicker]) p.close();
   };
   panel.controller = conn;
   conn.subscribe(paint);
   paint();
-  picker.addEventListener("pick", () => picker.close());
+  for (const p of [picker, cutPicker]) p.addEventListener("pick", () => p.close());
+  cutPicker.library = cutLibrary();
+  panel.cutPicker = cutPicker;
   loadPlayable(false).then(
     ({ lib }) => {
       picker.library = lib;

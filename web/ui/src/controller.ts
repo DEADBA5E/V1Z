@@ -51,6 +51,9 @@ export const EMPTY: State = {
   palettes: [],
   web: false,
   web_layers: 0,
+  cut: "",
+  cut_opacity: 0,
+  cuts: 0,
   link: "",
   decks: [],
   focus: 0,
@@ -152,6 +155,8 @@ export function reduce(state: HudState, action: Action): Partial<HudState> | und
   switch (action.action) {
     case "viz.opacity":
       return { viz_opacity: unit(action.value) };
+    case "cut.opacity":
+      return { cut_opacity: unit(action.value) };
     case "art.opacity":
       return { art_opacity: unit(action.value) };
     case "art.warp":

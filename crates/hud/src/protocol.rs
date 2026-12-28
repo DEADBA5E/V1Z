@@ -1,3 +1,4 @@
+use autopilot::Dials;
 use serde::{Deserialize, Serialize};
 use serde_bytes::ByteBuf;
 use typeshare::typeshare;
@@ -49,6 +50,9 @@ pub struct State {
     pub palettes: Vec<Palette>,
     pub web: bool,
     pub web_layers: u32,
+    pub cut: String,
+    pub cut_opacity: f32,
+    pub cuts: u32,
     pub link: String,
     pub decks: Vec<Deck>,
     pub focus: u32,
@@ -59,6 +63,20 @@ pub struct State {
     pub lights_on: bool,
     pub lights_level: f32,
     pub lights_strobe: bool,
+}
+
+impl State {
+    pub fn turn<T>(&mut self, f: impl FnOnce(&mut Dials) -> T) -> T {
+        let art = self.art && !self.art_image.is_empty();
+        let mut d = Dials { art, art_opacity: self.art_opacity, art_warp: self.art_warp, auto_switch: self.auto_switch, autopilot: self.autopilot, viz_opacity: self.viz_opacity };
+        let out = f(&mut d);
+        (self.art_opacity, self.art_warp, self.autopilot, self.viz_opacity) = (d.art_opacity, d.art_warp, d.autopilot, d.viz_opacity);
+        out
+    }
+}
+
+pub fn track_key(now: &NowPlaying) -> Option<String> {
+    (!now.title.is_empty() || !now.artist.is_empty()).then(|| format!("{}\u{1f}{}", now.artist, now.title))
 }
 
 impl State {
@@ -292,6 +310,12 @@ pub enum Action {
     ArtEnabled(bool),
     #[serde(rename = "web.enabled")]
     WebEnabled(bool),
+    #[serde(rename = "cut.load")]
+    CutLoad(String),
+    #[serde(rename = "cut.opacity")]
+    CutOpacity(f32),
+    #[serde(rename = "cut.skip")]
+    CutSkip(String),
     #[serde(rename = "art.palette")]
     ArtPalette(String),
     #[serde(rename = "art.follow")]

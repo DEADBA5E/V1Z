@@ -91,6 +91,13 @@ pub struct Stats {
     pub replay_us: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Held {
+    pub pipelines: usize,
+    pub shaders: usize,
+    pub textures: usize,
+}
+
 enum ShaderSlot {
     Pending,
     Ready(Arc<PixelShader>),
@@ -174,6 +181,7 @@ pub struct D3d9Gpu {
     sync: Option<HashMap<u32, Vec<u8>>>,
     by_hash: HashMap<u64, u32>,
     alias: HashMap<u32, u32>,
+    users: HashMap<u32, usize>,
     groups: HashMap<Vec<u64>, Arc<wgpu::BindGroup>>,
     samplers: HashMap<u32, (wgpu::Sampler, u64)>,
     scale: f32,
@@ -288,6 +296,7 @@ impl D3d9Gpu {
             sync: sync.then(HashMap::new),
             by_hash: HashMap::new(),
             alias: HashMap::new(),
+            users: HashMap::new(),
             groups: HashMap::new(),
             samplers: HashMap::new(),
             scale: 1.0,
@@ -514,9 +523,11 @@ impl D3d9Gpu {
             && !matches!(self.shaders.get(&canonical), Some(ShaderSlot::Failed))
         {
             self.alias.insert(id, canonical);
+            *self.users.entry(canonical).or_default() += 1;
             return true;
         }
         self.by_hash.insert(hash, id);
+        self.users.insert(id, 1);
         self.shaders.insert(id, ShaderSlot::Pending);
         if let Some(sync) = &mut self.sync {
             sync.insert(id, spirv.to_vec());
@@ -526,7 +537,36 @@ impl D3d9Gpu {
         self.jobs.send(job).is_ok()
     }
 
+    pub fn held(&self) -> Held {
+        Held { pipelines: self.pipelines.len(), shaders: self.shaders.len(), textures: self.textures.len() }
+    }
+
+    pub fn release_shader(&mut self, id: u32) {
+        let shader = self.alias.remove(&id).unwrap_or(id);
+        let Some(users) = self.users.get_mut(&shader) else { return };
+        *users -= 1;
+        if *users > 0 {
+            return;
+        }
+        self.users.remove(&shader);
+        self.shaders.remove(&shader);
+        self.by_hash.retain(|_, id| *id != shader);
+        self.pipelines.retain(|key, _| key[0] != shader);
+        if let Some(sync) = &mut self.sync {
+            sync.remove(&shader);
+        }
+    }
+
+    pub fn release_texture(&mut self, id: u32) {
+        if self.textures.remove(&id).is_some() {
+            self.groups.clear();
+        }
+    }
+
     fn receive(&mut self, done: Done) {
+        if !self.shaders.contains_key(&done.id) {
+            return;
+        }
         match done.shader {
             Ok(sh) => {
                 self.stats.shaders += 1;

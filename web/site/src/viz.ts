@@ -28,11 +28,29 @@ export interface Viz {
   free(): void;
 }
 
+export interface Rules {
+  set_autopilot(on: boolean, dials: string): string;
+  mix(dials: string): string;
+  hear(event: string, data: string): string | undefined;
+  lead_waveform(): string;
+  set_waveform(hash: string, columns: Uint8Array): void;
+  unlink(): void;
+  deal_cut(showing: string): string | undefined;
+  pick_cut(name: string): boolean;
+  retire_cut(name: string): void;
+  set_auto_switch(on: boolean): void;
+  switched(): void;
+  joined(track: string): void;
+  on_track(): boolean;
+  switch_due(track?: string): boolean;
+}
+
 export interface Module {
   default(init?: { module_or_path: URL }): Promise<unknown>;
   add_file(path: string, data: Uint8Array): void;
   has_file(path: string): boolean;
   window_size(): number;
+  Rules: new (cuts: string[], switchSeconds: number, seed: number) => Rules;
   Viz: { create(canvas: HTMLCanvasElement, width: number, height: number, seed: number): Promise<Viz>; palettes(): string[] };
 }
 
