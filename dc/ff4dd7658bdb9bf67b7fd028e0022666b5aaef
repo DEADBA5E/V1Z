@@ -1,0 +1,18 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "1c213e5762828c0ac1450c4cc94a669025f5d16c",
+  "cost_usd": 1.8335029,
+  "findings": [
+    {
+      "file": "README.md",
+      "line": 192,
+      "message": "The Windows instructions still install l1nk at v0.0.0-20261228150650-a4fbf1fbd2f3, while the Makefile moved to v0.0.0-20261228191947-d1c65a388544, the version the commit message says sends cue points, beats and waveforms. Anyone following the README on Windows gets the old listener, so autopilot never fires and the HUD shows no waveform. Update the pin to match L1NK_VERSION.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds cue-point autopilot with waveform and cue display, a redesigned HUD, background shader compilation with a 10-second limit, and a newer bundled L1NK. By reading only (no tests or builds run), I found no bugs in the code; the Windows install instructions still pin the old L1NK.",
+  "tree": "dcff4dd7658bdb9bf67b7fd028e0022666b5aaef",
+  "version": 1
+}
