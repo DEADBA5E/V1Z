@@ -1,0 +1,30 @@
+{
+  "base": "b549fa9652002d846d7210122318f32efde9a7f4",
+  "commit": "8b9d111e00ab8ae271271b16967454e8405b41dd",
+  "cost_usd": 3.8079482999999996,
+  "findings": [
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 283,
+      "message": "If any cut is set, froze() rests it and returns without avoiding the preset. Autopilot sets a cut on every preset load, and froze only fires for a stall starting within 1 s of loading, so the preset gets no second judgement. A preset that hangs the TV for seconds is therefore never added to the skip list and freezes again each time it comes round. Each freeze also leaves a strike on an innocent cut, because only too_slow() calls forgive_cut().",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/hud/src/hub.rs",
+      "line": 159,
+      "message": "rest_cut only checks that `cut` is non-empty, not that `cut_opacity` is above 0. With the Cuts slider at 0, CutLayer draws nothing, but Autopilot still sets a cut. An undrawn cut then gets struck and logged as too slow, and the slow preset stays on screen for another settle-and-measure cycle before it is skipped. Return false when cut_opacity is 0.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/hub.rs",
+      "line": 158,
+      "message": "The new Hub cut behaviour (load_cut, skip_cut, rest_cut, forgive_cut, and dealing or clearing a cut with Autopilot) has no tests; only the inner Cuts bag is covered. Tests at this level, including a freeze or slow preset with a cut showing and with the slider at 0, would catch the wrong blame between cuts and presets.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Moves Autopilot, cue detection and rotation into a shared crate used by Android TV and /play, adds cut animations over the presets, and frees MilkDrop shaders and textures with each preset. Mostly sound, but on Android TV a cut now takes the blame for presets that freeze the screen, so those presets are never skipped.",
+  "tree": "4c8ddafb691becd4c57eff059aa7e11b679107b9",
+  "version": 1
+}
