@@ -1,0 +1,18 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "39c5a825fc2071e4ab4dd0abf9d3c502ec9f766e",
+  "cost_usd": 1.8668998,
+  "findings": [
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 231,
+      "message": "At startup advance(false, 0.0) compiles synchronously; a shader that times out makes md.load return Err, so that preset never enters history and the next one is loaded. The abandoned count still rose from the initial 0, so the first froze() pops the good preset, writes it to the skipped file for good and switches away, while the slow preset is never remembered. Sync self.abandoned in load() and avoid the path that actually failed there.",
+      "severity": "blocking"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Adds cue-point autopilot, a simplified HUD with waveforms, background shader compilation with a 10-second limit, and a newer bundled L1NK. It is mostly sound, but on Android TV a slow shader at startup permanently blacklists the wrong preset. This review read the code only; no tests or builds were run.",
+  "tree": "867501d3ecec0a139d32e594756daaf6ab478c97",
+  "version": 1
+}
