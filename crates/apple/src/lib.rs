@@ -57,11 +57,11 @@ fn create(layer: *mut c_void, size: (u32, u32), root: PathBuf) -> anyhow::Result
     let instance = render::instance();
     let surface = unsafe { instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer)) }?;
     let target = Target::Window { instance, surface, refresh_mhz: 60_000 };
-    let comp = Compositor::new(Options { target, size, scene_size: SCENE, frame_latency: 2 })?;
+    let comp = Compositor::new(Options { target, size, scene_size: SCENE, frame_latency: 2, grade_table: false })?;
     let gpu = comp.gpu();
     let info = gpu.adapter.get_info();
     let adapter = CString::new(format!("{} ({:?})", info.name, info.backend))?;
-    let cfg = Config { root, preset_dir: None, width: SCENE.0, height: SCENE.1, seed: 1, fixed_fps: None };
+    let cfg = Config { root, preset_dir: None, width: SCENE.0, height: SCENE.1, seed: 1, fixed_fps: None, mesh: milkdrop::MESH };
     let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
     md.set_log(|m| eprintln!("v1z: {m}"));
     Ok(V1zEngine { comp, scene: Md { md, warp: vec![], audio: None, time: 0.0 }, adapter })

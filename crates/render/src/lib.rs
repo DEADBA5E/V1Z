@@ -36,6 +36,7 @@ pub struct Options {
     pub size: (u32, u32),
     pub scene_size: (u32, u32),
     pub frame_latency: u32,
+    pub grade_table: bool,
 }
 
 pub struct Gpu {
@@ -171,6 +172,7 @@ pub struct Compositor {
     art: art::ArtLayer,
     look: art::Look,
     bass: f32,
+    copy: (wgpu::RenderPipeline, wgpu::BindGroup),
     over: wgpu::RenderPipeline,
     cursor: Cursor,
     layout: wgpu::BindGroupLayout,
@@ -195,7 +197,7 @@ impl Compositor {
     }
 
     pub async fn create(opts: Options) -> anyhow::Result<Self> {
-        let Options { target, size, scene_size, frame_latency } = opts;
+        let Options { target, size, scene_size, frame_latency, grade_table } = opts;
         #[cfg(target_os = "linux")]
         let mut kms_target = None;
         let (instance, surface, (w, h), period_ms) = match target {
@@ -269,7 +271,8 @@ impl Compositor {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let art = art::ArtLayer::new(&gpu.device, &gpu.queue, format, scene.create_view(&Default::default()));
+        let copy = (fullscreen_pipeline(&gpu.device, &layout, blit, "fs", format, None), pass::texture_bind(&gpu.device, &layout, &scene, &linear));
+        let art = art::ArtLayer::new(&gpu.device, &gpu.queue, format, scene.create_view(&Default::default()), grade_table);
         let timer = Timer::new(&gpu);
         let modifiers = dmabuf_modifiers(&gpu.adapter);
 
@@ -287,6 +290,7 @@ impl Compositor {
             art,
             look: art::Look::default(),
             bass: 1.0,
+            copy,
             over,
             cursor,
             layout,
@@ -377,6 +381,19 @@ impl Compositor {
         self.size = (w, h);
     }
 
+    pub fn detach_surface(&mut self) {
+        self.surface = None;
+        self.prev_acquire = None;
+    }
+
+    pub fn attach_surface(&mut self, surface: wgpu::Surface<'static>, (w, h): (u32, u32)) {
+        let Some(c) = &mut self.config else { return };
+        (c.width, c.height) = (w.max(1), h.max(1));
+        surface.configure(&self.gpu.device, c);
+        self.size = (c.width, c.height);
+        self.surface = Some(surface);
+    }
+
     pub fn add_artwork(&mut self, img: art::Image) {
         self.art.add(img);
         if self.art.count() == 1 {
@@ -465,8 +482,13 @@ impl Compositor {
         let scene_view = self.scene.create_view(&Default::default());
         scene.render(&self.gpu, &mut enc, &scene_view, &info);
         let (ow, oh) = (self.size.0 as f32, self.size.1 as f32);
-        self.art.set_warp(&self.gpu.queue, scene.warp(), info.time as f32, self.bass, ow / oh);
+        if !self.art.idle() && self.art.flat(&self.look).is_none() {
+            self.art.set_warp(&self.gpu.queue, scene.warp(), info.time as f32, self.bass, ow / oh);
+        }
         self.art.update(&self.gpu.device, &self.gpu.queue, &self.look, (self.period_ms / 1000.0) as f32, info.time as f32, ow, oh);
+        if !self.untouched() {
+            self.art.draw_table(&mut enc);
+        }
         self.composite(&mut enc, &view, slot);
         if let (Some(t), Some(slot)) = (&self.timer, slot) {
             t.resolve(&mut enc, slot);
@@ -515,6 +537,10 @@ impl Compositor {
         }
     }
 
+    fn untouched(&self) -> bool {
+        self.look.viz >= 1.0 && (self.art.idle() || self.look.grade <= 0.001 && self.art.flat(&self.look).is_some())
+    }
+
     fn composite(&self, enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, slot: Option<u32>) {
         let hud = self.overlay_texture();
         let ts = |end: bool| {
@@ -525,7 +551,8 @@ impl Compositor {
             })
         };
         let layers: Vec<&wgpu::BindGroup> = self.layers.iter().filter(|_| self.layers_visible).filter_map(|l| l.bound.as_ref().map(|(_, b)| b)).collect();
-        pass::draw(enc, view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), &self.art.pipeline, &self.art.bind, ts(hud.is_none() && layers.is_empty()));
+        let (pipeline, bind) = if self.untouched() { (&self.copy.0, &self.copy.1) } else { (self.art.flat(&self.look).unwrap_or(&self.art.pipeline), &self.art.bind) };
+        pass::draw(enc, view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), pipeline, bind, ts(hud.is_none() && layers.is_empty()));
         for (i, bind) in layers.iter().enumerate() {
             pass::draw(enc, view, wgpu::LoadOp::Load, &self.over, bind, ts(hud.is_none() && i + 1 == layers.len()));
         }
@@ -797,4 +824,44 @@ pub fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> anyhow::Result<()>
     e.set_depth(png::BitDepth::Eight);
     e.write_header()?.write_image_data(rgba)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Gray;
+
+    impl Scene for Gray {
+        fn render(&mut self, _: &Gpu, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, _: &FrameInfo) {
+            enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.8, g: 0.8, b: 0.8, a: 1.0 }), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        }
+    }
+
+    #[test]
+    fn dims_without_artwork() {
+        for grade_table in [false, true] {
+            let mut comp = Compositor::new(Options { target: Target::Headless, size: (64, 36), scene_size: (64, 36), frame_latency: 2, grade_table }).unwrap();
+            for (opacity, viz, want) in [(1.0, 1.0, 204), (1.0, 0.5, 102), (0.0, 0.5, 102), (0.0, 1.0, 204)] {
+                comp.set_look(art::Look { opacity, viz, ..Default::default() });
+                comp.frame(&mut Gray).unwrap();
+                let enc = comp.gpu.device.create_command_encoder(&Default::default());
+                let px = read_texture(&comp.gpu, enc, comp.offscreen.as_ref().unwrap(), 64, 36);
+                let got = px[(18 * 64 + 32) * 4 + 1];
+                assert!(got.abs_diff(want) <= 4, "table {grade_table}, artwork {opacity}, visuals {viz}: {got}, want {want}");
+            }
+        }
+    }
 }

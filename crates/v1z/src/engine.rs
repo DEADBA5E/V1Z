@@ -1,6 +1,6 @@
 use crate::audio::Pcm;
-use crate::presets::Library;
-use hud::{Hub, Level};
+use hud::{Hub, Level, Rotation, Sound};
+use milkdrop::presets::Library;
 use milkdrop::{Config, Milkdrop};
 use render::{FrameInfo, Gpu, Placeholder, Scene};
 use std::collections::HashMap;
@@ -27,57 +27,6 @@ impl Avoid {
     pub fn hidden(&self) -> std::collections::HashSet<String> {
         self.tags.iter().filter(|(_, t)| t.iter().any(|t| self.skip.contains(t))).map(|(name, _)| name.clone()).collect()
     }
-}
-
-#[derive(Debug)]
-pub struct Rotation {
-    pub auto: bool,
-    pub switch_seconds: f32,
-    heard: Option<String>,
-    last_switch: Instant,
-    track: Option<String>,
-}
-
-impl Rotation {
-    pub fn new(switch_seconds: f32, now: Instant) -> Self {
-        Self { auto: true, switch_seconds, heard: None, last_switch: now, track: None }
-    }
-
-    pub fn switched(&mut self, now: Instant) {
-        self.last_switch = now;
-    }
-
-    pub fn on_track(&self) -> bool {
-        self.track.is_some()
-    }
-
-    pub fn due(&mut self, now: Instant, track: Option<&str>) -> bool {
-        let changed = track.is_some() && self.heard.as_deref() != track;
-        if track.is_none() && self.track.is_some() {
-            self.last_switch = now;
-        }
-        self.track = track.map(Into::into);
-        if self.track.is_some() {
-            self.heard.clone_from(&self.track);
-        }
-        if !self.auto {
-            return false;
-        }
-        match track {
-            Some(_) => changed,
-            None => now.duration_since(self.last_switch).as_secs_f32() >= self.switch_seconds,
-        }
-    }
-}
-
-pub fn track_key(now: &hud::protocol::NowPlaying) -> Option<String> {
-    (!now.title.is_empty() || !now.artist.is_empty()).then(|| format!("{}\u{1f}{}", now.artist, now.title))
-}
-
-pub struct Sound {
-    pub waveform: Vec<u8>,
-    pub spectrum: Vec<u8>,
-    pub levels: [f32; 3],
 }
 
 pub enum Engine {
@@ -107,14 +56,10 @@ impl Scene for Engine {
 impl Engine {
     pub fn sound(&self, time: f64) -> Sound {
         match self {
-            Engine::Placeholder(_) => crate::telemetry::synthetic(time),
+            Engine::Placeholder(_) => hud::meter::synthetic(time),
             Engine::Milkdrop(m) => {
                 let (wave, spec) = m.md.sound();
-                Sound {
-                    waveform: wave[..480].iter().map(|v| (v.clamp(-128.0, 127.0) as i8) as u8).collect(),
-                    spectrum: spec.iter().map(|v| (v.max(0.0).sqrt() * 300.0).min(255.0) as u8).collect(),
-                    levels: m.md.levels(),
-                }
+                Sound::new(&wave, &spec, m.md.levels())
             }
         }
     }
@@ -204,7 +149,7 @@ impl MilkScene {
         let seed = seed.unwrap_or(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos() as u64);
         let mut library = Library::scan(presets, seed);
         let avoided = library.tag(&avoid.tags, &avoid.skip);
-        let cfg = Config { root, preset_dir: Some(presets.to_path_buf()), width: size.0, height: size.1, seed: 1, fixed_fps: None };
+        let cfg = Config { root, preset_dir: Some(presets.to_path_buf()), width: size.0, height: size.1, seed: 1, fixed_fps: None, mesh: milkdrop::MESH };
         let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
         let log_hub = hub.clone();
         md.set_log(move |s| log_hub.log("milkdrop", Level::Warn, s));
@@ -376,30 +321,6 @@ impl MilkScene {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn rotation_follows_tracks_when_now_playing_is_known() {
-        let t0 = Instant::now();
-        let later = |s: u64| t0 + std::time::Duration::from_secs(s);
-        let mut r = Rotation::new(30.0, t0);
-        assert!(!r.due(later(10), None));
-        assert!(r.due(later(31), None), "timer without now-playing");
-        r.switched(later(31));
-        assert!(r.due(later(32), Some("a")), "a new track switches");
-        assert!(!r.due(later(500), Some("a")), "the same track holds its preset");
-        assert!(r.due(later(501), Some("b")));
-        assert!(!r.due(later(502), None), "the timer restarts when now-playing goes away");
-        assert!(!r.due(later(531), None));
-        assert!(r.due(later(533), None), "then switches on the timer");
-        r.switched(later(533));
-        assert!(r.due(later(534), Some("d")));
-        assert!(!r.due(later(535), None));
-        assert!(!r.due(later(536), Some("d")), "the same track after a dropout keeps its preset");
-        r.auto = false;
-        assert!(!r.due(later(600), Some("c")));
-        r.auto = true;
-        assert!(!r.due(later(601), Some("c")), "a track that started while auto was off keeps its preset");
-    }
 
     #[test]
     fn loads_shipped_preset_tags() {

@@ -76,6 +76,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "android"
+version = "0.1.0"
+dependencies = [
+ "android-activity",
+ "anyhow",
+ "hud",
+ "libc",
+ "milkdrop",
+ "raw-window-handle",
+ "render",
+ "serde",
+ "serde_json",
+ "tar",
+ "wgpu",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -3,16 +3,17 @@ import { HubSocket, hubUrl, msgpack } from "./socket";
 import { onAudio, startViz, type VizView } from "./viz";
 import "./style.css";
 
-const view = new URLSearchParams(location.search).get("view");
+const params = new URLSearchParams(location.search);
+const view = params.get("view");
 const viz = view === "viz" || location.pathname === "/viz";
 const display = viz || view === "display";
-const all = new URLSearchParams(location.search).has("all");
+const all = params.has("all");
 
 const root = document.getElementById("root")!;
 document.documentElement.classList.toggle("display", display);
 document.documentElement.classList.toggle("viz", viz);
 
-const conn = new HubSocket(hubUrl(), msgpack, viz ? { audio: onAudio } : { subscribe: display ? { rate: 60, points: 256 } : { rate: 30, points: 128 } });
+const conn = new HubSocket(hubUrl(), msgpack, viz ? { audio: onAudio } : { subscribe: display ? { rate: Number(params.get("rate")) || 60, points: 256 } : { rate: 30, points: 128 } });
 const vizView: VizView = { status: "loading renderer", local: {}, changed: () => ctl.refresh() };
 const ctl = overlay(conn, () => vizView.local);
 

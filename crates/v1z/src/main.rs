@@ -1,8 +1,6 @@
 mod audio;
 mod engine;
 mod pointer;
-mod presets;
-mod telemetry;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod window;
 
@@ -29,6 +27,21 @@ enum Output {
     Kms,
     Window,
     Headless,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum LinkMode {
+    Cdj,
+    Rekordbox,
+}
+
+impl LinkMode {
+    fn name(self) -> &'static str {
+        match self {
+            LinkMode::Cdj => "cdj",
+            LinkMode::Rekordbox => "rekordbox",
+        }
+    }
 }
 
 #[derive(Parser, Debug, Clone)]
@@ -80,10 +93,14 @@ struct Args {
     skip: Vec<String>,
     #[arg(long, help = "Fixed seed for the preset order (default: random)")]
     preset_seed: Option<u64>,
-    #[arg(long, help = "L1NK now-playing watcher as host:port (default: the first one found over mDNS)")]
+    #[arg(long, help = "L1NK now-playing watcher as host:port (default: the first one found over mDNS, or our own)")]
     link: Option<String>,
     #[arg(long, conflicts_with = "link", help = "Don't follow a L1NK now-playing watcher")]
     no_link: bool,
+    #[arg(long, help = "Don't join Pro DJ Link when no L1NK watcher is found, such as when rekordbox runs on this computer")]
+    no_listen: bool,
+    #[arg(long, value_enum, default_value_t = LinkMode::Cdj, help = "How to join Pro DJ Link: cdj, or rekordbox for an OMNIS-DUO")]
+    link_mode: LinkMode,
     #[arg(long, help = "Don't advertise the hub over mDNS")]
     no_mdns: bool,
     #[arg(long, default_value_os_t = default_art_cache(), help = "Where to keep cover art fetched from L1NK")]
@@ -212,9 +229,10 @@ fn main() -> anyhow::Result<()> {
             Err(e) => hub.log("mdns", Level::Warn, format!("{e:#}")),
         }
     }
-    let link = match (&args.link, args.no_link, mdns) {
-        (Some(addr), _, _) => Some(hud::link::Target::Fixed(addr.clone())),
-        (None, false, Some(m)) => Some(hud::link::Target::Discover(m)),
+    let listener = (!args.no_listen).then(|| hud::Listener::bundled(args.link_mode.name()));
+    let link = match (&args.link, args.no_link) {
+        (Some(addr), _) => Some(hud::link::Target::Fixed(addr.clone())),
+        (None, false) if mdns.is_some() || listener.is_some() => Some(hud::link::Target::Discover { mdns, listener }),
         _ => None,
     };
     if let Some(target) = link {
@@ -320,17 +338,6 @@ fn art_name(p: &std::path::Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-fn look(s: &State) -> render::art::Look {
-    render::art::Look {
-        opacity: if s.art { s.art_opacity } else { 0.0 },
-        warp: s.art_warp,
-        grade: s.art_grade,
-        viz: s.viz_opacity,
-        effect: s.art_effect.index(),
-        ..Default::default()
-    }
-}
-
 fn textures(args: &Args) -> PathBuf {
     args.textures.clone().unwrap_or_else(|| args.presets.with_file_name("Textures"))
 }
@@ -408,7 +415,7 @@ fn run(
     size: (u32, u32),
     resize: &Resize,
 ) -> anyhow::Result<()> {
-    let mut comp = Compositor::new(Options { target, size, scene_size: args.scene, frame_latency: args.frame_latency })?;
+    let mut comp = Compositor::new(Options { target, size, scene_size: args.scene, frame_latency: args.frame_latency, grade_table: false })?;
     let _ = ready.send(comp.dmabuf_modifiers().to_vec());
     #[cfg(target_os = "linux")]
     let has_overlay = overlay.is_some();
@@ -455,7 +462,7 @@ fn run(
             }
         });
     }
-    let mut meter = telemetry::Meter::default();
+    let mut meter = hud::Meter::default();
     let mut warp_source = "";
     let mut followed: Option<PathBuf> = None;
     let mut palette = String::new();
@@ -489,7 +496,7 @@ fn run(
         }
         let time = meter.frames() as f64 / hz;
         if let Engine::Placeholder(p) = &mut scene {
-            p.level = telemetry::synthetic(time).levels[0];
+            p.level = hud::meter::synthetic(time).levels[0];
         }
         if let Some((w, h)) = resize.lock().unwrap().take() {
             comp.resize(w, h);
@@ -500,7 +507,7 @@ fn run(
         }
         let state = hub.state();
         if let Engine::Milkdrop(m) = &mut scene {
-            m.tick(engine::track_key(&state.now).as_deref());
+            m.tick(hud::track_key(&state.now).as_deref());
         }
         let want = state.art_follow.then(|| hub.followed()).flatten();
         if want.as_ref().map(|i| &i.path) != followed.as_ref() {
@@ -524,7 +531,7 @@ fn run(
             palette = state.art_palette.clone();
             comp.set_palette(&palette);
         }
-        comp.set_look(look(&state));
+        comp.set_look(state.look());
         let (cursor, alpha) = pointer.cursor();
         comp.set_cursor(cursor, alpha);
         let stats = comp.frame(&mut scene)?;

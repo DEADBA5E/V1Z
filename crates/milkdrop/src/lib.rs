@@ -1,5 +1,6 @@
 mod gpu;
 mod pipeline;
+pub mod presets;
 mod wgsl;
 
 pub use gpu::{Stats, Tap};
@@ -16,7 +17,7 @@ pub const DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/root");
 unsafe extern "C" {
     fn md_gpu_draw_size() -> usize;
     fn md_set_logger(f: extern "C" fn(*mut c_void, c_int, *const c_char), ud: *mut c_void);
-    fn md_start(gpu: *mut c_void, root: *const c_char, preset_dir: *const c_char, w: c_int, h: c_int, seed: u32, fixed_fps: f64) -> c_int;
+    fn md_start(gpu: *mut c_void, root: *const c_char, preset_dir: *const c_char, w: c_int, h: c_int, seed: u32, fixed_fps: f64, mesh: c_int) -> c_int;
     fn md_load(gpu: *mut c_void, preset: *const c_char, blend: f32) -> c_int;
     fn md_frame(gpu: *mut c_void, now: f64, left: *const u8, right: *const u8) -> c_int;
     fn md_backbuffer(gpu: *mut c_void) -> u32;
@@ -84,11 +85,14 @@ pub struct Config {
     pub height: u32,
     pub seed: u32,
     pub fixed_fps: Option<f64>,
+    pub mesh: u32,
 }
+
+pub const MESH: u32 = 48;
 
 impl Default for Config {
     fn default() -> Self {
-        Self { root: PathBuf::from(DATA_DIR), preset_dir: None, width: 1920, height: 1080, seed: 1, fixed_fps: None }
+        Self { root: PathBuf::from(DATA_DIR), preset_dir: None, width: 1920, height: 1080, seed: 1, fixed_fps: None, mesh: MESH }
     }
 }
 
@@ -129,6 +133,7 @@ impl Milkdrop {
                 cfg.height as c_int,
                 cfg.seed,
                 cfg.fixed_fps.unwrap_or(0.0),
+                cfg.mesh as c_int,
             )
         };
         if rc != 0 {
@@ -211,6 +216,11 @@ impl Milkdrop {
         self.gpu.stats
     }
 
+    pub fn set_scale(&mut self, scale: f32) {
+        self.gpu.set_scale(scale);
+        self.blit = None;
+    }
+
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
     }
@@ -222,8 +232,8 @@ impl Milkdrop {
     }
 
     pub fn read_rgb(&mut self, gpu: &render::Gpu) -> Vec<u8> {
-        let (w, h) = self.size();
         let tex = self.backbuffer().clone();
+        let (w, h) = (tex.width(), tex.height());
         let enc = gpu.device.create_command_encoder(&Default::default());
         let bgra = render::read_texture(gpu, enc, &tex, w, h);
         bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect()

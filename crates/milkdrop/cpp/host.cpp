@@ -79,7 +79,7 @@ void md_set_logger(md_log_fn fn, void *ud) {
     loggerData = ud;
 }
 
-int md_start(void *gpu, const char *root, const char *presetDir, int width, int height, unsigned seed, double fixedFps) {
+int md_start(void *gpu, const char *root, const char *presetDir, int width, int height, unsigned seed, double fixedFps, int mesh) {
     bridge_set_context(gpu);
     std::string error;
     fixture.open("pulse", error);
@@ -123,6 +123,13 @@ int md_start(void *gpu, const char *root, const char *presetDir, int width, int 
             pd += L'\\';
         lstrcpynW(g_plugin.m_szPresetDir, pd.c_str(), MAX_PATH);
     }
+    struct Grid : CPlugin {
+        static void set(CPlugin &p, int w) {
+            p.*(&Grid::m_nGridX) = std::clamp(w, 8, MAX_GRID_X);
+            p.*(&Grid::m_nGridY) = p.*(&Grid::m_nGridX) * 3 / 4;
+        }
+    };
+    Grid::set(g_plugin, mesh);
     md2_set_host_device(created, &pp, nullptr);
     if (!g_plugin.PluginInitialize()) {
         reportErrors();

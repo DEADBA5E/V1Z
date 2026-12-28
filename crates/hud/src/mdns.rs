@@ -26,6 +26,10 @@ impl Mdns {
         self.0.register(info).context("advertise the hub on mDNS")
     }
 
+    pub fn stop(&self, service: &str) {
+        let _ = self.0.stop_browse(service);
+    }
+
     pub async fn find(&self, service: &str) -> anyhow::Result<Peer> {
         let events = self.0.browse(service).context("browse mDNS")?;
         let found = async {
@@ -38,7 +42,7 @@ impl Mdns {
             None
         }
         .await;
-        let _ = self.0.stop_browse(service);
+        self.stop(service);
         found.context("mDNS browse ended")
     }
 }

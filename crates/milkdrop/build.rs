@@ -26,6 +26,7 @@ const PORT: &[&str] = &[
 const FLOAT: &[&str] = &["-ffp-contract=off", "-fno-fast-math"];
 
 struct Toolchain {
+    android: bool,
     wasm: bool,
     windows: bool,
     vkd3d: PathBuf,
@@ -51,6 +52,9 @@ impl Toolchain {
             }
         } else if self.windows {
             b.compiler(windows_clang()).define("_CRT_SECURE_NO_WARNINGS", None).define("NOMINMAX", None).define("YY_NO_UNISTD_H", None).define("WINBOOL", "BOOL").define("__MSABI_LONG(x)", "x##l").define("_USE_MATH_DEFINES", None);
+        } else if self.android {
+            // ! MilkDrop compares char to EOF, which never matches with ARM's unsigned char.
+            b.flag("-fsigned-char").flag("-mcpu=cortex-a53").opt_level(3);
         } else {
             b.compiler(if cxx { "clang++" } else { "clang" });
         }
@@ -101,12 +105,13 @@ fn main() {
     let md2 = third.join("milkdrop2/vis_milk2");
     let eval = third.join("projectm-eval");
     let ios = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios");
-    let system = if wasm || ios || windows { None } else { vkd3d_lib() };
+    let android = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android");
+    let system = if wasm || ios || windows || android { None } else { vkd3d_lib() };
     let vkd3d = match &system {
         Some(lib) => vkd3d_include(lib),
         None => env_path("VKD3D_SRC", &format!("{}/src/V1Z-deps/vkd3d-dl/vkd3d-2.2", home())).join("include"),
     };
-    let tc = Toolchain { wasm, windows, vkd3d: vkd3d.clone() };
+    let tc = Toolchain { android, wasm, windows, vkd3d: vkd3d.clone() };
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../third_party/milkdrop2");
     println!("cargo:rerun-if-env-changed=VKD3D_PREFIX");

@@ -138,6 +138,14 @@ switches to it when it appears if it isn't connected yet. On Linux, input
 capture builds against ALSA, so install its headers first
 (`sudo apt install libasound2-dev`).
 
+V1Z shows what each deck is playing, with its cover. It follows a
+[L1NK](https://github.com/DEADBA5E/L1NK) watcher on the network, or a given one
+with `--link HOST:PORT`. If there is none it runs the `l1nk` next to it, which
+joins Pro DJ Link once it hears a player and shares the feed on port 8791
+(`make v1z-rs` builds it, and needs [Go](https://go.dev)). Use
+`--link-mode rekordbox` for an OMNIS-DUO, and `--no-listen` when rekordbox runs
+on the same computer, since both need the same ports.
+
 In /play, the phone button (or R) shows a QR code. Scanning it opens
 /remote on the phone, which controls that screen through a private room the
 site server relays. The room lasts while the page is open, and survives a
@@ -174,6 +182,8 @@ Then, from the repo:
 ```powershell
 cd web\hud; npm ci; npm run build; cd ..\..   # the HUD, embedded in the app
 cargo build --release -p v1z
+$env:CGO_ENABLED = 0; $env:GOBIN = "$PWD\target\release"   # the now-playing listener, needs Go
+go install github.com/DEADBA5E/L1NK/cmd/l1nk@v0.0.0-20261228150650-a4fbf1fbd2f3
 target\release\v1z.exe --fullscreen          # presets from %APPDATA%\DEADCA7\CreamOfTheCrop\Presets
 $env:MILKDROP_PRESETS = "$env:APPDATA\DEADCA7\CreamOfTheCrop\Presets"; cargo test --release -p milkdrop
 ```
@@ -187,3 +197,25 @@ first run.
 From the Mac, `make win-rs` syncs to `nuc-win`, builds there and starts V1Z on
 its desktop. SSH sessions can't open windows, so it starts V1Z through a
 scheduled task in the signed-in session. `make win-stop` closes it.
+
+### Android TV
+
+MilkDrop runs on its built-in test pulse for now, without live audio. Tracks,
+covers and the HUD come from Pro DJ Link as in the other apps: V1Z follows a
+L1NK watcher on the network, or runs its own on the TV. Built from macOS for
+32-bit ARM with the `vkd3d` source and tools that `make web-deps` fetches, plus
+Go, Java and the
+Android SDK (platform 34, build-tools 34.0.0, NDK 27.2.12479018):
+
+```sh
+rustup target add armv7-linux-androideabi
+export SPIRV_INCLUDE=$(brew --prefix)/include
+make hud-web
+PRESETS=~/Library/Application\ Support/DEADCA7/CreamOfTheCrop/Presets android/build.sh   # target/android/V1Z.apk
+adb install -r target/android/V1Z.apk
+```
+
+On the remote, left and right change the preset, up and down change the HUD, and
+OK holds the current preset. The QR code opens the same controls on a phone.
+Presets that can't keep 60 fps run at 30. Ones that can't keep 30 are drawn at a
+lower resolution, and skipped from then on if that isn't enough.

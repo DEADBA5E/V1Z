@@ -636,7 +636,7 @@ fn main() -> anyhow::Result<()> {
         let _ = std::fs::remove_file(&link).or_else(|_| std::fs::remove_dir(&link));
         link_dir(&std::path::absolute(target)?, &link)?;
     }
-    let cfg = Config { root, preset_dir: Some(a.presets.clone()), width: a.size.0, height: a.size.1, seed: 1, fixed_fps: Some(a.fps) };
+    let cfg = Config { root, preset_dir: Some(a.presets.clone()), width: a.size.0, height: a.size.1, seed: 1, fixed_fps: Some(a.fps), mesh: milkdrop::MESH };
     let md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
     let pcm = Pcm(a.audio.as_ref().map(std::fs::read).transpose()?.map(|b| b.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect()).unwrap_or_default());
     let probe = Probe::new(&gpu, a.size);

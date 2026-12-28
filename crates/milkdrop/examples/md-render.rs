@@ -28,7 +28,7 @@ fn main() -> anyhow::Result<()> {
     }
     let preset = preset.ok_or_else(|| anyhow::anyhow!("usage: md-render -preset FILE.milk [-frames 120] [-size 640x360] [-seed 1] [-print-state] [-out frame.png]"))?;
     let gpu = render::Gpu::headless()?;
-    let cfg = Config { root, preset_dir: preset.parent().map(|p| p.to_path_buf()), width: size.0, height: size.1, seed, fixed_fps: Some(fps) };
+    let cfg = Config { root, preset_dir: preset.parent().map(|p| p.to_path_buf()), width: size.0, height: size.1, seed, fixed_fps: Some(fps), mesh: milkdrop::MESH };
     let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
     md.load(&preset, 0.0)?;
     for frame in 0..frames {

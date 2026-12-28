@@ -94,9 +94,9 @@ impl Viz {
         let instance = render::instance();
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|e| err(e.into()))?;
         let target = Target::Window { instance, surface, refresh_mhz: 60_000 };
-        let comp = Compositor::create(Options { target, size, scene_size: (scene_width, scene_height), frame_latency: 1 }).await.map_err(err)?;
+        let comp = Compositor::create(Options { target, size, scene_size: (scene_width, scene_height), frame_latency: 1, grade_table: false }).await.map_err(err)?;
         let gpu = comp.gpu();
-        let cfg = Config { root: PathBuf::from(ROOT), preset_dir: None, width: scene_width, height: scene_height, seed, fixed_fps: None };
+        let cfg = Config { root: PathBuf::from(ROOT), preset_dir: None, width: scene_width, height: scene_height, seed, fixed_fps: None, mesh: milkdrop::MESH };
         let md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg).map_err(err)?;
         Ok(Viz { comp, scene: Md { md, warp: vec![], audio: None, errors: vec![] } })
     }

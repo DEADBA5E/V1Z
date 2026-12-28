@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <inset android:drawable="@drawable/melt" android:insetLeft="30%" android:insetRight="30%" android:insetTop="21%" android:insetBottom="39%" />
+    </item>
+    <item>
+        <inset android:drawable="@drawable/wordmark" android:insetLeft="26%" android:insetRight="26%" android:insetTop="64%" android:insetBottom="28.2%" />
+    </item>
+</layer-list>

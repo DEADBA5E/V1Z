@@ -53,6 +53,19 @@ pub struct State {
     pub now: NowPlaying,
 }
 
+impl State {
+    pub fn look(&self) -> render::art::Look {
+        render::art::Look {
+            opacity: if self.art { self.art_opacity } else { 0.0 },
+            warp: self.art_warp,
+            grade: self.art_grade,
+            viz: self.viz_opacity,
+            effect: self.art_effect.index(),
+            ..Default::default()
+        }
+    }
+}
+
 #[typeshare]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <size android:width="320dp" android:height="180dp" />
+            <solid android:color="@color/background" />
+        </shape>
+    </item>
+    <item>
+        <inset android:drawable="@drawable/melt" android:insetLeft="32.5%" android:insetRight="32.5%" android:insetTop="6.5%" android:insetBottom="31.3%" />
+    </item>
+    <item>
+        <inset android:drawable="@drawable/wordmark" android:insetLeft="18.1%" android:insetRight="18.1%" android:insetTop="72%" android:insetBottom="9.6%" />
+    </item>
+</layer-list>

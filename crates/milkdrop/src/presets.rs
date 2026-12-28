@@ -56,6 +56,12 @@ impl Library {
         self.avoided()
     }
 
+    pub fn avoid(&mut self, preset: &Path) {
+        if let Some(i) = self.presets.iter().position(|p| p == preset) {
+            self.avoid[i] = true;
+        }
+    }
+
     pub fn avoided(&self) -> usize {
         self.avoid.iter().filter(|&&a| a).count()
     }
@@ -64,6 +70,7 @@ impl Library {
         !self.avoid.get(i).copied().unwrap_or(false) || self.avoided() == self.presets.len()
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Option<&Path> {
         if self.presets.is_empty() {
             return None;

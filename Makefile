@@ -20,6 +20,12 @@ ALL      := backend
 endif
 
 V1Z_RS    := target/release/v1z
+L1NK_VERSION := v0.0.0-20261228150650-a4fbf1fbd2f3
+L1NK_OS      ?= $(shell $(GO) env GOOS)
+L1NK_ARCH    ?= $(shell $(GO) env GOARCH)
+L1NK_OUT     ?= target/release
+L1NK_CGO     ?= 0
+L1NK_GOPATH   = $(CURDIR)/build/l1nk/$(L1NK_OS)-$(L1NK_ARCH)
 V1Z_ARGS  ?= --connector HDMI-A-2 --art $$HOME/v1z-rust/assets/artwork --art $$HOME/hud-spike/src/assets/cover-angles.jpg
 WIN_ARGS  ?= --fullscreen
 
@@ -59,7 +65,7 @@ endif
 export VKD3D_SRC SPIRV_INCLUDE
 
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
-.PHONY: hud-web viz-web web-deps site site-dev site-server site-serve site-install site-deploy v1z-rs v1z-app nuc-rs nuc-restore win-rs win-stop pipeline-gif survey presets-json
+.PHONY: hud-web viz-web web-deps site site-dev site-server site-serve site-install site-deploy v1z-rs v1z-app l1nk nuc-rs nuc-restore win-rs win-stop pipeline-gif survey presets-json
 
 all: $(ALL)
 
@@ -79,7 +85,8 @@ help:
 	@printf "  make site-install Build the site, renderer and server here and run them as the deadv1z user service\n"
 	@printf "  make site-deploy  Have $(SITE_HOST) fetch the pushed branch and run make site-install\n"
 	@printf "  make v1z-rs       Build the Rust visualizer ($(V1Z_RS)) with the embedded HUD\n"
-	@printf "  make nuc-rs       Sync to $(NUC), build, take the projector and run the Rust visualizer\n"
+	@printf "  make l1nk         Build the Pro DJ Link listener v1z runs, into $(L1NK_OUT)\n"
+	@printf "  make nuc-rs     Sync to $(NUC), build, take the projector and run the Rust visualizer\n"
 	@printf "  make nuc-restore  Stop the Rust visualizer on $(NUC) and restart the normal stack\n"
 	@printf "  make win-rs       Sync to $(NUC_WIN), build there and run the visualizer on its desktop\n"
 	@printf "  make win-stop     Stop the visualizer on $(NUC_WIN)\n"
@@ -213,10 +220,16 @@ site-deploy:
 hud-web: web/hud/node_modules
 	cd web/hud && npm run build
 
-v1z-rs:
+l1nk:
+	mkdir -p $(L1NK_OUT)
+	cache="$$($(GO) env GOMODCACHE)" && CGO_ENABLED=$(L1NK_CGO) GOBIN= GOFLAGS= GOMODCACHE="$$cache" GOPATH=$(L1NK_GOPATH) GOOS=$(L1NK_OS) GOARCH=$(L1NK_ARCH) \
+		$(GO) install -trimpath -ldflags "-s -w" github.com/DEADBA5E/L1NK/cmd/l1nk@$(L1NK_VERSION)
+	install -m 755 "$$(find $(L1NK_GOPATH)/bin -type f -name 'l1nk*')" $(L1NK_OUT)/
+
+v1z-rs: l1nk
 	PKG_CONFIG_PATH=$(WPE_PREFIX)/lib/pkgconfig cargo build --release -p v1z $(RS_FEATURES)
 
-v1z-app:
+v1z-app: l1nk
 	cargo build --release -p v1z --features cef
 	crates/weblayer/bundle.sh target/release/v1z target/release/V1Z.app
 
@@ -228,8 +241,11 @@ nuc-restore:
 	ssh $(NUC) 'v1z-rust/crates/v1z/nuc.sh restore'
 
 win-rs: hud-web
+	$(MAKE) l1nk L1NK_OS=windows L1NK_ARCH=amd64 L1NK_OUT=build/win
 	COPYFILE_DISABLE=1 tar -czf - --exclude ./.git --exclude ./target --exclude node_modules --exclude ./build --exclude ./run --exclude ./third_party/projectm . | \
 		ssh $(NUC_WIN) 'New-Item -Force -ItemType Directory V1Z | Out-Null; tar -xzf - -C V1Z'
+	ssh $(NUC_WIN) 'New-Item -Force -ItemType Directory V1Z\target\release | Out-Null; powershell -ExecutionPolicy Bypass -File V1Z\crates\v1z\win.ps1 stop'
+	scp -q build/win/l1nk.exe $(NUC_WIN):V1Z/target/release/l1nk.exe
 	ssh $(NUC_WIN) 'cd V1Z; cargo build --release -p v1z; if ($$LASTEXITCODE) { exit 1 }; powershell -ExecutionPolicy Bypass -File crates\v1z\win.ps1 start $(WIN_ARGS)'
 
 win-stop:

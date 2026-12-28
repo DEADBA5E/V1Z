@@ -32,7 +32,7 @@ fn main() -> anyhow::Result<()> {
         presets.push(all[(rng % all.len() as u64) as usize].clone());
     }
     let gpu = render::Gpu::headless()?;
-    let cfg = Config { root: milkdrop::DATA_DIR.into(), preset_dir: Some(root.clone()), width: 640, height: 360, seed: 1, fixed_fps: Some(60.0) };
+    let cfg = Config { root: milkdrop::DATA_DIR.into(), preset_dir: Some(root.clone()), width: 640, height: 360, seed: 1, fixed_fps: Some(60.0), mesh: milkdrop::MESH };
     let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
     let mut field = vec![];
     let mut t = 0.0;
