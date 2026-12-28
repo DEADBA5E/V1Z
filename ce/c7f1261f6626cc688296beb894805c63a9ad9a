@@ -1,0 +1,24 @@
+{
+  "base": "b549fa9652002d846d7210122318f32efde9a7f4",
+  "commit": "317bd7e7041d84104af5137f12b0aa07c9a766ef",
+  "cost_usd": 3.7629952999999996,
+  "findings": [
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 286,
+      "message": "When a preset freezes again after rest_cut() already took the cut off, froze() blames and avoids the preset but never calls hub().forgive_cut(), as too_slow() does at line 241. The innocent cut keeps its strike, so three freezing presets can retire a good cut for the rest of the session. Call forgive_cut() before avoiding the preset.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 88,
+      "message": "The --autopilot help still says the preset and look change \"when the master deck plays a cue point\", but Autopilot now also changes on drops, breakdowns and every 64 bars on tracks without cue points. Users reading --help won't learn this; update the text to match the README.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Frees preset shaders and textures, draws cut animations over the presets on Android TV and /play, and lets Autopilot change visuals on tracks without cue points. From reading the code (no tests or builds were run), nothing blocks it; two small follow-ups.",
+  "tree": "cec7f1261f6626cc688296beb894805c63a9ad9a",
+  "version": 1
+}
