@@ -1,15 +1,18 @@
 import "@fontsource-variable/inter";
 import "./play.css";
-import { EMPTY, type Hud, HudMode, Level, type Library, LocalController, Rotation, folderOf, nameOf, reduce } from "@v1z/ui";
+import { DEFAULT_GRADE, EMPTY, type Hud, HudMode, Level, type Library, LocalController, Rotation, folderOf, nameOf, reduce } from "@v1z/ui";
 import { type Art, asPng, fingerprint, isImage, Playlist, thumbnail } from "./art";
 import { AudioInput, CHOOSE_FILES, FILE_SOURCE, TAB_SOURCE } from "./audio";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
+import { DEFAULT_LINK, Link, linkUrl, type Playing } from "./link";
 import { Renderer, supported } from "./renderer";
 import { loadPlayable } from "../playable";
 import { Remote } from "./remote";
 import { Rings } from "./rings";
 
 const IDLE_MS = 3000;
+const LINK_KEY = "v1z-link";
+const LINK_HELP_MS = 12_000;
 const MODES = ["full", "compact", "hidden"] as const;
 type Mode = (typeof MODES)[number];
 const NOW_MS = 4000;
@@ -37,6 +40,24 @@ const stacked = matchMedia("(max-width: 720px) and (orientation: portrait), (min
 const setStatus = (s: string) => {
   statusLine.textContent = s;
   statusLine.hidden = !s;
+};
+
+const saved = {
+  get link() {
+    try {
+      return localStorage.getItem(LINK_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  },
+  set link(address: string) {
+    try {
+      if (address) localStorage.setItem(LINK_KEY, address);
+      else localStorage.removeItem(LINK_KEY);
+    } catch (e) {
+      console.warn(`link: ${e}`);
+    }
+  },
 };
 
 const activated = () => (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;
@@ -143,9 +164,11 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   const leafIndex = new Map(lib.leaves.map((f, i) => [f.path, i]));
   picker.library = lib;
   const audio = new AudioInput();
+  const link = new Link();
   const playlist = new Playlist();
-  let cover = { file: "", url: "", thumb: "" };
+  let cover: { image?: Blob; url: string; thumb: string } = { url: "", thumb: "" };
   let wanted = "";
+  const opened = fromHash();
   const rotation = new Rotation(Number(query.get("switch")) || SWITCH_SECONDS, performance.now());
 
   const fail = (e: unknown) => {
@@ -162,7 +185,9 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
 
   const controller = new LocalController(
     {
+      art: playlist.items.length > 0,
       art_follow: true,
+      art_grade: DEFAULT_GRADE,
       art_image: playlist.current.label,
       art_images: playlist.items.length,
       art_warp: 0.8,
@@ -212,14 +237,21 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     },
   );
 
-  const trackArt = (): Art | undefined => {
+  let tagged: { data?: Uint8Array; image?: Blob } = {};
+  const filePlaying = (): Playing | undefined => {
     const t = audio.track;
-    const picture = t?.picture;
-    if (!t || !picture) return undefined;
-    return { name: `track:${fingerprint(picture.data)}`, passing: true, label: [t.title, t.artist].filter(Boolean).join(" · "), bytes: () => asPng(new Blob([picture.data as BlobPart], { type: picture.mime })) };
+    if (!t) return undefined;
+    if (tagged.data !== t.picture?.data) tagged = t.picture ? { data: t.picture.data, image: new Blob([t.picture.data as BlobPart], { type: t.picture.mime }) } : {};
+    return { id: t.file, now: { ...EMPTY.now, title: t.title, artist: t.artist, album: t.album }, cover: tagged.image, settled: t.tagged };
+  };
+  const track = () => link.playing ?? filePlaying();
+  const trackArt = (t = track()): Art | undefined => {
+    const image = t?.cover;
+    if (!image) return undefined;
+    return { name: `track:${t.id}:${image.size}`, passing: true, label: [t.now.title, t.now.artist].filter(Boolean).join(" · "), bytes: () => asPng(image) };
   };
   const showArt = () => {
-    if (controller.state.art_follow && audio.track && !audio.track.tagged) return;
+    if (controller.state.art_follow && track()?.settled === false) return;
     const art = (controller.state.art_follow && trackArt()) || playlist.current;
     if (art.label !== controller.state.art_image) controller.update({ art_image: art.label });
     if (!controller.state.art) return;
@@ -240,19 +272,56 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     showArt();
   };
   const nowPlaying = () => {
-    const t = audio.track;
-    if (cover.file !== (t?.picture ? t.file : "")) {
+    const t = track();
+    if (cover.image !== t?.cover) {
       URL.revokeObjectURL(cover.url);
-      const blob = t?.picture && new Blob([t.picture.data as BlobPart], { type: t.picture.mime });
-      cover = t && blob ? { file: t.file, url: URL.createObjectURL(blob), thumb: "" } : { file: "", url: "", thumb: "" };
+      cover = { image: t?.cover, url: t?.cover ? URL.createObjectURL(t.cover) : "", thumb: "" };
       const shown = cover;
-      if (blob)
-        void thumbnail(blob).then((thumb) => {
+      if (shown.image)
+        void thumbnail(shown.image).then((thumb) => {
           shown.thumb = thumb;
           if (cover === shown) controller.update({});
         });
     }
-    return t ? { ...EMPTY.now, title: t.title, artist: t.artist, album: t.album, art: cover.url } : EMPTY.now;
+    return t ? { ...t.now, art: cover.url } : EMPTY.now;
+  };
+  let trackShown = "";
+  link.onChange = () => {
+    controller.update({ ...link.state, now: nowPlaying() });
+    const t = track();
+    const next = t ? `${t.id} ${t.settled}` : "";
+    if (next === trackShown) return;
+    trackShown = next;
+    if (t && known.has(opened)) rotation.joined(t.id);
+    showArt();
+  };
+  link.onLost = (base, connected) => {
+    const { host } = new URL(base);
+    const message = connected ? `Lost L1NK at ${host}. Reconnecting…` : `Can't reach L1NK at ${host}. Start it with "l1nk serve -watch :8791", and allow local network access if the browser asks.`;
+    controller.log("link", Level.Warn, message);
+    setStatus(message);
+    setTimeout(() => statusLine.textContent === message && setStatus(""), LINK_HELP_MS);
+  };
+  const linkButton = $("[data-action=link]");
+  const follow = (address: string) => {
+    if (address) link.start(address);
+    else link.stop();
+    linkButton.setAttribute("aria-pressed", String(link.active));
+  };
+  const toggleLink = () => {
+    const address = link.active ? "" : home || DEFAULT_LINK;
+    saved.link = home ? "" : address;
+    follow(address);
+  };
+  let home = "";
+  const findLink = async () => {
+    const asked = query.get("link");
+    if (asked) {
+      home = linkUrl(asked);
+      return follow(home);
+    }
+    if (await Link.servedHere()) home = location.origin;
+    if (!link.active && (home || saved.link)) follow(home || saved.link);
   };
   modeChanged = (m) => controller.update({ mode: m as HudMode });
   const remote = new Remote(controller, (s) => ({ ...s, now: { ...s.now, art: cover.thumb }, audio_sources: s.audio_sources.filter((a) => a.id === s.audio_source || (activated() && a.id !== CHOOSE_FILES && a.id !== TAB_SOURCE && (a.id !== FILE_SOURCE || audio.hasFiles))) }));
@@ -310,7 +379,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   setInterval(() => {
     const before = rotation.onTrack;
     const now = performance.now();
-    if (rotation.due(now, audio.track?.file)) {
+    if (rotation.due(now, track()?.id)) {
       rotation.switched(now);
       void random();
     }
@@ -356,6 +425,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
 
   const actions: Record<string, () => unknown> = {
     images: () => images.click(),
+    link: toggleLink,
     remote: () => togglePair(),
     compact: () => setMode("compact"),
     full: () => setMode("full"),
@@ -392,6 +462,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       l: () => controller.send({ action: "web.enabled", value: !controller.state.web }),
       a: () => controller.send({ action: "preset.auto", value: !controller.state.auto_switch }),
       n: () => audio.next(1),
+      d: toggleLink,
       r: () => togglePair(),
       "/": () => picker.open(true),
     };
@@ -425,8 +496,10 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   addEventListener("hashchange", () => void go(fromHash()));
   wake();
 
-  const initial = fromHash();
-  void (known.has(initial) ? go(initial) : random());
+  findLink().catch(fail);
+  renderer.look(controller.state);
+  showArt();
+  void (known.has(opened) ? go(opened) : random());
 }
 
 

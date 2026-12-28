@@ -16,13 +16,14 @@ const css = sheet(`
 .tempo { display: flex; flex-direction: column; align-items: flex-end; }
 .tempo b { font-size: 1.8em; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
 .decks { display: flex; flex-direction: column; gap: 0.25em; }
-.deck { display: flex; align-items: center; gap: 0.6em; color: var(--dim); font-size: 0.92em; }
+.deck { display: flex; flex-direction: row; align-items: center; gap: 0.6em; color: var(--dim); font-size: 0.92em; }
 .deck.playing { color: var(--fg); }
 .num { width: 1.5em; height: 1.5em; display: grid; place-items: center; border-radius: 4px; border: 1px solid var(--line); flex: none; }
 .deck.air .num { border-color: var(--accent); color: var(--accent); }
 .flags { display: flex; gap: 0.3em; flex: none; font: 0.75em/1 var(--mono); }
 .flags i { font-style: normal; padding: 0.15em 0.3em; border-radius: 3px; background: rgb(255 255 255 / 0.06); color: rgb(255 255 255 / 0.25); }
 .flags i.on { background: rgb(61 224 255 / 0.18); color: var(--fg); }
+.deck .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bpm { font-variant-numeric: tabular-nums; flex: none; }
 `);
 
