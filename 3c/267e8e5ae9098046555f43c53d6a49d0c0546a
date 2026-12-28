@@ -1,0 +1,42 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "ae0b5cba10e03c9687846415a372941a7b8a905b",
+  "cost_usd": 1.0270192,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 121,
+      "message": "next() keeps the old layer's blend and opacity but not its position: Stack.add always appends the canvas and entry on top. With ?layers=turing,milkdrop:screen, pressing V moves the web layer from under the presets to over them, and at the default normal blend and full opacity bz or turing alters the whole composite. Insert the replacement where the removed layer was.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 439,
+      "message": "announce() writes to .now, which play.css sets to display: none in full mode at widths of 900px and up and in portrait up to 720px. Full is the page's initial mode, so on a typical desktop V never shows the name of the visual it picked, and the HUD only says \"Web\".",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/play.css",
+      "line": 238,
+      "message": "The embed fix covers only the min-width: 900px layout. In portrait up to 720px, full mode still gives an embedded page a 16:9 stage at the top with the area below blank, so the commit message's claim that embedded pages now fill the screen is not true there.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 110,
+      "message": "The layer cycling in next() has no test: wrap-around, skipping layers already shown, keeping the placement, and ignoring a press during a swap. It sits inside main.ts, which runs start() on import; moving it beside Stack or into deadsh0w/ would make it testable.",
+      "severity": "advice"
+    },
+    {
+      "file": "ae0b5cb",
+      "line": 0,
+      "message": "The default web layer behind L changes from Rings to bz, and V never returns to Rings, but the message does not say so. People who used L for Rings will find it gone without learning that ?layers=milkdrop,rings:screen:0.8 still works.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Adds seven deadsh0w visuals as WebGPU layers in /play, a V key to cycle them, and a shared GpuLayer base that Rings now uses. I found no blocking bugs by reading the code (nothing was run); the issues are layer order, feedback and portrait layout around the new key and embed fix.",
+  "tree": "3c267e8e5ae9098046555f43c53d6a49d0c0546a",
+  "version": 1
+}
