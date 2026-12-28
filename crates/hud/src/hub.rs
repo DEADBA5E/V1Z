@@ -3,6 +3,7 @@ use crate::autopilot::Autopilot;
 use crate::cuts::Cuts;
 use crate::lead::Lead;
 use crate::lights::Lights;
+use crate::link::Cue;
 use crate::protocol::{Action, AudioWindow, Level, LogLine, ServerMessage, State, Telemetry, patch};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, mpsc};
@@ -171,18 +172,18 @@ impl Hub {
         self.cuts.lock().unwrap().forgive();
     }
 
-    pub fn cue(&self, name: String) {
+    pub fn cue(&self, cue: Cue) {
         let mut autopilot = self.autopilot.lock().unwrap();
         if self.state().autopilot {
-            autopilot.hit(name, Instant::now());
+            autopilot.hit(cue, Instant::now());
         }
     }
 
     pub fn fly(&self) -> bool {
         let mut autopilot = self.autopilot.lock().unwrap();
-        let Some(name) = autopilot.take(Instant::now()) else { return false };
-        self.update(|s| autopilot.mix(s));
-        self.log("autopilot", Level::Info, format!("cue {name}"));
+        let Some(cue) = autopilot.take(Instant::now()) else { return false };
+        self.update(|s| autopilot.mix(s, cue.moment));
+        self.log("autopilot", Level::Info, format!("cue {}", cue.label()));
         true
     }
 

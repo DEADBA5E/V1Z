@@ -22,6 +22,13 @@ impl Bands {
         (loudest != [0; 3]).then_some(Self(bands))
     }
 
+    pub fn mean(&self, from: f64, to: f64) -> [f32; 3] {
+        let column = |along: f64| (along.clamp(0.0, 1.0) * self.0.len() as f64).round() as usize;
+        let start = column(from).min(self.0.len() - 1);
+        let part = &self.0[start..column(to).max(start + 1)];
+        std::array::from_fn(|i| part.iter().map(|c| c[i]).sum::<f32>() / part.len() as f32)
+    }
+
     fn at(&self, along: f64) -> [f32; 3] {
         let x = (along * self.0.len() as f64 - 0.5).clamp(0.0, (self.0.len() - 1) as f64);
         let (i, k) = (x as usize, x.fract() as f32);

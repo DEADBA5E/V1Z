@@ -9,6 +9,7 @@ pub mod link;
 mod listener;
 pub mod meter;
 pub mod mdns;
+mod moments;
 mod pace;
 pub mod protocol;
 mod rotation;

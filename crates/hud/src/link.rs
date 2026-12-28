@@ -3,6 +3,7 @@ use crate::hub::Hub;
 use crate::lead::{Bands, Tracker};
 use crate::listener::Listener;
 use crate::mdns::{LINK_SERVICE, Mdns};
+use crate::moments::Moment;
 use crate::protocol::{self, CuePoint, Level, NowPlaying, Playhead, Waveform};
 use anyhow::{Context, bail};
 use base64::Engine;
@@ -29,9 +30,16 @@ pub struct Cue {
     pub hot: String,
     pub name: String,
     pub time: u32,
+    #[serde(skip)]
+    pub moment: Option<Moment>,
 }
 
 impl Cue {
+    pub fn counts_bars(&self) -> bool {
+        let name = self.name.trim().to_ascii_lowercase();
+        name.strip_prefix("bar ").is_some_and(|n| n.trim().parse::<u32>().is_ok())
+    }
+
     pub fn label(&self) -> String {
         [&self.name, &self.hot].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| format!("at beat {}", self.beat))
     }
@@ -374,7 +382,7 @@ impl Session {
                 match feed.apply(&event, &data) {
                     Ok(()) => {
                         changed = true;
-                        if let Some(cue) = cues.observe(&feed, Instant::now()) {
+                        if let Some(cue) = cues.observe(&feed, self.bands(&feed).as_deref(), Instant::now()) {
                             self.loader.hub.cue(cue);
                         }
                     }
@@ -437,9 +445,13 @@ impl Session {
         }
     }
 
+    fn bands(&self, feed: &Feed) -> Option<Arc<Bands>> {
+        self.waves.get(wave_of(feed.lead())).and_then(|w| w.bands.clone())
+    }
+
     fn show(&mut self, feed: &Feed) {
         let hub = &self.loader.hub;
-        let bands = self.waves.get(wave_of(feed.lead())).and_then(|w| w.bands.clone());
+        let bands = self.bands(feed);
         hub.set_lead(self.tracker.follow(feed, bands, Instant::now()));
         let art = if hub.followed().is_some() { self.art.as_str() } else { "" };
         let (decks, focus, now) = (feed.decks(), feed.focus.into(), feed.now(art));
