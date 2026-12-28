@@ -120,6 +120,16 @@ describe("Link", () => {
     link.stop();
   });
 
+  it.each([
+    ["http://localhost:8791", true, 1],
+    ["https://deadv1z.com", false, 0],
+  ])("looks for a feed beside the page at %s", async (origin, served, requests) => {
+    const fetched = vi.fn(() => Promise.resolve(Response.json({ decks: [] })));
+    vi.stubGlobal("fetch", fetched);
+    expect(await Link.servedHere(origin)).toBe(served);
+    expect(fetched).toHaveBeenCalledTimes(requests);
+  });
+
   it("says once that it can't connect", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "warn").mockImplementation(() => {});

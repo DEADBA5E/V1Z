@@ -138,6 +138,7 @@ export class Link {
   }
 
   static async servedHere(origin = location.origin): Promise<boolean> {
+    if (!origin.startsWith("http:")) return false;
     const r = await fetch(`${origin}/api/decks`).catch(() => undefined);
     return !!r?.ok && !!r.headers.get("content-type")?.includes("application/json");
   }
