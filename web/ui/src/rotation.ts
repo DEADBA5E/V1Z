@@ -19,6 +19,10 @@ export class Rotation {
     this.last = now;
   }
 
+  joined(track: string) {
+    this.heard ??= track;
+  }
+
   due(now: number, track?: string): boolean {
     const changed = track !== undefined && track !== this.heard;
     if (track === undefined && this.track !== undefined) this.last = now;

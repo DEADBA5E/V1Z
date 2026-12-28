@@ -141,7 +141,17 @@ capture builds against ALSA, so install its headers first
 In /play, the phone button (or R) shows a QR code. Scanning it opens
 /remote on the phone, which controls that screen through a private room the
 site server relays. The room lasts while the page is open, and survives a
-reload. `site-dev` relays through the server at `V1Z_SERVER`.
+reload.
+
+/play can also follow the decks through [L1NK](https://github.com/DEADBA5E/L1NK):
+it shows the track on air, blends its cover into the visuals and colors them to
+match, and switches presets when the track changes. Run
+`l1nk serve -watch :8791 ~/Music` and open http://localhost:8791/play, or open
+https://deadv1z.com/play on the computer running L1NK and press the link button
+(or D). `?link=studio.local:8791` follows L1NK on another computer. The visuals
+still listen to the audio source you pick.
+
+`site-dev` relays through the server at `V1Z_SERVER`.
 
 ### Windows
 
