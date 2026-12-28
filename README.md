@@ -138,6 +138,14 @@ switches to it when it appears if it isn't connected yet. On Linux, input
 capture builds against ALSA, so install its headers first
 (`sudo apt install libasound2-dev`).
 
+V1Z shows what each deck is playing, with its cover. It follows a
+[L1NK](https://github.com/DEADBA5E/L1NK) watcher on the network, or a given one
+with `--link HOST:PORT`. If there is none it runs the `l1nk` next to it, which
+joins Pro DJ Link once it hears a player and shares the feed on port 8791
+(`make v1z-rs` builds it, and needs [Go](https://go.dev)). Use
+`--link-mode rekordbox` for an OMNIS-DUO, and `--no-listen` when rekordbox runs
+on the same computer, since both need the same ports.
+
 In /play, the phone button (or R) shows a QR code. Scanning it opens
 /remote on the phone, which controls that screen through a private room the
 site server relays. The room lasts while the page is open, and survives a
@@ -164,6 +172,8 @@ Then, from the repo:
 ```powershell
 cd web\hud; npm ci; npm run build; cd ..\..   # the HUD, embedded in the app
 cargo build --release -p v1z
+$env:CGO_ENABLED = 0; $env:GOBIN = "$PWD\target\release"   # the now-playing listener, needs Go
+go install github.com/DEADBA5E/L1NK/cmd/l1nk@v0.0.0-20261228023012-7367ccc1ab75
 target\release\v1z.exe --fullscreen          # presets from %APPDATA%\DEADCA7\CreamOfTheCrop\Presets
 $env:MILKDROP_PRESETS = "$env:APPDATA\DEADCA7\CreamOfTheCrop\Presets"; cargo test --release -p milkdrop
 ```

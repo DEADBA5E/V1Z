@@ -1,4 +1,5 @@
 use crate::hub::Hub;
+use crate::listener::Listener;
 use crate::mdns::{LINK_SERVICE, Mdns};
 use crate::protocol::{self, Level, NowPlaying};
 use anyhow::{Context, bail};
@@ -6,8 +7,9 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+const SEARCH: Duration = Duration::from_secs(5);
 const SILENCE: Duration = Duration::from_secs(15);
 const MAX_ART: usize = 16 << 20;
 const BACKOFF: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(30));
@@ -176,10 +178,33 @@ impl Feed {
     }
 }
 
-#[derive(Clone)]
 pub enum Target {
     Fixed(String),
-    Discover(Mdns),
+    Discover { mdns: Option<Mdns>, listener: Option<Listener> },
+}
+
+struct Source {
+    addr: String,
+    name: String,
+    own: bool,
+}
+
+async fn discover(hub: &Arc<Hub>, mdns: Option<&Mdns>, listener: Option<&mut Listener>, quiet: bool) -> anyhow::Result<Source> {
+    let Some(listener) = listener else {
+        let mdns = mdns.context("no mDNS to find a L1NK watcher with")?;
+        if !quiet {
+            hub.log("link", Level::Info, "looking for a L1NK watcher on mDNS");
+        }
+        let p = mdns.find(LINK_SERVICE).await?;
+        return Ok(Source { addr: p.addr.to_string(), name: p.name, own: false });
+    };
+    if let (None, Some(mdns)) = (listener.addr(), mdns) {
+        if let Ok(Ok(p)) = tokio::time::timeout(SEARCH, mdns.find(LINK_SERVICE)).await {
+            return Ok(Source { addr: p.addr.to_string(), name: p.name, own: false });
+        }
+        mdns.stop(LINK_SERVICE);
+    }
+    Ok(Source { addr: listener.start(hub).await?.to_string(), name: String::new(), own: true })
 }
 
 pub fn spawn(hub: Arc<Hub>, target: Target) -> anyhow::Result<std::thread::JoinHandle<()>> {
@@ -187,27 +212,35 @@ pub fn spawn(hub: Arc<Hub>, target: Target) -> anyhow::Result<std::thread::JoinH
     Ok(std::thread::Builder::new().name("link".into()).spawn(move || rt.block_on(run(hub, target)))?)
 }
 
-pub async fn run(hub: Arc<Hub>, target: Target) {
+pub async fn run(hub: Arc<Hub>, mut target: Target) {
     let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).build().expect("http client");
     let mut backoff = BACKOFF.0;
     let mut quiet = false;
+    let mut lost = false;
+    let mut warned = String::new();
     loop {
-        let (addr, name) = match &target {
-            Target::Fixed(addr) => (addr.clone(), String::new()),
-            Target::Discover(mdns) => {
-                if !quiet {
-                    hub.log("link", Level::Info, "looking for a L1NK watcher on mDNS");
-                }
-                match mdns.find(LINK_SERVICE).await {
-                    Ok(p) => (p.addr.to_string(), p.name),
-                    Err(e) => {
-                        hub.log("link", Level::Warn, format!("{e:#}"));
-                        tokio::time::sleep(BACKOFF.1).await;
-                        continue;
-                    }
-                }
+        let found = match &mut target {
+            Target::Fixed(addr) => Ok(Source { addr: addr.clone(), name: String::new(), own: false }),
+            Target::Discover { mdns, listener } => {
+                let search = mdns.as_ref().filter(|_| !lost || listener.is_none());
+                discover(&hub, search, listener.as_mut(), quiet).await
             }
         };
+        let Source { addr, name, own } = match found {
+            Ok(source) => source,
+            Err(e) => {
+                let why = format!("{e:#}");
+                if warned != why {
+                    hub.log("link", Level::Warn, why.as_str());
+                    warned = why;
+                }
+                lost = false;
+                tokio::time::sleep(BACKOFF.1).await;
+                continue;
+            }
+        };
+        lost = !own;
+        let began = Instant::now();
         let mut session = Session { hub: &hub, client: &client, base: base_url(&addr), name, connected: false, art: String::new() };
         let err = session.follow().await.err();
         let connected = session.connected;
@@ -218,7 +251,7 @@ pub async fn run(hub: Arc<Hub>, target: Target) {
             s.now = NowPlaying::default();
         });
         hub.set_followed(None);
-        if connected {
+        if connected && began.elapsed() > BACKOFF.1 {
             backoff = BACKOFF.0;
             quiet = false;
         }

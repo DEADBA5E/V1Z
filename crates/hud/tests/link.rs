@@ -108,3 +108,47 @@ async fn follows_a_watcher_and_caches_cover_art() {
     assert!(hub.logs().iter().any(|l| l.source == "link" && l.text.starts_with("lost L1NK")));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn runs_its_own_listener_when_none_is_found() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("v1z-listener-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (program, args, stopped) = (dir.join("l1nk"), dir.join("args"), dir.join("stopped"));
+    let script = format!("#!/bin/sh\necho '12:00:00.000 l1nk: waiting for a player' >&2\necho \"$@\" > {0}.new\nmv {0}.new {0}\ncat > /dev/null\ntouch {1}\n", args.display(), stopped.display());
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let (hub, _actions) = Hub::new(State::default());
+    let listener = hud::Listener::new(program, "rekordbox");
+    let link = tokio::spawn(hud::link::run(hub.clone(), Target::Discover { mdns: None, listener: Some(listener) }));
+    let wait = async |path: &std::path::Path| {
+        for _ in 0..200 {
+            if path.exists() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("{} never appeared", path.display());
+    };
+    wait(&args).await;
+    let args = std::fs::read_to_string(&args).unwrap();
+    assert!(args.starts_with("watch -link -attached -upstream auto -mode rekordbox -addr :"), "{args}");
+    let port: u16 = args.trim().rsplit(':').next().unwrap().parse().unwrap();
+
+    let (tx, rx) = mpsc::unbounded_channel();
+    tx.send(include_str!("fixtures/events.sse").split_inclusive("\n\n").next().unwrap().to_string()).unwrap();
+    let watcher = Arc::new(Watcher { streams: Mutex::new(vec![rx]), art_hits: AtomicUsize::new(0), png: png() });
+    let feed = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    let router = Router::new().route("/api/events", get(events)).route("/art/{hash}", get(art)).with_state(watcher);
+    tokio::spawn(async move { axum::serve(feed, router).await.unwrap() });
+    let s = until(&hub, "our own feed", |s| !s.link.is_empty()).await;
+    assert_eq!(s.link, format!("duo · 127.0.0.1:{port}"));
+    assert!(hub.logs().iter().any(|l| l.source == "l1nk" && l.text == "waiting for a player"));
+
+    link.abort();
+    wait(&stopped).await;
+    let _ = std::fs::remove_dir_all(dir);
+}
