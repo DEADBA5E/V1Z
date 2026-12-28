@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 const FREEZE: Duration = Duration::from_secs(2);
 const FRESH: Duration = Duration::from_secs(1);
@@ -19,6 +19,10 @@ impl Rotation {
 
     pub fn switched(&mut self, now: Instant) {
         self.last_switch = now;
+    }
+
+    pub fn joined(&mut self, track: &str) {
+        self.heard.get_or_insert_with(|| track.into());
     }
 
     pub fn on_track(&self) -> bool {
@@ -42,10 +46,6 @@ impl Rotation {
             None => now.duration_since(self.last_switch).as_secs_f32() >= self.switch_seconds,
         }
     }
-}
-
-pub fn track_key(now: &crate::protocol::NowPlaying) -> Option<String> {
-    (!now.title.is_empty() || !now.artist.is_empty()).then(|| format!("{}\u{1f}{}", now.artist, now.title))
 }
 
 pub fn froze(loaded: Instant, drawn: Instant, now: Instant) -> Option<Duration> {
@@ -74,7 +74,7 @@ mod tests {
     #[test]
     fn rotation_follows_tracks_when_now_playing_is_known() {
         let t0 = Instant::now();
-        let later = |s: u64| t0 + std::time::Duration::from_secs(s);
+        let later = |s: u64| t0 + Duration::from_secs(s);
         let mut r = Rotation::new(30.0, t0);
         assert!(!r.due(later(10), None));
         assert!(r.due(later(31), None), "timer without now-playing");
@@ -93,5 +93,15 @@ mod tests {
         assert!(!r.due(later(600), Some("c")));
         r.auto = true;
         assert!(!r.due(later(601), Some("c")), "a track that started while auto was off keeps its preset");
+    }
+
+    #[test]
+    fn a_track_already_playing_keeps_the_preset_it_was_opened_with() {
+        let t0 = Instant::now();
+        let mut r = Rotation::new(30.0, t0);
+        r.joined("a");
+        assert!(!r.due(t0, Some("a")));
+        r.joined("b");
+        assert!(r.due(t0, Some("b")), "only the first track");
     }
 }

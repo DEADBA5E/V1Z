@@ -157,7 +157,7 @@ switches the preset and changes the visuals' opacity, the artwork's opacity and
 the warp. Turning it off brings back your own settings. On a track without cue
 points, or with only cues named after a bar ("bar 16"), V1Z finds the drops and
 breakdowns in its waveform, and changes after 64 bars without one. It needs a
-beat grid. /play has Autopilot too, but needs cue points.
+beat grid. /play has it too, and runs the same rules, from `crates/autopilot`.
 
 Cuts are animations drawn over the visuals in time with the track: 45 of them, by
 csquared, on Android TV and in /play. Browse them with the Cuts button in the

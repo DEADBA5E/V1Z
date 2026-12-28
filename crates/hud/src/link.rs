@@ -1,14 +1,13 @@
-use crate::autopilot::Cues;
 use crate::hub::Hub;
-use crate::lead::{Bands, Tracker};
+use crate::lead::Tracker;
 use crate::listener::Listener;
 use crate::mdns::{LINK_SERVICE, Mdns};
-use crate::moments::Moment;
 use crate::protocol::{self, CuePoint, Level, NowPlaying, Playhead, Waveform};
 use anyhow::{Context, bail};
+pub use autopilot::{Cue, Deck, Feed, Track};
+use autopilot::{Bands, Cues};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -20,86 +19,6 @@ const SILENCE: Duration = Duration::from_secs(15);
 const MAX_ART: usize = 16 << 20;
 const MAX_WAVEFORM: usize = 64 << 10;
 const BACKOFF: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(30));
-
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct Cue {
-    pub beat: u32,
-    pub color: String,
-    pub end: u32,
-    pub hot: String,
-    pub name: String,
-    pub time: u32,
-    #[serde(skip)]
-    pub moment: Option<Moment>,
-}
-
-impl Cue {
-    pub fn counts_bars(&self) -> bool {
-        let name = self.name.trim().to_ascii_lowercase();
-        name.strip_prefix("bar ").is_some_and(|n| n.trim().parse::<u32>().is_ok())
-    }
-
-    pub fn label(&self) -> String {
-        [&self.name, &self.hot].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| format!("at beat {}", self.beat))
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Track {
-    pub title: String,
-    pub artist: String,
-    pub album: String,
-    pub genre: String,
-    pub key: String,
-    pub bpm: f64,
-    pub duration: u32,
-    pub cues: Vec<Cue>,
-    pub waveform: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Deck {
-    pub player: u8,
-    pub model: String,
-    pub address: String,
-    pub playing: bool,
-    pub master: bool,
-    pub sync: bool,
-    pub on_air: bool,
-    pub on_air_source: String,
-    pub audible: f64,
-    pub bpm: f64,
-    pub track_bpm: f64,
-    pub pitch: f64,
-    pub beat: u32,
-    pub beat_in_bar: u8,
-    pub position: u32,
-    pub track_id: u32,
-    pub origin: String,
-    pub art: String,
-    pub track: Option<Track>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct Snapshot {
-    pub decks: Vec<Deck>,
-    pub focus: u8,
-    pub name: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct Event {
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub deck: Option<Deck>,
-    pub focus: u8,
-    pub player: u8,
-}
 
 #[derive(Default)]
 pub struct Sse {
@@ -134,49 +53,15 @@ impl Sse {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Feed {
-    pub name: String,
-    pub decks: BTreeMap<u8, Deck>,
-    pub focus: u8,
+pub trait Show {
+    fn decks(&self) -> Vec<protocol::Deck>;
+    fn now(&self, art: &str) -> NowPlaying;
+    fn waveform(&self, columns: &str) -> Waveform;
+    fn playhead(&self) -> Playhead;
 }
 
-impl Feed {
-    pub fn apply(&mut self, event: &str, data: &str) -> anyhow::Result<()> {
-        match event {
-            "snapshot" => {
-                let snap: Snapshot = serde_json::from_str(data).context("snapshot")?;
-                self.name = snap.name;
-                self.focus = snap.focus;
-                self.decks = snap.decks.into_iter().map(|d| (d.player, d)).collect();
-            }
-            "deck" | "focus" | "gone" => {
-                let e: Event = serde_json::from_str(data).with_context(|| event.to_string())?;
-                self.focus = e.focus;
-                match (event, e.deck) {
-                    ("deck", Some(d)) => {
-                        self.decks.insert(d.player, d);
-                    }
-                    ("gone", _) => {
-                        self.decks.remove(&e.player);
-                    }
-                    _ => {}
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    pub fn focused(&self) -> Option<&Deck> {
-        self.decks.get(&self.focus)
-    }
-
-    pub fn lead(&self) -> Option<&Deck> {
-        self.decks.values().find(|d| d.master && d.playing).or_else(|| self.focused())
-    }
-
-    pub fn decks(&self) -> Vec<protocol::Deck> {
+impl Show for Feed {
+    fn decks(&self) -> Vec<protocol::Deck> {
         self.decks
             .values()
             .map(|d| {
@@ -202,7 +87,7 @@ impl Feed {
             .collect()
     }
 
-    pub fn now(&self, art: &str) -> NowPlaying {
+    fn now(&self, art: &str) -> NowPlaying {
         let Some(d) = self.focused() else { return NowPlaying::default() };
         let t = d.track.clone().unwrap_or_default();
         let bpm = if d.bpm > 0.0 { d.bpm } else if d.track_bpm > 0.0 { d.track_bpm } else { t.bpm };
@@ -217,13 +102,13 @@ impl Feed {
         }
     }
 
-    pub fn waveform(&self, columns: &str) -> Waveform {
+    fn waveform(&self, columns: &str) -> Waveform {
         let Some(t) = self.focused().and_then(|d| d.track.as_ref()) else { return Waveform::default() };
         let cue = |c: &Cue| CuePoint { beat: c.beat, color: c.color.clone(), end: c.end, hot: c.hot.clone(), name: c.name.clone(), time: c.time };
         Waveform { columns: columns.into(), cues: t.cues.iter().map(cue).collect(), duration: t.duration }
     }
 
-    pub fn playhead(&self) -> Playhead {
+    fn playhead(&self) -> Playhead {
         let Some(d) = self.focused() else { return Playhead::default() };
         let tempo = if d.bpm > 0.0 && d.track_bpm > 0.0 { d.bpm / d.track_bpm } else { 1.0 };
         Playhead { beat: d.beat, playing: d.playing, position: d.position, tempo: tempo as f32 }
@@ -500,6 +385,7 @@ impl Loader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use autopilot::Snapshot;
 
     const EVENTS: &str = include_str!("../tests/fixtures/events.sse");
 

@@ -1,5 +1,4 @@
-use crate::lead::Bands;
-use crate::link::{Cue, Deck};
+use crate::{Bands, Cue, Deck};
 
 const FILL: u32 = 64 * 4;
 const GAP: u32 = 8 * 4;
@@ -85,7 +84,7 @@ pub fn find(deck: &Deck, bands: Option<&Bands>) -> Vec<Cue> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::link::Track;
+    use crate::Track;
 
     fn deck(beat: u32, bars: u32) -> Deck {
         let track = Track { duration: bars * 2, ..Default::default() };

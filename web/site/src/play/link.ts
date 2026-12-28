@@ -1,8 +1,8 @@
 import type { State } from "@v1z/ui";
-import { type CuePoint as Cue, Cues } from "@v1z/ui/autopilot";
+import type { Rules } from "../viz";
 
 type Deck = State["decks"][number];
-type CuePoint = Cue & Partial<State["waveform"]["cues"][number]>;
+type CuePoint = Partial<State["waveform"]["cues"][number]>;
 
 export const DEFAULT_LINK = "http://localhost:8791";
 const EVENTS = "/api/events";
@@ -74,10 +74,6 @@ export class Feed {
     else if (event === "gone") this.byPlayer.delete(e.player);
   }
 
-  get players(): readonly FeedDeck[] {
-    return [...this.byPlayer.values()];
-  }
-
   get focused(): FeedDeck | undefined {
     return this.byPlayer.get(this.focus);
   }
@@ -122,6 +118,9 @@ export class Link {
   private wave: { hash: string; columns: string } = { hash: "", columns: "" };
   private shown: State["waveform"] = NO_WAVEFORM;
   private cover: { hash: string; image?: Blob; settled: boolean } = { hash: "", settled: true };
+  private lead = "";
+
+  constructor(private rules?: Pick<Rules, "hear" | "lead_waveform" | "set_waveform" | "unlink">) {}
 
   get active() {
     return this.abort !== undefined;
@@ -183,6 +182,8 @@ export class Link {
   }
 
   private clear() {
+    this.rules?.unlink();
+    this.lead = "";
     this.feed = undefined;
     this.cover = { hash: "", settled: true };
     this.wave = { hash: "", columns: "" };
@@ -222,7 +223,6 @@ export class Link {
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
       const sse = new Sse();
       const feed = new Feed();
-      const cues = new Cues();
       heard();
       for (;;) {
         const { done, value } = await reader.read();
@@ -233,7 +233,7 @@ export class Link {
         for (const [event, data] of events) {
           try {
             feed.apply(event, data);
-            const cue = cues.observe(feed.players, feed.focus, performance.now());
+            const cue = this.rules?.hear(event, data);
             if (cue) this.onCue?.(cue);
           } catch (e) {
             console.warn(`link: bad ${event}: ${e}`);
@@ -242,6 +242,7 @@ export class Link {
         this.feed = feed;
         this.fetchCover(stopped);
         this.fetchWave(stopped);
+        this.fetchLead(stopped);
         this.showWave();
         this.onChange?.();
       }
@@ -257,15 +258,30 @@ export class Link {
     const wave: typeof this.wave = { hash, columns: "" };
     this.wave = wave;
     if (!hash) return;
-    void fetch(`${this.base}/waveform/${encodeURIComponent(hash)}`, { signal: AbortSignal.any([stopped, AbortSignal.timeout(COVER_MS)]) })
-      .then(async (r) => {
-        if (!r.ok) throw new Error(`${r.status}`);
-        wave.columns = btoa(String.fromCharCode(...new Uint8Array(await r.arrayBuffer())));
+    void this.columns(hash, stopped)
+      .then((columns) => {
+        wave.columns = btoa(String.fromCharCode(...columns));
         if (this.wave !== wave || stopped.aborted) return;
         this.showWave();
         this.onChange?.();
       })
       .catch((e) => stopped.aborted || console.warn(`link: waveform ${hash}: ${e}`));
+  }
+
+  private fetchLead(stopped: AbortSignal) {
+    const hash = this.rules?.lead_waveform() ?? "";
+    if (hash === this.lead) return;
+    this.lead = hash;
+    if (!hash) return;
+    void this.columns(hash, stopped)
+      .then((columns) => stopped.aborted || this.rules?.set_waveform(hash, columns))
+      .catch((e) => stopped.aborted || console.warn(`link: waveform ${hash}: ${e}`));
+  }
+
+  private async columns(hash: string, stopped: AbortSignal): Promise<Uint8Array> {
+    const r = await fetch(`${this.base}/waveform/${encodeURIComponent(hash)}`, { signal: AbortSignal.any([stopped, AbortSignal.timeout(COVER_MS)]) });
+    if (!r.ok) throw new Error(`${r.status}`);
+    return new Uint8Array(await r.arrayBuffer());
   }
 
   private fetchCover(stopped: AbortSignal) {

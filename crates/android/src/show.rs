@@ -111,7 +111,7 @@ impl Show {
         let hidden = tags.into_iter().filter(|(_, t)| t.iter().any(|t| SKIP.contains(&t.as_str()))).map(|(name, _)| name).collect();
         let link = Link::start(files, hidden)?;
         let hub = link.hub.clone();
-        hub.set_cuts(hud::Cuts::bundled(seed));
+        hub.set_cuts(hud::bundled_cuts(seed));
         let cfg = Config { root: files.root.clone(), preset_dir: Some(files.presets.clone()), width, height, seed: 1, mesh: crate::property("debug.v1z.mesh").and_then(|m| m.parse().ok()).unwrap_or(MESH), ..Config::default() };
         let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
         let log = hub.clone();

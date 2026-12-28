@@ -1,4 +1,3 @@
-export * from "./autopilot";
 export * from "./cards";
 export * from "./controller";
 export * from "./cuts";
@@ -7,7 +6,6 @@ export * from "./library";
 export * from "./now";
 export * from "./panel";
 export * from "./picker";
-export * from "./rotation";
 export * from "./scope";
 export * from "./telemetry";
 export * from "./wave";

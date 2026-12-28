@@ -1,10 +1,8 @@
 use crate::art::ArtCache;
-use crate::autopilot::Autopilot;
-use crate::cuts::Cuts;
 use crate::lead::Lead;
 use crate::lights::Lights;
-use crate::link::Cue;
 use crate::protocol::{Action, AudioWindow, Level, LogLine, ServerMessage, State, Telemetry, patch};
+use autopilot::{Autopilot, Cue, Cuts};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
@@ -117,7 +115,7 @@ impl Hub {
     pub fn set_autopilot(&self, on: bool) {
         let mut autopilot = self.autopilot.lock().unwrap();
         let mut auto = None;
-        self.update(|s| auto = autopilot.set(on, s));
+        self.update(|s| auto = s.turn(|d| autopilot.set(on, d)));
         if let Some(auto) = auto {
             self.act(Action::PresetAuto(auto));
         }
@@ -182,7 +180,7 @@ impl Hub {
     pub fn fly(&self) -> bool {
         let mut autopilot = self.autopilot.lock().unwrap();
         let Some(cue) = autopilot.take(Instant::now()) else { return false };
-        self.update(|s| autopilot.mix(s, cue.moment));
+        self.update(|s| s.turn(|d| autopilot.mix(d, cue.moment)));
         self.log("autopilot", Level::Info, format!("cue {}", cue.label()));
         true
     }

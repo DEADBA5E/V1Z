@@ -10,6 +10,7 @@ wpe = []
 
 [dependencies]
 anyhow.workspace = true
+autopilot = { path = "../autopilot" }
 axum.workspace = true
 base64 = "0.23"
 dmx = { path = "../dmx" }

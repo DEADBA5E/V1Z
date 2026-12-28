@@ -1,4 +1,4 @@
-import { bytes, loadRenderer, type Module, seed, type Viz } from "../viz";
+import { bytes, loadRenderer, type Module, type Rules, seed, type Viz } from "../viz";
 import type { Audio, Layer, LayerContext, LayerFrame } from "./layers";
 import { effectIndex, type HudState, type Library, parsePalettes, presetUrl, type Telemetry, textureUrl } from "@v1z/ui";
 
@@ -90,6 +90,11 @@ export class Renderer implements Layer {
 
   get preset() {
     return this.loaded;
+  }
+
+  rules(cuts: readonly string[], switchSeconds: number): Rules {
+    if (!this.wasm) throw new Error("the renderer isn't loaded");
+    return new this.wasm.Rules([...cuts], switchSeconds, seed());
   }
 
   palettes() {
