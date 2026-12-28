@@ -4,6 +4,7 @@ type Deck = State["decks"][number];
 
 export const DEFAULT_LINK = "http://localhost:8791";
 const EVENTS = "/api/events";
+const COVER_MS = 10_000;
 const SILENCE_MS = 15_000;
 const RETRY_MS = [1000, 30_000] as const;
 
@@ -216,7 +217,7 @@ export class Link {
     const cover: typeof this.cover = { hash, settled: !hash };
     this.cover = cover;
     if (!hash) return;
-    void fetch(`${this.base}/art/${encodeURIComponent(hash)}`, { signal: stopped })
+    void fetch(`${this.base}/art/${encodeURIComponent(hash)}`, { signal: AbortSignal.any([stopped, AbortSignal.timeout(COVER_MS)]) })
       .then(async (r) => {
         if (!r.ok) throw new Error(`${r.status}`);
         cover.image = await r.blob();
