@@ -17,6 +17,7 @@ const PORT: &[&str] = &[
     "md2/dxcontext.cpp",
     "md2/shell.cpp",
     "compat/runtime.cpp",
+    "d3dx/compiler.cpp",
     "d3dx/d3dx9.cpp",
     "common/audio.cpp",
     "d3d9/device.cpp",

@@ -506,6 +506,8 @@ Order of Function Calls
 #include "../nu/AutoCharFn.h"
 
 int bridge_shaders_pending();
+void compiler_background(bool on);
+bool compiler_pending();
 
 #define FRAND ((warand() % 7381)/7380.0f)
 
@@ -3398,6 +3400,8 @@ bool CPlugin::LoadShaders(PShaderSet* sh, CState* pState, bool bTick)
     if (!sh->warp.ptr && pState->m_nWarpPSVersion > 0)
     {
         bool bOK = RecompilePShader(pState->m_szWarpShadersText, &sh->warp, SHADER_WARP, false, pState->m_nWarpPSVersion);
+        if (!bOK && bTick && compiler_pending())
+            return false;
         if (!bOK) 
         {
             // switch to fallback shader
@@ -3415,6 +3419,8 @@ bool CPlugin::LoadShaders(PShaderSet* sh, CState* pState, bool bTick)
     if (!sh->comp.ptr && pState->m_nCompPSVersion > 0)
     {
         bool bOK = RecompilePShader(pState->m_szCompShadersText, &sh->comp, SHADER_COMP, false, pState->m_nCompPSVersion);
+        if (!bOK && bTick && compiler_pending())
+            return false;
         if (!bOK)
         {
             // switch to fallback shader
@@ -3666,6 +3672,8 @@ bool CPlugin::LoadShaderFromMemory( const char* szOrigShaderText, char* szFn, ch
 		{
 			failed=true;
 		}
+		if (failed && compiler_pending())
+			return false;
 		// before we totally fail, let's try using ps_2_b instead of ps_2_a
 		if (failed && !strcmp(szProfile, "ps_2_a"))
 		{
@@ -8121,7 +8129,11 @@ void CPlugin::LoadPresetTick()
     if (m_nLoadingPreset == 2 || m_nLoadingPreset == 5)
     {
         // just loads one shader (warp or comp) then returns.
-        LoadShaders(&m_NewShaders, m_pNewState, true);
+        compiler_background(true);
+        bool compiled = LoadShaders(&m_NewShaders, m_pNewState, true);
+        compiler_background(false);
+        if (!compiled)
+            return;
     }
     else if (m_nLoadingPreset == 8)
     {

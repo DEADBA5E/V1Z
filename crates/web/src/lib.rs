@@ -96,7 +96,7 @@ impl Viz {
         let target = Target::Window { instance, surface, refresh_mhz: 60_000 };
         let comp = Compositor::create(Options { target, size, scene_size: (scene_width, scene_height), frame_latency: 1, grade_table: false }).await.map_err(err)?;
         let gpu = comp.gpu();
-        let cfg = Config { root: PathBuf::from(ROOT), preset_dir: None, width: scene_width, height: scene_height, seed, fixed_fps: None, mesh: milkdrop::MESH };
+        let cfg = Config { root: PathBuf::from(ROOT), preset_dir: None, width: scene_width, height: scene_height, seed, ..Config::default() };
         let md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg).map_err(err)?;
         Ok(Viz { comp, scene: Md { md, warp: vec![], audio: None, errors: vec![] } })
     }

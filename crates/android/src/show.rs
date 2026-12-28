@@ -12,8 +12,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const BLEND: f32 = 2.7;
-const FREEZE: Duration = Duration::from_secs(2);
-const FRESH: Duration = Duration::from_secs(1);
 const HISTORY: usize = 64;
 const MESH: u32 = 32;
 const REDUCED: f32 = 2.0 / 3.0;
@@ -65,6 +63,7 @@ fn library(files: &Files, tags: &HashMap<String, Vec<String>>, seed: u64) -> any
 }
 
 pub struct Show {
+    abandoned: u32,
     bench: Option<Bench>,
     drawn: Option<Instant>,
     followed: Option<PathBuf>,
@@ -93,7 +92,7 @@ impl Show {
         let hidden = tags.into_iter().filter(|(_, t)| t.iter().any(|t| SKIP.contains(&t.as_str()))).map(|(name, _)| name).collect();
         let link = Link::start(files, hidden)?;
         let hub = link.hub.clone();
-        let cfg = Config { root: files.root.clone(), preset_dir: Some(files.presets.clone()), width, height, seed: 1, fixed_fps: None, mesh: crate::property("debug.v1z.mesh").and_then(|m| m.parse().ok()).unwrap_or(MESH) };
+        let cfg = Config { root: files.root.clone(), preset_dir: Some(files.presets.clone()), width, height, seed: 1, mesh: crate::property("debug.v1z.mesh").and_then(|m| m.parse().ok()).unwrap_or(MESH), ..Config::default() };
         let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
         let log = hub.clone();
         md.set_log(move |m| log.log("milkdrop", Level::Warn, m));
@@ -105,6 +104,7 @@ impl Show {
             s.switch_seconds = SWITCH_SECONDS;
         });
         let mut show = Self {
+            abandoned: 0,
             bench,
             drawn: None,
             followed: None,
@@ -223,11 +223,19 @@ impl Show {
 
     fn froze(&mut self) {
         let now = Instant::now();
-        let Some(before) = self.drawn.replace(now) else { return };
-        let stall = now - before;
-        if stall < FREEZE || self.loaded + FRESH < before {
-            return;
+        if self.stage.md.loading() {
+            self.loaded = now;
+            self.pace.restart(now);
         }
+        let abandoned = self.stage.md.abandoned();
+        if std::mem::replace(&mut self.abandoned, abandoned) != abandoned
+            && let Some(path) = self.history.pop()
+        {
+            self.hub().log("v1z", Level::Warn, format!("takes too long to compile, won't play again: {}", self.library.name(&path)));
+            self.avoid(&path);
+            self.next();
+        }
+        let Some(stall) = self.drawn.replace(now).and_then(|drawn| hud::froze(self.loaded, drawn, now)) else { return };
         let Some(path) = self.history.last().cloned() else { return };
         self.hub().log("v1z", Level::Info, format!("froze for {:.1} s, won't play again: {}", stall.as_secs_f32(), self.library.name(&path)));
         self.avoid(&path);

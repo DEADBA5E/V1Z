@@ -44,7 +44,7 @@ fn render_child() {
     let (root, preset, frames, out) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap().parse::<u32>().unwrap(), it.next().unwrap());
     let gpu = render::Gpu::headless().unwrap();
     let preset = Path::new(preset);
-    let cfg = Config { root: root.into(), preset_dir: preset.parent().map(Path::to_path_buf), width: W, height: H, seed: 1, fixed_fps: Some(60.0), mesh: milkdrop::MESH };
+    let cfg = Config { root: root.into(), preset_dir: preset.parent().map(Path::to_path_buf), width: W, height: H, seed: 1, fixed_fps: Some(60.0), ..Config::default() };
     let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg).unwrap();
     md.load(preset, 0.0).unwrap();
     for f in 0..frames {
