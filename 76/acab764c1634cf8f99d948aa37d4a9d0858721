@@ -1,0 +1,11 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "64dabe5cf052cfc2cdf7c5a5a03d870f533d18c9",
+  "cost_usd": 1.8966144,
+  "findings": [],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds selectable WebGPU cuts over the presets in /play, cue-driven autopilot, a reworked HUD, and background shader compilation with a time limit. From reading the code (no tests or builds were run), I found no problems that should block it, and it looks safe.",
+  "tree": "76acab764c1634cf8f99d948aa37d4a9d0858721",
+  "version": 1
+}
