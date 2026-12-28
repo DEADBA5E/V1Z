@@ -148,6 +148,9 @@ impl Show {
             }
             Err(e) => {
                 self.hub().log("milkdrop", Level::Warn, format!("skipping {name}: {e:#}"));
+                if self.gave_up() {
+                    self.avoid_slow_compile(path);
+                }
                 false
             }
         }
@@ -221,18 +224,26 @@ impl Show {
         }
     }
 
+    fn gave_up(&mut self) -> bool {
+        let abandoned = self.stage.md.abandoned();
+        std::mem::replace(&mut self.abandoned, abandoned) != abandoned
+    }
+
+    fn avoid_slow_compile(&mut self, path: &Path) {
+        self.hub().log("v1z", Level::Warn, format!("takes too long to compile, won't play again: {}", self.library.name(path)));
+        self.avoid(path);
+    }
+
     fn froze(&mut self) {
         let now = Instant::now();
         if self.stage.md.loading() {
             self.loaded = now;
             self.pace.restart(now);
         }
-        let abandoned = self.stage.md.abandoned();
-        if std::mem::replace(&mut self.abandoned, abandoned) != abandoned
+        if self.gave_up()
             && let Some(path) = self.history.pop()
         {
-            self.hub().log("v1z", Level::Warn, format!("takes too long to compile, won't play again: {}", self.library.name(&path)));
-            self.avoid(&path);
+            self.avoid_slow_compile(&path);
             self.next();
         }
         let Some(stall) = self.drawn.replace(now).and_then(|drawn| hud::froze(self.loaded, drawn, now)) else { return };
