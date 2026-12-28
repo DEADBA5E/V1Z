@@ -1,0 +1,18 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "790a552ccde4fa73213009e37fd30c93fec40f10",
+  "cost_usd": 2.147414,
+  "findings": [
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 141,
+      "message": "load() applies the new preset's render scale immediately, but the old preset now stays on screen while the new one compiles, up to 10 s per shader. Leaving a preset marked heavy puts it back at full resolution for that time, and froze() restarts the pace each frame while loading, so the stutter isn't caught. Apply set_reduced once md.loading() goes false.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds cue-point autopilot, a simplified HUD, background shader compilation with a 10 s limit, and deadsh0w cuts mixed over presets in /play. I read the diff and the surrounding code without running tests, and found no blocking problems, only one Android playback issue.",
+  "tree": "a923c3785714179af975abca7ca1afad8acde567",
+  "version": 1
+}

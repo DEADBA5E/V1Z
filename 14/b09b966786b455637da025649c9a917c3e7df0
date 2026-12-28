@@ -1,0 +1,30 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "9e80c4f67670f7831d2969a2cc5106e645ca7b96",
+  "cost_usd": 0.7786196000000001,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 117,
+      "message": "select() silently rejects a name already used by a lower layer, but V and the HUD's ‹ › always request the immediate neighbor of the current layer. With ?layers=milkdrop,turing,bz, V on BZ asks for Turing every time and is rejected, so stepping forward is stuck for good. Stepping needs to skip names already in the stack.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 114,
+      "message": "With no optional layer (?layers=milkdrop, or the layer's init failed at startup), the swap loop does nothing but select() still returns a promise. Shift+V still opens the panel, and picking a layer sets web: true and announces its name while nothing is drawn. After that, V keeps announcing BZ. Add the layer when the stack has none, or reject the selection and don't open the panel.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 104,
+      "message": "The selection and swap logic in layers() (queued picks during an async swap, names already in the stack, an empty stack, failed init) and Stack.replace have no tests, and both stepping bugs are in this code. Move layers() out of main.ts, which starts the page on import, so it can be tested with a fake Stack.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Adds seven deadsh0w layers to /play, plus a Browse panel, previous/next buttons and shortcuts for swapping the top layer from the HUD or phone. The default single-layer setup looks sound, but stepping gets stuck when several layers are stacked, and picking does nothing when there is no layer to replace.",
+  "tree": "14b09b966786b455637da025649c9a917c3e7df0",
+  "version": 1
+}

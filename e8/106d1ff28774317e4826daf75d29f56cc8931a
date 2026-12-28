@@ -1,0 +1,24 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "e2e4f2e07d93d7cb4b149084b7d141aaa4ffe649",
+  "cost_usd": 1.2801842,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 215,
+      "message": "cut.load raises cut_opacity before the swap succeeds, and the failure path restores only `cut`. If cuts are off and the picked cut fails to load, `cuts.fade(c.state.cut_opacity)` turns on the previous hidden cut (BZ by default) at about 80%. With no cut loaded, the slider stays at 80 with nothing drawn, and the next L press only sets it to 0. Restore the earlier opacity when the swap rejects.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/switcher.ts",
+      "line": 29,
+      "message": "fade() changes only the top cut, so with `?layers=milkdrop,bz,turing` pressing L or sliding Cuts to 0 leaves BZ on screen while the HUD shows cuts as off. L used to hide every optional layer, and the README and commit message say it turns cuts off, so stacked cuts now have no off switch. Hide the lower cuts at 0 too, or document that only the top one is controlled.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Adds deadsh0w's visuals as \"cuts\" drawn over MilkDrop presets, with a browser, opacity slider and shortcuts on /play and the phone remote. The change is sound overall; the two problems are in how cut opacity behaves after a failed load and with several stacked cuts. I read the code but did not run the tests.",
+  "tree": "e8106d1ff28774317e4826daf75d29f56cc8931a",
+  "version": 1
+}

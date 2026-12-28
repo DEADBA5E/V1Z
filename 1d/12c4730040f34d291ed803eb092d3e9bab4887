@@ -1,0 +1,48 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "3ae259b48c7b4b1024d5bfeb1adddcec07211c99",
+  "cost_usd": 1.4001083,
+  "findings": [
+    {
+      "file": "crates/hud/src/hub.rs",
+      "line": 104,
+      "message": "Turning autopilot on forces auto-switch on, but the earlier value is never saved or restored. Someone holding a preset with Auto off who toggles autopilot on and then off is left with presets rotating, though the README and commit message say turning it off brings back your settings. /play does the same in web/site/src/play/main.ts:227.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/hud/src/autopilot.rs",
+      "line": 55,
+      "message": "The saved settings come back only if all three faders still equal the last mix. Nudging just the warp and then turning autopilot off leaves viz and art opacity at autopilot's values (e.g. viz 0.35) and discards the user's own. Restore each untouched fader separately; the test only asserts the moved one. web/ui/src/autopilot.ts:20 has the same logic.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/ui/src/panel.ts",
+      "line": 313,
+      "message": "Next art is hidden whenever `covers` is true, which is always the case while L1NK is connected, even with Cover turned off and the user's own images showing. The phone remote used v1z-hud before, which hid it only when there was one image or none, so remotes lose the way to change artwork. Hide it only when art_follow is on and a cover is showing.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/link.rs",
+      "line": 373,
+      "message": "The waveform download is awaited inside the event loop, so a slow response holds up the new title, playhead and all cue detection for up to 10 s on a track change. Events buffered meanwhile are stamped with the time they are read, so the LATE check doesn't drop them and stale cues can fire. /play fetches it in the background; do the same here.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 224,
+      "message": "froze() permanently writes presets to the skip file based on timing conditions (stall length, how recently the preset loaded, reset on resume), but nothing tests it. A mistake here would silently blacklist good presets across restarts. Move the decision into a pure function of the instants and add table cases.",
+      "severity": "advice"
+    },
+    {
+      "file": "3ae259b",
+      "line": 0,
+      "message": "The message says the HUD is simplified but not that the cpu, gpu and missed-frame meters, the audio scope and the always-visible log are gone from the app's HUD and the phone remote. People who use those to diagnose dropped frames or a silent input should learn it from the release note.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds a cue-driven autopilot to the native apps and /play, a waveform/cards HUD, and an Android freeze skip-list. The cue detection is sound and tested, but turning autopilot off does not fully restore the user's settings, and the new panel drops a control when L1NK is connected.",
+  "tree": "1d12c4730040f34d291ed803eb092d3e9bab4887",
+  "version": 1
+}

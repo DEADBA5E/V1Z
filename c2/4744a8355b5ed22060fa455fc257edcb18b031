@@ -1,0 +1,24 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "488db06be50e66b972dd63f036ec396ea4046ba6",
+  "cost_usd": 0.8767225999999999,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 219,
+      "message": "When a cut fails to load, the handler restores the opacity captured before the pick, even if the user changed it while the cut was loading. With a cut showing, picking another and pressing L (or sliding to 0) before it fails turns the old cut back on. Restore `before` only if `cut_opacity` still has the value this pick set.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 245,
+      "message": "With no cut in the stack (`?layers=milkdrop`, or the default BZ failed to start), raising the Cuts slider sets `cut_opacity` above 0 but `cuts.fade` has nothing to change. The HUD shows a level with no cut drawn, and the next L press only resets it to 0 instead of starting a cut. Load the first cut when the slider rises with `cut` empty, or keep the opacity at 0.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds deadsh0w's WebGPU cuts over the presets on /play, with a browser and opacity fader in the HUD and phone remote. I read the code but ran nothing. It looks safe to ship, with two minor edge cases in how cut opacity state is kept.",
+  "tree": "c24744a8355b5ed22060fa455fc257edcb18b031",
+  "version": 1
+}
