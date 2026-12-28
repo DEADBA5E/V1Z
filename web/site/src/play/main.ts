@@ -1,7 +1,7 @@
 import "@fontsource-variable/inter";
 import "./play.css";
 import { DEFAULT_GRADE, EMPTY, type Hud, HudMode, Level, type Library, LocalController, Rotation, folderOf, nameOf, reduce } from "@v1z/ui";
-import { type Art, asPng, fingerprint, isImage, Playlist, thumbnail } from "./art";
+import { type Art, asPng, isImage, Playlist, thumbnail } from "./art";
 import { AudioInput, CHOOSE_FILES, FILE_SOURCE, TAB_SOURCE } from "./audio";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
 import { DEFAULT_LINK, Link, linkUrl, type Playing } from "./link";
