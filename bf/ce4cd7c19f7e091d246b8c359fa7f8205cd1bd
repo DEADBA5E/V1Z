@@ -1,0 +1,18 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "5fea965da27a5251507a022b7ed91e236cf31f76",
+  "cost_usd": 1.1214924,
+  "findings": [
+    {
+      "file": "web/site/src/play/layers.ts",
+      "line": 107,
+      "message": "Stack.replace and Stack.exchange have no tests: switcher.test.ts uses a FakeStack that reimplements both. The promise that changing layers keeps its place (canvas order, placement swap, disposing the old layer, stats) could break with every test still passing. Test the real Stack with stubbed canvases and ResizeObserver.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds deadsh0w's seven visuals as web layers in /play, a Browse panel and previous/next buttons in the HUD and phone remote, and V to step through layers, including when none is loaded. I read the code but did not run it; I found no blocking bugs, only a test gap in the layer stack.",
+  "tree": "bfce4cd7c19f7e091d246b8c359fa7f8205cd1bd",
+  "version": 1
+}
