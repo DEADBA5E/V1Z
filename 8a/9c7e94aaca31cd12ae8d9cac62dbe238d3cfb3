@@ -1,0 +1,30 @@
+{
+  "base": "64d893b55721ecc45a9f9f673151c9d7f6c3903f",
+  "commit": "f74cd55214c074237442622e0061f36e1e60ec11",
+  "cost_usd": 0.9148615,
+  "findings": [
+    {
+      "file": "web/site/src/play/link.ts",
+      "line": 202,
+      "message": "One malformed event makes feed.apply throw out of follow(), which drops the session and clears the decks; the finally block only clears the timer, so the fetch and its reader are never cancelled. Each reconnect can then leave another SSE stream open until the browser's per-host connection limit blocks L1NK requests. Catch and log bad events per event, as crates/hud/src/link.rs does, and abort the request in finally.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/link.test.ts",
+      "line": 82,
+      "message": "The cover timeout, the whole point of commit f74cd55, has no test: only an immediate 404 is covered. If the COVER_MS signal were dropped, a stalled cover request would leave settled false and /play stuck on the previous track's artwork with every test still passing. Add a case where the art fetch never resolves until its signal aborts.",
+      "severity": "advice"
+    },
+    {
+      "file": "6e2377c",
+      "line": 0,
+      "message": "\"drop the cover fingerprint /play no longer needs\" narrates the removal of an internal helper and tells users nothing about what changes for them. Fold it into c6f73dd, which made the helper unused, so the log reads as release notes.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Makes /play follow L1NK's now-playing feed for the track, decks, cover art and preset switching, and turns artwork and grading on by default. It looks safe to ship; the findings are one robustness gap in the feed loop, a missing test and a commit message.",
+  "tree": "8a9c7e94aaca31cd12ae8d9cac62dbe238d3cfb3",
+  "version": 1
+}
