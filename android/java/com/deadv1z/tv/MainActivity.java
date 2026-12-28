@@ -1,6 +1,7 @@
 package com.deadv1z.tv;
 
 import android.app.NativeActivity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.net.wifi.WifiManager;
@@ -19,6 +20,11 @@ public class MainActivity extends NativeActivity {
     private static final String HUD = "http://127.0.0.1:8790/?view=display&rate=20";
     private static final int RETRY_MS = 500;
 
+    static {
+        System.loadLibrary("v1z");
+    }
+
+    private Dmx dmx;
     private WifiManager.MulticastLock multicast;
     private WebView hud;
 
@@ -53,6 +59,20 @@ public class MainActivity extends NativeActivity {
         multicast = getSystemService(WifiManager.class).createMulticastLock("v1z");
         multicast.acquire();
         super.onCreate(state);
+        dmx = new Dmx(this);
+        dmx.ask();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        dmx.open();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        dmx.open();
     }
 
     @Override
@@ -74,6 +94,7 @@ public class MainActivity extends NativeActivity {
             getWindowManager().removeViewImmediate(hud);
             hud.destroy();
         }
+        dmx.close();
         multicast.release();
         super.onDestroy();
     }

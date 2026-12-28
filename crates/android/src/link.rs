@@ -32,6 +32,8 @@ impl Link {
             art_follow: true,
             hud_opacity: 1.0,
             qr: Some(true),
+            lights_on: true,
+            lights_level: 1.0,
             palettes: render::art::PALETTES.iter().map(|(name, stops)| hud::protocol::Palette { name: (*name).into(), colors: stops.iter().map(|c| format!("#{c:06x}")).collect() }).collect(),
             ..Default::default()
         });

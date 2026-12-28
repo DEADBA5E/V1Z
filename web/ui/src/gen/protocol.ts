@@ -102,6 +102,13 @@ export interface Waveform {
 	duration: number;
 }
 
+export enum LightsStatus {
+	None = "none",
+	Blocked = "blocked",
+	Connected = "connected",
+	Unplugged = "unplugged",
+}
+
 export interface State {
 	mode: HudMode;
 	url: string;
@@ -140,6 +147,10 @@ export interface State {
 	now: NowPlaying;
 	waveform: Waveform;
 	playhead: Playhead;
+	lights: LightsStatus;
+	lights_on: boolean;
+	lights_level: number;
+	lights_strobe: boolean;
 }
 
 export interface Subscribe {
@@ -186,6 +197,10 @@ export type Action =
 	| { action: "art.warp", value: number }
 	| { action: "art.grade", value: number }
 	| { action: "hud.opacity", value: number }
+	| { action: "lights.access", value?: undefined }
+	| { action: "lights.enabled", value: boolean }
+	| { action: "lights.level", value: number }
+	| { action: "lights.strobe", value: boolean }
 	| { action: "hud.qr", value: boolean };
 
 export type ServerMessage = 

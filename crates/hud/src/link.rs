@@ -1,5 +1,6 @@
 use crate::autopilot::Cues;
 use crate::hub::Hub;
+use crate::lead::{Bands, Tracker};
 use crate::listener::Listener;
 use crate::mdns::{LINK_SERVICE, Mdns};
 use crate::protocol::{self, CuePoint, Level, NowPlaying, Playhead, Waveform};
@@ -163,6 +164,10 @@ impl Feed {
         self.decks.get(&self.focus)
     }
 
+    pub fn lead(&self) -> Option<&Deck> {
+        self.decks.values().find(|d| d.master && d.playing).or_else(|| self.focused())
+    }
+
     pub fn decks(&self) -> Vec<protocol::Deck> {
         self.decks
             .values()
@@ -282,7 +287,7 @@ pub async fn run(hub: Arc<Hub>, mut target: Target) {
         lost = !own;
         let began = Instant::now();
         let loader = Loader { hub: hub.clone(), client: client.clone(), base: base_url(&addr) };
-        let mut session = Session { loader, loads: JoinSet::new(), name, connected: false, art: String::new(), waveform: Default::default() };
+        let mut session = Session { loader, loads: JoinSet::new(), name, connected: false, art: String::new(), tracker: Tracker::default(), waves: BTreeMap::new() };
         let err = session.follow().await.err();
         let connected = session.connected;
         hub.update(|s| {
@@ -294,6 +299,7 @@ pub async fn run(hub: Arc<Hub>, mut target: Target) {
             s.playhead = Playhead::default();
         });
         hub.set_followed(None);
+        hub.set_lead(None);
         if connected && began.elapsed() > BACKOFF.1 {
             backoff = BACKOFF.0;
             quiet = false;
@@ -315,7 +321,7 @@ fn base_url(addr: &str) -> String {
 
 enum Loaded {
     Cover(String, anyhow::Result<Arc<render::art::Image>>),
-    Columns(String, anyhow::Result<String>),
+    Wave(String, anyhow::Result<Wave>),
 }
 
 #[derive(Clone)]
@@ -325,13 +331,24 @@ struct Loader {
     base: String,
 }
 
+#[derive(Default)]
+struct Wave {
+    bands: Option<Arc<Bands>>,
+    columns: String,
+}
+
+fn wave_of(deck: Option<&Deck>) -> &str {
+    deck.and_then(|d| d.track.as_ref()).map_or("", |t| &t.waveform)
+}
+
 struct Session {
     loader: Loader,
     loads: JoinSet<Loaded>,
     name: String,
     connected: bool,
     art: String,
-    waveform: (String, String),
+    tracker: Tracker,
+    waves: BTreeMap<String, Wave>,
 }
 
 impl Session {
@@ -390,14 +407,15 @@ impl Session {
                 });
             }
         }
-        let want = feed.focused().and_then(|d| d.track.as_ref()).map(|t| t.waveform.clone()).unwrap_or_default();
-        if want != self.waveform.0 {
-            self.waveform = (want.clone(), String::new());
-            if !want.is_empty() {
-                let loader = self.loader.clone();
+        let wanted = [wave_of(feed.focused()), wave_of(feed.lead())];
+        self.waves.retain(|hash, _| wanted.contains(&hash.as_str()));
+        for want in wanted.into_iter().filter(|w| !w.is_empty()) {
+            if !self.waves.contains_key(want) {
+                self.waves.insert(want.into(), Wave::default());
+                let (loader, want) = (self.loader.clone(), want.to_string());
                 self.loads.spawn(async move {
-                    let columns = loader.columns(&want).await;
-                    Loaded::Columns(want, columns)
+                    let wave = loader.wave(&want).await;
+                    Loaded::Wave(want, wave)
                 });
             }
         }
@@ -408,18 +426,24 @@ impl Session {
         let hub = &self.loader.hub;
         match loaded {
             Loaded::Cover(hash, Ok(img)) if hash == self.art => hub.set_followed(Some(img)),
-            Loaded::Columns(hash, Ok(columns)) if hash == self.waveform.0 => self.waveform.1 = columns,
+            Loaded::Wave(hash, Ok(wave)) => {
+                if let Some(slot) = self.waves.get_mut(&hash) {
+                    *slot = wave;
+                }
+            }
             Loaded::Cover(hash, Err(e)) => hub.log("link", Level::Warn, format!("cover {hash}: {e:#}")),
-            Loaded::Columns(hash, Err(e)) => hub.log("link", Level::Warn, format!("waveform {hash}: {e:#}")),
+            Loaded::Wave(hash, Err(e)) => hub.log("link", Level::Warn, format!("waveform {hash}: {e:#}")),
             _ => {}
         }
     }
 
-    fn show(&self, feed: &Feed) {
+    fn show(&mut self, feed: &Feed) {
         let hub = &self.loader.hub;
+        let bands = self.waves.get(wave_of(feed.lead())).and_then(|w| w.bands.clone());
+        hub.set_lead(self.tracker.follow(feed, bands, Instant::now()));
         let art = if hub.followed().is_some() { self.art.as_str() } else { "" };
         let (decks, focus, now) = (feed.decks(), feed.focus.into(), feed.now(art));
-        let (waveform, playhead) = (feed.waveform(&self.waveform.1), feed.playhead());
+        let (waveform, playhead) = (feed.waveform(self.waves.get(wave_of(feed.focused())).map_or("", |w| &w.columns)), feed.playhead());
         hub.update(|s| {
             s.decks = decks;
             s.focus = focus;
@@ -440,8 +464,9 @@ impl Loader {
         Ok(bytes.to_vec())
     }
 
-    async fn columns(&self, hash: &str) -> anyhow::Result<String> {
-        Ok(BASE64_STANDARD.encode(self.get(&format!("waveform/{hash}"), MAX_WAVEFORM).await?))
+    async fn wave(&self, hash: &str) -> anyhow::Result<Wave> {
+        let columns = self.get(&format!("waveform/{hash}"), MAX_WAVEFORM).await?;
+        Ok(Wave { bands: Bands::new(&columns).map(Arc::new), columns: BASE64_STANDARD.encode(columns) })
     }
 
     async fn cover(&self, hash: &str) -> anyhow::Result<Arc<render::art::Image>> {

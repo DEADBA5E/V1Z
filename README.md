@@ -138,6 +138,11 @@ switches to it when it appears if it isn't connected yet. On Linux, input
 capture builds against ALSA, so install its headers first
 (`sudo apt install libasound2-dev`).
 
+Without sound from that source, V1Z makes its own from Pro DJ Link: a kick, snare
+and hats on the master deck's beat, as loud as the lows, mids and highs of its
+waveform at that point in the track. It hears breakdowns and drops, but not single
+drum hits. Without players it uses a test pulse.
+
 V1Z shows what each deck is playing, with its cover. It follows a
 [L1NK](https://github.com/DEADBA5E/L1NK) watcher on the network, or a given one
 with `--link HOST:PORT`. If there is none it runs the `l1nk` next to it, which
@@ -206,9 +211,9 @@ scheduled task in the signed-in session. `make win-stop` closes it.
 
 ### Android TV
 
-MilkDrop runs on its built-in test pulse for now, without live audio. Tracks,
-covers and the HUD come from Pro DJ Link as in the other apps: V1Z follows a
-L1NK watcher on the network, or runs its own on the TV. Built from macOS for
+There is no live audio: the visuals move to the sound V1Z makes from the master
+deck. Tracks, covers and the HUD come from Pro DJ Link as in the other apps: V1Z
+follows a L1NK watcher on the network, or runs its own on the TV. Built from macOS for
 32-bit ARM with the `vkd3d` source and tools that `make web-deps` fetches, plus
 Go, Java and the
 Android SDK (platform 34, build-tools 34.0.0, NDK 27.2.12479018):
@@ -225,3 +230,13 @@ On the remote, left and right change the preset, up and down change the HUD, and
 OK holds the current preset. The QR code opens the same controls on a phone.
 Presets that can't keep 60 fps run at 30. Ones that can't keep 30 are drawn at a
 lower resolution, and skipped from then on if that isn't enough.
+
+#### Lights
+
+Plug an Enttec Open DMX USB into the TV and allow V1Z to use it. It drives a
+14-channel light (beams, RGB par, UV, magic ball, strobe) at address 1, set to
+`A001` in its menu. The light takes its colors from the cover, or the palette
+picked in the HUD, and pulses with the master deck. In Autopilot, each new preset
+brings a new lighting scene. The HUD has a switch, a dimmer and the strobe, which
+stays off until you turn it on. The dimmer only dims the par; the beams, UV and
+ball are on or off.

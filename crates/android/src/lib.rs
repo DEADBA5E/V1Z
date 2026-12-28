@@ -2,6 +2,7 @@
 
 mod bench;
 mod bundle;
+mod lights;
 mod link;
 mod memory;
 mod show;
@@ -144,6 +145,9 @@ fn run(app: &AndroidApp) -> anyhow::Result<()> {
             }
         });
         if quit {
+            if let Some((_, show)) = &host.stage {
+                show.lights_out();
+            }
             return Ok(());
         }
         if created || host.unpacked() {

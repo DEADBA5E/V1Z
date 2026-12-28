@@ -130,6 +130,9 @@ fn apply(hub: &Hub, action: Action) {
         Action::ArtGrade(v) => hub.update(|s| s.art_grade = v.clamp(0.0, 1.0)),
         Action::HudQr(on) => hub.update(|s| s.qr = Some(on)),
         Action::HudOpacity(v) => hub.update(|s| s.hud_opacity = v.clamp(0.1, 1.0)),
+        Action::LightsEnabled(on) => hub.update(|s| s.lights_on = on),
+        Action::LightsLevel(v) => hub.update(|s| s.lights_level = v.clamp(0.0, 1.0)),
+        Action::LightsStrobe(on) => hub.update(|s| s.lights_strobe = on),
         Action::TelemetrySubscribe(_) | Action::TelemetryUnsubscribe | Action::AudioSubscribe(_) => {}
         other => hub.act(other),
     }
