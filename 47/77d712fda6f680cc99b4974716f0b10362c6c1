@@ -1,0 +1,36 @@
+{
+  "base": "64d893b55721ecc45a9f9f673151c9d7f6c3903f",
+  "commit": "9980cc1eb29fab0cd1bea095c8e28eb748503f66",
+  "cost_usd": 0.8966819,
+  "findings": [
+    {
+      "file": "crates/hud/src/link.rs",
+      "line": 225,
+      "message": "After losing a remote watcher, `lost` skips mDNS and goes straight to the own listener. If l1nk is not installed (e.g. a plain `cargo build`), the spawn fails and the loop sleeps 30s before searching again, so a brief watcher restart blanks titles for 30s or more instead of about 1s before this change. Retry the mDNS search right away when the listener cannot start.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/listener.rs",
+      "line": 64,
+      "message": "When l1nk stays alive but does not serve within START, the timeout returns an error but leaves the child in `running`. `addr()` then reports it as live, so later passes skip mDNS and keep retrying the dead address; a hung l1nk is never replaced and a real watcher is never found. Kill and clear the child on timeout.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/tests/link.rs",
+      "line": 114,
+      "message": "The only new test uses `mdns: None` with a listener that starts cleanly. The new recovery logic in `run` and `discover` is untested: switching to the own listener after losing a watcher, restarting l1nk after it exits, and a missing or never-serving program.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/win.ps1",
+      "line": 19,
+      "message": "Block rules are removed only for v1z.exe, though l1nk.exe now also gets an allow rule. If l1nk.exe was run earlier and its Windows firewall prompt was dismissed, the leftover Block rule overrides the new Allow rule and l1nk cannot hear players. Remove Block rules for both programs.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "V1Z now runs a bundled l1nk listener when no L1NK watcher is found over mDNS, with build, packaging and flag support. The main path looks sound; the findings are recovery gaps when l1nk is missing or hangs, and thin test coverage. I could not check the l1nk command-line flags against the pinned L1NK version.",
+  "tree": "4777d712fda6f680cc99b4974716f0b10362c6c1",
+  "version": 1
+}
