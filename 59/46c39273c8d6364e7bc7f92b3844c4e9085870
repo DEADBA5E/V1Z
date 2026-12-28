@@ -1,0 +1,18 @@
+{
+  "base": "64d893b55721ecc45a9f9f673151c9d7f6c3903f",
+  "commit": "c6f73dd65feaadb69291d3d089b49f0789051285",
+  "cost_usd": 0.9104257,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 4,
+      "message": "`fingerprint` is still imported here, but this change removed its only use when `trackArt` switched to naming art by track id and blob size. Drop the import and the now-dead `fingerprint` export in web/site/src/play/art.ts; the TypeScript build doesn't flag unused imports, so it would otherwise linger.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds a browser client for L1NK's now-playing feed to /play, driving the track display, cover artwork and preset switching, and turns artwork and grading on by default. By reading only (no tests were run), I found no incorrect behavior; there is one small piece of dead code to remove.",
+  "tree": "5946c39273c8d6364e7bc7f92b3844c4e9085870",
+  "version": 1
+}
