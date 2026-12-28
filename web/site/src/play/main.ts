@@ -1,6 +1,6 @@
 import "@fontsource-variable/inter";
 import "./play.css";
-import { Autopilot, DEFAULT_GRADE, EMPTY, type Hud, HudMode, Level, type Library, LocalController, Rotation, folderOf, nameOf, reduce } from "@v1z/ui";
+import { Autopilot, DEFAULT_GRADE, EMPTY, type Hud, HudMode, Level, type Library, LocalController, type PresetPicker, Rotation, folderOf, nameOf, neighbor, reduce } from "@v1z/ui";
 import { type Art, asPng, isImage, Playlist, thumbnail } from "./art";
 import { AudioInput, CHOOSE_FILES, FILE_SOURCE, TAB_SOURCE } from "./audio";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
@@ -8,7 +8,9 @@ import { DEFAULT_LINK, Link, linkUrl, type Playing } from "./link";
 import { Renderer, supported } from "./renderer";
 import { loadPlayable } from "../playable";
 import { Remote } from "./remote";
-import { Rings } from "./rings";
+import { Switcher } from "./switcher";
+import { visuals } from "./visuals";
+import { CUTS, cutLibrary } from "../cuts";
 
 const IDLE_MS = 3000;
 const LINK_KEY = "v1z-link";
@@ -27,7 +29,8 @@ const statusLine = $("[data-slot=status]");
 const now = $("[data-slot=now]");
 const hud = $<Hud>("[data-slot=hud]");
 const mini = $<Hud>("[data-slot=mini]");
-const picker = document.querySelector("v1z-picker")!;
+const picker = $<PresetPicker>("[data-slot=picker]");
+const cutPicker = $<PresetPicker>("[data-slot=cut-picker]");
 const scope = document.querySelector("v1z-scope")!;
 const playing = document.querySelector("v1z-now")!;
 const wave = document.querySelector("v1z-wave")!;
@@ -100,15 +103,6 @@ function setMode(next: Mode) {
   wake();
 }
 
-function layers(stack: Stack) {
-  const optional = stack.layers.filter((l) => !l.source);
-  const visible = () => optional.some((l) => stack.placement(l.id).visible);
-  const set = (on: boolean) => {
-    for (const l of optional) stack.set(l.id, { visible: on });
-  };
-  return { count: optional.length, set, visible };
-}
-
 declare global {
   interface Window {
     __play?: { adapter: string; feed: (bands: Partial<Bands>) => void; preset: () => string; ready: boolean; stack: Stack; stats: Stats };
@@ -123,11 +117,11 @@ async function start() {
     setStatus(unsupported);
     return;
   }
-  const specs = parseLayers(query.get("layers"), [{ id: "milkdrop" }, { blend: "screen", id: "rings", opacity: 0.8, visible: false }]);
+  const specs = parseLayers(query.get("layers"), [{ id: "milkdrop" }, { blend: "screen", id: "bz", opacity: 0.8, visible: false }]);
   const library = specs.some((s) => s.id === "milkdrop") ? loadPlayable(query.has("all")) : undefined;
   const make: Record<string, () => Layer> = {
     milkdrop: () => new Renderer(library!.then((l) => l.lib), setStatus),
-    rings: () => new Rings(),
+    ...Object.fromEntries(CUTS.map((name) => [name.toLowerCase(), visuals[name]])),
   };
   const stack = new Stack(screen);
   const api = { adapter: "", feed: (bands: Partial<Bands>) => stack.feed(bands), preset: () => "", ready: false, stack, stats: stack.stats };
@@ -151,7 +145,7 @@ async function start() {
   if (renderer && library) {
     api.preset = () => renderer.preset;
     const { lib, every } = await library;
-    wire(lib, every, renderer, layers(stack), query);
+    wire(lib, every, renderer, new Switcher(stack, visuals), query);
   } else {
     hud.hidden = true;
     mini.hidden = true;
@@ -161,9 +155,10 @@ async function start() {
   api.ready = true;
 }
 
-function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnType<typeof layers>, query: URLSearchParams) {
+function wire(lib: Library, known: Set<string>, renderer: Renderer, cuts: Switcher, query: URLSearchParams) {
   const leafIndex = new Map(lib.leaves.map((f, i) => [f.path, i]));
   picker.library = lib;
+  cutPicker.library = cutLibrary();
   const audio = new AudioInput();
   const link = new Link();
   const playlist = new Playlist();
@@ -203,8 +198,8 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       palettes: renderer.palettes(),
       presets: lib.presets.length,
       switch_seconds: rotation.seconds,
-      web: web.visible(),
-      web_layers: web.count,
+      cut: cuts.current,
+      cut_opacity: cuts.opacity,
     },
     (action, c) => {
       const run: Record<string, () => unknown> = {
@@ -214,6 +209,22 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
         "preset.load": () => {
           void go(action.value as string);
           if (matchMedia("(max-width: 720px)").matches) picker.close();
+        },
+        "cut.load": () => {
+          const name = action.value as string;
+          const swapped = cuts.select(name);
+          if (!swapped) return;
+          const before = cuts.opacity;
+          c.update({ cut: name, cut_opacity: c.state.cut_opacity || cuts.level });
+          announce(`Cuts/${name}`);
+          swapped.catch((e) => {
+            c.update({ cut_opacity: before });
+            fail(e);
+          }).finally(() => {
+            cuts.fade(c.state.cut_opacity);
+            c.update({ cut: cuts.current });
+          });
+          if (matchMedia("(max-width: 720px)").matches) cutPicker.close();
         },
         "preset.auto": () => {
           rotation.auto = action.value as boolean;
@@ -239,7 +250,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       if (!patch) return;
       c.update(patch);
       renderer.look(c.state);
-      web.set(c.state.web);
+      if (patch.cut_opacity !== undefined) cuts.fade(patch.cut_opacity);
       hud.style.opacity = c.state.hud_opacity > 0 && c.state.hud_opacity < 1 ? String(c.state.hud_opacity) : "";
       if (action.action === "art.enabled" || action.action === "art.follow") showArt();
     },
@@ -426,6 +437,16 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     const next = lib.leaves[(at + by + lib.leaves.length) % lib.leaves.length];
     return go(next.presets[0]);
   };
+  const loadCut = (name = "") => name && controller.send({ action: "cut.load", value: name });
+  const nextCut = () => {
+    const { cut, cut_opacity } = controller.state;
+    loadCut(cut_opacity > 0 || !cut ? neighbor(CUTS, cut, 1) : cut);
+  };
+  const toggleCut = () => {
+    const { cut, cut_opacity } = controller.state;
+    if (cut_opacity > 0) controller.send({ action: "cut.opacity", value: 0 });
+    else loadCut(cut || CUTS[0]);
+  };
   const fullscreen = () => setMode(mode() === "full" ? "compact" : "full");
   const cycle = () => setMode(MODES[(MODES.indexOf(mode()) + 1) % MODES.length]);
   addEventListener("fullscreenchange", () => {
@@ -463,6 +484,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     if (e.key === "Escape") {
       if (!pair.hidden) togglePair(false);
       else if (picker.isOpen) picker.close();
+      else cutPicker.close();
       return;
     }
     if (typing) return;
@@ -475,7 +497,9 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       p: () => picker.toggle(),
       f: fullscreen,
       h: cycle,
-      l: () => controller.send({ action: "web.enabled", value: !controller.state.web }),
+      c: () => cutPicker.toggle(),
+      l: toggleCut,
+      v: nextCut,
       a: () => controller.send({ action: "preset.auto", value: !controller.state.auto_switch }),
       n: () => audio.next(1),
       d: toggleLink,
@@ -501,6 +525,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) void step(dx < 0 ? 1 : -1);
     else if (-dy > SWIPE_PX) picker.open();
     else if (picker.isOpen) picker.close();
+    else if (cutPicker.isOpen) cutPicker.close();
     else if (mode() === "hidden") setMode("compact");
     else if (e.pointerType !== "mouse") {
       wake();

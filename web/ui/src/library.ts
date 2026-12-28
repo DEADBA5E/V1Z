@@ -52,6 +52,12 @@ export function buildLibrary(presets: string[], textures: string[] = [], base = 
   return { base, root, presets, textures, folders, leaves };
 }
 
+export function neighbor(list: readonly string[], current: string, by: number): string | undefined {
+  const at = list.indexOf(current);
+  if (at < 0) return list.at(by > 0 ? 0 : -1);
+  return list[(((at + by) % list.length) + list.length) % list.length];
+}
+
 export function trustedLibrary(lib: Library, trusted: string[]): Library {
   const keep = new Set(trusted);
   const presets = lib.presets.filter((p) => keep.has(p));

@@ -165,6 +165,15 @@ https://deadv1z.com/play on the computer running L1NK and press the link button
 (or D). `?link=studio.local:8791` follows L1NK on another computer. The visuals
 still listen to the audio source you pick.
 
+The HUD mixes two kinds of visuals: presets, from MilkDrop, and cuts, drawn over
+them. Presets (P) and Cuts (C) open a browser for each, and each has its own
+opacity. V steps to the next cut and L turns cuts off and on. `bz`, `turing`,
+`loom`, `wave`, `sand`, `landscape` and `e8` come from
+[deadsh0w](https://github.com/DEADBA5E/deadsh0w).
+`?layers=milkdrop,turing:screen:0.5` picks what to stack, with blend and
+opacity, and `/play/?embed&layers=turing` is a transparent page for
+`v1z --layer`.
+
 `site-dev` relays through the server at `V1Z_SERVER`.
 
 ### Windows

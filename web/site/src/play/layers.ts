@@ -99,9 +99,33 @@ export class Stack {
   }
 
   async add(layer: Layer, placement: Partial<Placement> = {}): Promise<void> {
+    const entry = await this.open(layer, placement, null);
+    this.entries.push(entry);
+    this.show(entry);
+  }
+
+  async replace(id: string, layer: Layer): Promise<void> {
+    const old = this.find(id);
+    const entry = await this.open(layer, old.placement, old.canvas.nextSibling);
+    this.entries.splice(this.entries.indexOf(old), 0, entry);
+    this.remove(id);
+    this.show(entry);
+  }
+
+  exchange(a: string, b: string) {
+    const [first, second] = [this.find(a), this.find(b)];
+    const [i, j] = [this.entries.indexOf(first), this.entries.indexOf(second)];
+    [this.entries[i], this.entries[j]] = [second, first];
+    [first.placement, second.placement] = [second.placement, first.placement];
+    this.root.append(...this.entries.map((e) => e.canvas));
+    this.place(first);
+    this.place(second);
+  }
+
+  private async open(layer: Layer, placement: Partial<Placement>, before: Node | null): Promise<Entry> {
     const canvas = document.createElement("canvas");
     canvas.dataset.layer = layer.id;
-    this.root.append(canvas);
+    this.root.insertBefore(canvas, before);
     const [width, height] = size(canvas);
     canvas.width = width;
     canvas.height = height;
@@ -118,8 +142,11 @@ export class Stack {
       canvas.remove();
       throw e;
     }
-    this.entries.push(entry);
-    this.stats.layers[layer.id] = entry.stats;
+    return entry;
+  }
+
+  private show(entry: Entry) {
+    this.stats.layers[entry.layer.id] = entry.stats;
     this.place(entry);
   }
 

@@ -15,9 +15,10 @@ export const ICONS = {
 };
 
 const FADERS = [
-  { key: "viz_opacity", label: "Viz", action: "viz.opacity", art: false },
-  { key: "art_opacity", label: "Art", action: "art.opacity", art: true },
-  { key: "art_warp", label: "Warp", action: "art.warp", art: true },
+  { key: "viz_opacity", label: "Presets", action: "viz.opacity", of: "presets" },
+  { key: "cut_opacity", label: "Cuts", action: "cut.opacity", of: "cuts" },
+  { key: "art_opacity", label: "Art", action: "art.opacity", of: "art" },
+  { key: "art_warp", label: "Warp", action: "art.warp", of: "art" },
 ] as const;
 
 export const TEST_PULSE = "test pulse";
@@ -68,6 +69,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   border: 0; border-radius: 999px; background: transparent;
 }
 .transport .label { padding: 0 1.1em; font-weight: 600; }
+.browsers { display: contents; }
 .transport button:hover, .transport button:focus-visible, .transport button[aria-expanded="true"] { background: rgb(255 255 255 / 0.1); outline: none; }
 
 .tune { display: grid; gap: 0.7em; }
@@ -124,6 +126,10 @@ input[type=range]::-moz-range-thumb { width: 1.1em; height: 1.1em; border-radius
 :host([shape=dock]) .transport, :host([shape=remote]) .transport { justify-content: space-between; border-radius: 1.25em; }
 :host([shape=dock]) .transport button, :host([shape=remote]) .transport button, :host([shape=dock]) .transport ::slotted(button), :host([shape=remote]) .transport ::slotted(button) { flex: 1; min-width: 0; height: 3.25em; }
 :host([shape=dock]) .transport .label, :host([shape=remote]) .transport .label { flex: none; padding: 0 0.5em; }
+:host([shape=dock]) .transport.both, :host([shape=remote]) .transport.both { flex-wrap: wrap; }
+:host([shape=dock]) .both .browsers, :host([shape=remote]) .both .browsers { display: flex; flex: 1 0 100%; gap: 0.4em; order: -1; }
+:host([shape=dock]) .transport.both .label, :host([shape=remote]) .transport.both .label { flex: 1; height: 2.75em; border-radius: 1em; background: rgb(255 255 255 / 0.06); }
+:host([shape=dock]) .transport.both .label:is(:hover, :focus-visible, [aria-expanded="true"]), :host([shape=remote]) .transport.both .label:is(:hover, :focus-visible, [aria-expanded="true"]) { background: rgb(255 255 255 / 0.16); }
 :host([shape=dock]) .now b, :host([shape=remote]) .now b {
   font-size: 1.15em; line-height: 1.3; height: 2.6em;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
@@ -139,17 +145,21 @@ input[type=range]::-moz-range-thumb { width: 1.1em; height: 1.1em; border-radius
 `);
 
 export class Hud extends HTMLElement {
-  static observedAttributes = ["shape", "picker", "hide"];
+  static observedAttributes = ["shape", "picker", "cut-picker", "hide"];
 
   private ctl?: Controller;
   private off?: () => void;
   private pickerEl?: PresetPicker | null;
+  private cutPickerEl?: PresetPicker | null;
   private lastGrade = DEFAULT_GRADE;
   private dragging?: HTMLInputElement;
   private folder = el("small");
   private name = el("b", {}, "—");
-  private head = el("header", { className: "head" }, el("slot", { name: "title" }), el("div", { className: "now" }, this.folder, this.name));
+  private cutName = el("small");
+  private head = el("header", { className: "head" }, el("slot", { name: "title" }), el("div", { className: "now" }, this.folder, this.name, this.cutName));
   private presets = el("button", { type: "button", className: "label", textContent: "Presets", title: "Presets (P)" });
+  private cuts = el("button", { type: "button", className: "label", textContent: "Cuts", title: "Cuts (C)" });
+  private browsers = el("div", { className: "browsers" }, this.presets, this.cuts);
   private tuneToggle = el("button", { type: "button", className: "tune-toggle", ariaLabel: "Look", title: "Look", innerHTML: icon(ICONS.tune) });
   private transport = el("nav", { className: "transport glass", ariaLabel: "Presets" });
   private faders = FADERS.map((f) => {
@@ -208,8 +218,8 @@ export class Hud extends HTMLElement {
     const prev = button("prev", "Previous preset", "Previous (←)");
     const random = button("random", "Random preset", "Random (Space)", "full");
     const next = button("next", "Next preset", "Next (→)");
-    this.presets.dataset.only = "full";
-    this.transport.append(prev, this.presets, random, next, el("slot", { name: "actions" }), this.tuneToggle);
+    this.browsers.dataset.only = "full";
+    this.transport.append(prev, this.browsers, random, next, el("slot", { name: "actions" }), this.tuneToggle);
     root.append(this.hud, el("slot"));
     prev.addEventListener("click", () => this.ctl?.send({ action: "preset.prev" }));
     next.addEventListener("click", () => this.ctl?.send({ action: "preset.next" }));
@@ -234,6 +244,7 @@ export class Hud extends HTMLElement {
       if (b) this.ctl?.send({ action: "art.effect", value: b.dataset.effect as ArtEffect });
     });
     this.web.addEventListener("click", () => this.ctl?.send({ action: "web.enabled", value: !this.ctl.state.web }));
+    this.cuts.addEventListener("click", () => this.cutPickerEl?.toggle());
     this.artOn.addEventListener("click", () => this.ctl?.send({ action: "art.enabled", value: !this.ctl.state.art }));
     this.artNext.addEventListener("click", () => this.ctl?.send({ action: "art.next" }));
     this.follow.addEventListener("click", () => this.ctl?.send({ action: "art.follow", value: !this.ctl.state.art_follow }));
@@ -248,15 +259,18 @@ export class Hud extends HTMLElement {
   connectedCallback() {
     if (!this.hasAttribute("shape")) this.setAttribute("shape", "card");
     this.bindPicker();
+    this.bindCutPicker();
     this.paint();
   }
 
   disconnectedCallback() {
     this.bindPicker(true);
+    this.bindCutPicker(true);
   }
 
   attributeChangedCallback(name: string) {
     if (name === "picker") this.bindPicker();
+    if (name === "cut-picker") this.bindCutPicker();
     if (name === "shape" && this.shape !== "float") this.removeAttribute("tuning");
     if (name === "hide") this.paint();
   }
@@ -292,7 +306,25 @@ export class Hud extends HTMLElement {
   }
 
   private onPick = (e: Event) => this.ctl?.send({ action: "preset.load", value: (e as CustomEvent<string>).detail });
-  private onToggle = () => this.presets.setAttribute("aria-expanded", String(!!this.pickerEl?.isOpen));
+  private onToggle = () => {
+    this.presets.setAttribute("aria-expanded", String(!!this.pickerEl?.isOpen));
+    if (this.pickerEl?.isOpen) this.cutPickerEl?.close();
+  };
+  private onCutPick = (e: Event) => this.ctl?.send({ action: "cut.load", value: (e as CustomEvent<string>).detail });
+  private onCutToggle = () => {
+    this.cuts.setAttribute("aria-expanded", String(!!this.cutPickerEl?.isOpen));
+    if (this.cutPickerEl?.isOpen) this.pickerEl?.close();
+  };
+
+  private bindCutPicker(unbind = false) {
+    this.cutPickerEl?.removeEventListener("pick", this.onCutPick);
+    this.cutPickerEl?.removeEventListener("toggle", this.onCutToggle);
+    if (unbind) return;
+    this.cutPickerEl = document.getElementById(this.getAttribute("cut-picker") ?? "") as PresetPicker | null;
+    this.cutPickerEl?.addEventListener("pick", this.onCutPick);
+    this.cutPickerEl?.addEventListener("toggle", this.onCutToggle);
+    this.paint();
+  }
 
   private bindPicker(unbind = false) {
     const id = this.getAttribute("picker");
@@ -332,6 +364,8 @@ export class Hud extends HTMLElement {
   private paint() {
     const s = this.ctl?.state;
     this.presets.hidden = !this.pickerEl;
+    this.cuts.hidden = !this.cutPickerEl;
+    this.transport.classList.toggle("both", !!this.pickerEl && !!this.cutPickerEl);
     this.head.hidden = this.hides("now");
     this.transport.hidden = this.hides("transport");
     this.tune.hidden = this.hides("tune");
@@ -342,8 +376,10 @@ export class Hud extends HTMLElement {
     this.name.textContent = nameOf(preset) || "—";
     this.name.title = preset;
     if (this.pickerEl) this.pickerEl.preset = preset;
+    this.cutName.textContent = s.cut && s.cut_opacity > 0 ? `Cut · ${s.cut}` : "";
+    if (this.cutPickerEl) this.cutPickerEl.preset = s.cut;
     for (const f of this.faders) {
-      f.row.hidden = f.art && !s.art;
+      f.row.hidden = (f.of === "art" && !s.art) || (f.of === "cuts" && !this.cutPickerEl);
       const v = s[f.key];
       if (f.input !== this.dragging) {
         f.input.value = String(v);

@@ -93,7 +93,7 @@ const press = (b: HTMLElement, on: boolean) => b.setAttribute("aria-pressed", St
 
 function lookOf(send: Controller["send"]) {
   return {
-    viz: fader("Viz", 0, (v) => send({ action: "viz.opacity", value: v })),
+    viz: fader("Presets", 0, (v) => send({ action: "viz.opacity", value: v })),
     art: fader("Art", 0, (v) => send({ action: "art.opacity", value: v })),
     warp: fader("Warp", 0, (v) => send({ action: "art.warp", value: v })),
   };
@@ -175,7 +175,7 @@ v1z-wave { --v1z-wave: 4.8em; }
 .row > select { padding: 0 0.6em; font-size: max(1em, var(--v1z-select, 0px)); height: 2.5rem; max-height: 2.5em; }
 .row svg { width: 1.6em; height: 1.6em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
 .row > .wide { flex-grow: 1.8; }
-.faders .label { width: 3em; }
+.faders .label { width: 3.8em; }
 .colors > button { height: 2.1em; border-radius: 1em; }
 .colors > button i { display: block; width: 1.3em; height: 1.3em; margin: auto; border-radius: 50%; background: conic-gradient(var(--swatch)); }
 .foot { margin-top: auto; display: flex; flex-direction: column; gap: 0.5em; }
@@ -199,7 +199,7 @@ ${faderCss}
   height: var(--tall);
   max-width: 560px; margin: 0 auto;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-  font-size: min(18px, (var(--tall) - (var(--edges))) / 45, 100vw / 23);
+  font-size: min(18px, (var(--tall) - (var(--edges))) / 47, 100vw / 23);
 }
 @supports (height: 100dvh) { :host([shape=remote]) { --tall: 100dvh; } }
 @media (orientation: landscape) and (max-height: 500px) {
@@ -215,6 +215,7 @@ export class Panel extends Bound {
 
   private cards = child<Cards>("v1z-cards", { stacked: "" });
   private presets = button("Presets", "Presets", () => this.pickerEl?.toggle());
+  private cuts = button("Cuts", "Cuts", () => this.cutPickerEl?.toggle());
   private art = button("Art", "Show artwork", () => this.send({ action: "art.enabled", value: !this.ctl?.state.art }));
   private follow = button("Cover", "Show the cover of what's playing", () => this.send({ action: "art.follow", value: !this.ctl?.state.art_follow }));
   private nextArt = button("Next art", "Next artwork", () => this.send({ action: "art.next" }));
@@ -222,6 +223,7 @@ export class Panel extends Bound {
   private auto = button("Auto", "Switch presets on their own", () => this.send({ action: "preset.auto", value: !this.ctl?.state.auto_switch }));
   private web = button("Web", "Web layers", () => this.send({ action: "web.enabled", value: !this.ctl?.state.web }));
   private look = lookOf((a) => this.send(a));
+  private cut = fader("Cuts", 0, (v) => this.send({ action: "cut.opacity", value: v }));
   private grade = fader("Color", 0, (v) => this.send({ action: "art.grade", value: v }));
   private opacity = fader("HUD", 0.1, (v) => this.send({ action: "hud.opacity", value: v }));
   private colors = el("div", { className: "row colors", role: "group", ariaLabel: "Color" });
@@ -238,6 +240,7 @@ export class Panel extends Bound {
   private log = el("div", { className: "log", hidden: true });
   private pane: HTMLElement;
   private pickerEl?: PresetPicker;
+  private cutPickerEl?: PresetPicker;
   private palettes = "";
   private sources = "";
 
@@ -245,6 +248,7 @@ export class Panel extends Bound {
     super(panelCss);
     const { viz, art, warp } = this.look;
     this.presets.className = "wide";
+    this.cuts.className = "wide";
     this.autopilot.className = "wide";
     this.play = el(
       "div",
@@ -258,13 +262,14 @@ export class Panel extends Bound {
         this.presets,
         iconButton(ICONS.random, "Random preset", () => this.send({ action: "preset.random" })),
         iconButton(ICONS.next, "Next preset", () => this.send({ action: "preset.next" })),
+        this.cuts,
       ),
       el("div", { className: "row" }, this.art, this.follow, this.nextArt, this.web, this.auto, this.autopilot),
     );
     this.adjust = el(
       "div",
       { className: "group adjust" },
-      el("div", { className: "faders" }, viz.root, art.root, warp.root, this.grade.root, this.opacity.root),
+      el("div", { className: "faders" }, viz.root, this.cut.root, art.root, warp.root, this.grade.root, this.opacity.root),
       this.colors,
       el("div", { className: "row" }, this.effect, this.source),
     );
@@ -278,6 +283,14 @@ export class Panel extends Bound {
   set picker(p: PresetPicker) {
     this.pickerEl = p;
     p.addEventListener("pick", (e) => this.send({ action: "preset.load", value: (e as CustomEvent<string>).detail }));
+    p.addEventListener("toggle", () => p.isOpen && this.cutPickerEl?.close());
+    this.paint();
+  }
+
+  set cutPicker(p: PresetPicker) {
+    this.cutPickerEl = p;
+    p.addEventListener("pick", (e) => this.send({ action: "cut.load", value: (e as CustomEvent<string>).detail }));
+    p.addEventListener("toggle", () => p.isOpen && this.pickerEl?.close());
     this.paint();
   }
 
@@ -307,6 +320,12 @@ export class Panel extends Bound {
     if (this.pickerEl) {
       this.pickerEl.preset = presetName(s);
       if (this.pickerEl.library) this.cards.library = this.pickerEl.library.base;
+    }
+    this.cuts.hidden = this.cut.root.hidden = !this.cutPickerEl;
+    if (this.cutPickerEl) {
+      this.cutPickerEl.preset = s.cut;
+      if (this.cutPickerEl.library) this.cards.cuts = this.cutPickerEl.library.base;
+      this.cut.set(s.cut_opacity);
     }
     const covers = !!(s.link || s.now.art);
     this.follow.hidden = !covers;

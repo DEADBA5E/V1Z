@@ -86,15 +86,18 @@ ul { list-style: none; margin: 0; padding: 0; }
 `);
 
 export class PresetPicker extends HTMLElement {
+  static observedAttributes = ["noun"];
+
   private lib?: Library;
   private folder?: Folder;
   private current = "";
   private broken = new Set<string>();
   private shown = "";
   private scrolledTo = "";
-  private input = el("input", { type: "search", placeholder: "Search presets", autocomplete: "off", spellcheck: false, enterKeyHint: "search" });
+  private input = el("input", { type: "search", autocomplete: "off", spellcheck: false, enterKeyHint: "search" });
   private crumbs = el("nav", { ariaLabel: "Folders" });
   private folders = el("ul", { className: "folders" });
+  private closer = el("button", { type: "button", innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>` });
   private note = el("p", { className: "note" });
   private grid = el("ul", { className: "grid" });
   private body = el("div", { className: "body" }, this.folders, this.note, this.grid);
@@ -103,9 +106,9 @@ export class PresetPicker extends HTMLElement {
     super();
     const root = this.attachShadow({ mode: "open" });
     root.adoptedStyleSheets = [css];
-    const close = el("button", { type: "button", ariaLabel: "Close presets", innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>` });
-    close.addEventListener("click", () => this.close());
-    root.append(el("header", {}, this.input, close), this.crumbs, this.body);
+    this.closer.addEventListener("click", () => this.close());
+    this.label();
+    root.append(el("header", {}, this.input, this.closer), this.crumbs, this.body);
     this.input.addEventListener("input", () => this.render());
     this.input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") this.grid.querySelector<HTMLButtonElement>("button")?.click();
@@ -125,15 +128,29 @@ export class PresetPicker extends HTMLElement {
 
   connectedCallback() {
     this.setAttribute("role", "dialog");
-    this.setAttribute("aria-label", "Presets");
+    this.label();
+    this.setAttribute("aria-label", this.noun[0].toUpperCase() + this.noun.slice(1));
     this.inert = !this.isOpen;
+  }
+
+  attributeChangedCallback() {
+    this.label();
+  }
+
+  private get noun() {
+    return this.getAttribute("noun") || "presets";
+  }
+
+  private label() {
+    this.input.placeholder = this.lib ? `Search ${this.lib.presets.length.toLocaleString()} ${this.noun}` : `Search ${this.noun}`;
+    this.closer.ariaLabel = `Close ${this.noun}`;
   }
 
   set library(lib: Library | undefined) {
     this.lib = lib;
     this.folder = lib?.root;
     this.shown = "";
-    this.input.placeholder = lib ? `Search ${lib.presets.length.toLocaleString()} presets` : "Search presets";
+    this.label();
     if (this.isOpen) this.render();
   }
 
@@ -202,7 +219,7 @@ export class PresetPicker extends HTMLElement {
   private render() {
     const lib = this.lib;
     if (!lib || !this.folder) {
-      this.note.textContent = "Loading presets…";
+      this.note.textContent = `Loading ${this.noun}…`;
       return;
     }
     this.shown = this.view();
@@ -220,7 +237,8 @@ export class PresetPicker extends HTMLElement {
     this.crumbs.replaceChildren(
       ...trail.flatMap((f, i) => {
         const last = i === trail.length - 1;
-        const crumb = last ? el("span", { ariaCurrent: "page" }, f.name) : el("button", { type: "button" }, f.name);
+        const name = f.parent ? f.name : `All ${this.noun}`;
+        const crumb = last ? el("span", { ariaCurrent: "page" }, name) : el("button", { type: "button" }, name);
         if (!last) crumb.dataset.folder = f.path;
         return i ? [el("i", { ariaHidden: "true" }, "›"), crumb] : [crumb];
       }),

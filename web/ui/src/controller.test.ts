@@ -8,6 +8,7 @@ describe("reduce", () => {
   const cases: [string, Action, ReturnType<typeof reduce>][] = [
     ["viz in range", { action: "viz.opacity", value: 0.4 }, { viz_opacity: 0.4 }],
     ["viz clamps high", { action: "viz.opacity", value: 3 }, { viz_opacity: 1 }],
+    ["cuts", { action: "cut.opacity", value: 2 }, { cut_opacity: 1 }],
     ["warp clamps low", { action: "art.warp", value: -1 }, { art_warp: 0 }],
     ["grade", { action: "art.grade", value: 0.5 }, { art_grade: 0.5 }],
     ["known palette", { action: "art.palette", value: "neon" }, { art_palette: "neon" }],

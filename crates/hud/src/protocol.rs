@@ -49,6 +49,8 @@ pub struct State {
     pub palettes: Vec<Palette>,
     pub web: bool,
     pub web_layers: u32,
+    pub cut: String,
+    pub cut_opacity: f32,
     pub link: String,
     pub decks: Vec<Deck>,
     pub focus: u32,
@@ -277,6 +279,10 @@ pub enum Action {
     ArtEnabled(bool),
     #[serde(rename = "web.enabled")]
     WebEnabled(bool),
+    #[serde(rename = "cut.load")]
+    CutLoad(String),
+    #[serde(rename = "cut.opacity")]
+    CutOpacity(f32),
     #[serde(rename = "art.palette")]
     ArtPalette(String),
     #[serde(rename = "art.follow")]

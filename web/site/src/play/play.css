@@ -204,6 +204,11 @@ svg {
     flex: none;
   }
 
+  .is-embed .play[data-mode="full"] .stage {
+    aspect-ratio: auto;
+    flex: 1;
+  }
+
   .play[data-mode="full"] .now {
     display: none;
   }
@@ -233,6 +238,10 @@ svg {
   .play[data-mode="full"] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--column);
+  }
+
+  .is-embed .play[data-mode="full"] {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .play[data-mode="full"] .stage {
