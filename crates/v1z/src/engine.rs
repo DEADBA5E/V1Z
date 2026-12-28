@@ -149,7 +149,7 @@ impl MilkScene {
         let seed = seed.unwrap_or(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos() as u64);
         let mut library = Library::scan(presets, seed);
         let avoided = library.tag(&avoid.tags, &avoid.skip);
-        let cfg = Config { root, preset_dir: Some(presets.to_path_buf()), width: size.0, height: size.1, seed: 1, fixed_fps: None, mesh: milkdrop::MESH };
+        let cfg = Config { root, preset_dir: Some(presets.to_path_buf()), width: size.0, height: size.1, seed: 1, ..Config::default() };
         let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
         let log_hub = hub.clone();
         md.set_log(move |s| log_hub.log("milkdrop", Level::Warn, s));

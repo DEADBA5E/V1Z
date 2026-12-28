@@ -7,7 +7,7 @@ import type { PresetPicker } from "./picker";
 export const SHAPES = ["card", "float", "dock", "remote", "mini"] as const;
 export type Shape = (typeof SHAPES)[number];
 
-const ICONS = {
+export const ICONS = {
   prev: "M15 5 8 12l7 7",
   next: "m9 5 7 7-7 7",
   random: "M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3-1.5 4-3.5M13 9.5c1-2 2-2.5 4-2.5h3M18 4l3 3-3 3M18 14l3 3-3 3",
@@ -23,7 +23,7 @@ const FADERS = [
 export const TEST_PULSE = "test pulse";
 export const PULSE_SOURCE = "pulse";
 
-const EFFECT_LABELS: Record<ArtEffect, string> = { none: "None", vinyl: "Vinyl", vhs: "VHS", bounce: "Bounce", pixel: "Pixel", ascii: "ASCII" };
+export const EFFECT_LABELS: Record<ArtEffect, string> = { none: "None", vinyl: "Vinyl", vhs: "VHS", bounce: "Bounce", pixel: "Pixel", ascii: "ASCII" };
 
 const css = sheet(`
 :host {
@@ -184,7 +184,8 @@ export class Hud extends HTMLElement {
     el("div", { className: "chips" }, this.artOn, this.artNext, this.follow, el("slot", { name: "art" }), this.artName),
   );
   private auto = el("button", { type: "button", title: "Switch presets on their own" });
-  private switching = el("div", { className: "palettes", role: "group", ariaLabel: "Switch" }, el("span", {}, "Switch"), el("div", { className: "chips" }, this.auto));
+  private autopilot = el("button", { type: "button", textContent: "Autopilot", title: "Change the preset and the look on the master deck's cue points" });
+  private switching = el("div", { className: "palettes", role: "group", ariaLabel: "Switch" }, el("span", {}, "Switch"), el("div", { className: "chips" }, this.auto, this.autopilot));
   private source = el("select", { ariaLabel: "Audio source" });
   private live = el("span", { className: "live" });
   private audio = el("div", { className: "palettes" }, el("span", {}, "Audio"), el("div", { className: "chips" }, this.source, this.live));
@@ -237,6 +238,7 @@ export class Hud extends HTMLElement {
     this.artNext.addEventListener("click", () => this.ctl?.send({ action: "art.next" }));
     this.follow.addEventListener("click", () => this.ctl?.send({ action: "art.follow", value: !this.ctl.state.art_follow }));
     this.auto.addEventListener("click", () => this.ctl?.send({ action: "preset.auto", value: !this.ctl.state.auto_switch }));
+    this.autopilot.addEventListener("click", () => this.ctl?.send({ action: "autopilot", value: !this.ctl.state.autopilot }));
     this.source.addEventListener("change", () => this.ctl?.send({ action: "audio.source", value: this.source.value }));
     this.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this.removeAttribute("tuning");
@@ -377,6 +379,8 @@ export class Hud extends HTMLElement {
     this.switching.hidden = this.hides("switch") || s.switch_seconds <= 0;
     this.auto.textContent = !s.auto_switch ? "Auto" : s.switch_on_track ? "Auto · each track" : `Auto · ${Math.round(s.switch_seconds)}s`;
     this.auto.setAttribute("aria-pressed", String(s.auto_switch));
+    this.autopilot.hidden = !s.link && !s.autopilot;
+    this.autopilot.setAttribute("aria-pressed", String(!!s.autopilot));
   }
 
   private paintAudio(s: Readonly<State>) {

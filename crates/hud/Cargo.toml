@@ -11,6 +11,7 @@ wpe = []
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+base64 = "0.23"
 futures-util = "0.3"
 mdns-sd = "0.23"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }

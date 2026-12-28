@@ -21,22 +21,16 @@ body {
   display: none !important;
 }
 
-.remote {
-  max-width: 560px;
-  margin: 0 auto;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-}
-
 .banner {
-  margin: 2rem 0;
+  position: fixed;
+  z-index: 10;
+  inset: calc(1rem + env(safe-area-inset-top)) 1rem auto;
+  margin: 0 auto;
+  max-width: 32rem;
   padding: 1rem;
   border: 1px solid rgb(255 255 255 / 0.12);
   border-radius: 12px;
+  background: rgb(12 14 21 / 0.95);
   color: #9aa3b8;
   text-align: center;
-}
-
-v1z-hud.hud {
-  display: block;
-  --v1z-size: 16px;
 }

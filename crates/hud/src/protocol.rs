@@ -29,6 +29,7 @@ pub struct State {
     pub auto_switch: bool,
     pub switch_seconds: f32,
     pub switch_on_track: bool,
+    pub autopilot: bool,
     pub audio: String,
     pub audio_source: String,
     pub audio_sources: Vec<AudioSource>,
@@ -42,6 +43,7 @@ pub struct State {
     pub art_warp: f32,
     pub art_grade: f32,
     pub hud_opacity: f32,
+    pub qr: Option<bool>,
     pub art_follow: bool,
     pub art_palette: String,
     pub palettes: Vec<Palette>,
@@ -51,6 +53,8 @@ pub struct State {
     pub decks: Vec<Deck>,
     pub focus: u32,
     pub now: NowPlaying,
+    pub waveform: Waveform,
+    pub playhead: Playhead,
 }
 
 impl State {
@@ -114,6 +118,37 @@ pub struct NowPlaying {
     pub key: String,
     pub bpm: f32,
     pub art: String,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CuePoint {
+    pub beat: u32,
+    pub color: String,
+    pub end: u32,
+    pub hot: String,
+    pub name: String,
+    pub time: u32,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Waveform {
+    pub columns: String,
+    pub cues: Vec<CuePoint>,
+    pub duration: u32,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Playhead {
+    pub beat: u32,
+    pub playing: bool,
+    pub position: u32,
+    pub tempo: f32,
 }
 
 #[typeshare]
@@ -228,6 +263,8 @@ pub enum Action {
     PresetRandom,
     #[serde(rename = "preset.auto")]
     PresetAuto(bool),
+    #[serde(rename = "autopilot")]
+    Autopilot(bool),
     #[serde(rename = "preset.load")]
     PresetLoad(String),
     #[serde(rename = "audio.source")]
@@ -256,6 +293,8 @@ pub enum Action {
     ArtGrade(f32),
     #[serde(rename = "hud.opacity")]
     HudOpacity(f32),
+    #[serde(rename = "hud.qr")]
+    HudQr(bool),
 }
 
 #[typeshare]
@@ -325,6 +364,8 @@ mod tests {
                 decks: vec![Deck { player: 1, playing: true, on_air: true, bpm: 126.0, title: "Silhouettes".into(), ..Default::default() }],
                 focus: 1,
                 now: NowPlaying { player: 1, title: "Silhouettes".into(), artist: "Floating Points".into(), bpm: 126.0, art: "9f86d081884c7d659a2feaa0c55ad015".into(), ..Default::default() },
+                waveform: Waveform { columns: "AX8K".into(), cues: vec![CuePoint { beat: 33, color: "#ff0000".into(), hot: "A".into(), name: "Drop".into(), time: 16_000, end: 0 }], duration: 372 },
+                playhead: Playhead { beat: 32, playing: true, position: 15_500, tempo: 1.0 },
                 ..Default::default()
             }),
             ServerMessage::Patch(serde_json::json!({"preset": "x", "auto_switch": true})),

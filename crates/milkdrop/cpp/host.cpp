@@ -1,5 +1,6 @@
 #include "audio.h"
 #include "bridge.h"
+#include "compiler.h"
 #include "device.h"
 #include "md2host.h"
 #include "plugin.h"
@@ -16,14 +17,6 @@ _locale_t g_use_C_locale = nullptr;
 char keyMappings[8];
 
 uint32_t bridge_backbuffer(Device *device);
-
-extern "C" HRESULT WINAPI d3dx_compile_shader(const char *source, UINT length, const D3DXMACRO *defines, ID3DXInclude *include, const char *entry,
-                                              const char *profile, DWORD flags, ID3DXBuffer **shader, ID3DXBuffer **errors, ID3DXConstantTable **table);
-
-HRESULT WINAPI D3DXCompileShader(const char *source, UINT length, const D3DXMACRO *defines, ID3DXInclude *include, const char *entry, const char *profile,
-                                 DWORD flags, ID3DXBuffer **shader, ID3DXBuffer **errors, ID3DXConstantTable **table) {
-    return d3dx_compile_shader(source, length, defines, include, entry, profile, flags, shader, errors, table);
-}
 
 static std::wstring widen(const std::string &s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
@@ -79,7 +72,7 @@ void md_set_logger(md_log_fn fn, void *ud) {
     loggerData = ud;
 }
 
-int md_start(void *gpu, const char *root, const char *presetDir, int width, int height, unsigned seed, double fixedFps, int mesh) {
+int md_start(void *gpu, const char *root, const char *presetDir, int width, int height, unsigned seed, double fixedFps, double patience, int mesh) {
     bridge_set_context(gpu);
     std::string error;
     fixture.open("pulse", error);
@@ -106,6 +99,7 @@ int md_start(void *gpu, const char *root, const char *presetDir, int width, int 
     srand(seed);
     md3_set_clock(0);
     g_plugin.PluginPreInitialize(nullptr, nullptr);
+    compiler_patience(fixedFps > 0 ? 0 : patience);
     if (fixedFps > 0)
         g_plugin.m_fixed_frame_time = static_cast<float>(1.0 / fixedFps);
     g_plugin.m_bInitialPresetSelected = true;
@@ -165,6 +159,17 @@ int md_frame(void *gpu, double now, const unsigned char *left, const unsigned ch
     for (int i = 0; i < 3; i++)
         levels[i] = g_plugin.mysound.imm_rel[i];
     return reportErrors() ? 65 : 0;
+}
+
+int md_loading() {
+    struct Loading : CPlugin {
+        static int of(CPlugin &p) { return p.*(&Loading::m_nLoadingPreset); }
+    };
+    return Loading::of(g_plugin) != 0;
+}
+
+unsigned md_abandoned() {
+    return compiler_abandoned();
 }
 
 uint32_t md_backbuffer(void *gpu) {

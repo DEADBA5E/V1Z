@@ -1,4 +1,7 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+const FREEZE: Duration = Duration::from_secs(2);
+const FRESH: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
 pub struct Rotation {
@@ -45,9 +48,28 @@ pub fn track_key(now: &crate::protocol::NowPlaying) -> Option<String> {
     (!now.title.is_empty() || !now.artist.is_empty()).then(|| format!("{}\u{1f}{}", now.artist, now.title))
 }
 
+pub fn froze(loaded: Instant, drawn: Instant, now: Instant) -> Option<Duration> {
+    Some(now.duration_since(drawn)).filter(|stall| *stall >= FREEZE && drawn <= loaded + FRESH)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blames_a_freeze_on_a_preset_that_just_loaded() {
+        let t0 = Instant::now() + Duration::from_secs(60);
+        let at = |ms: i64| if ms < 0 { t0 - Duration::from_millis(ms.unsigned_abs()) } else { t0 + Duration::from_millis(ms as u64) };
+        for (name, drawn, now, want) in [
+            ("steady", 500, 533, None),
+            ("a slow load", -16, 1900, None),
+            ("froze while loading", -16, 32_800, Some(32_816)),
+            ("froze on its first frames", 900, 2900, Some(2000)),
+            ("froze long after", 1001, 9000, None),
+        ] {
+            assert_eq!(froze(at(0), at(drawn), at(now)), want.map(Duration::from_millis), "{name}");
+        }
+    }
 
     #[test]
     fn rotation_follows_tracks_when_now_playing_is_known() {

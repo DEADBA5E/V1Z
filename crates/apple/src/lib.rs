@@ -61,7 +61,7 @@ fn create(layer: *mut c_void, size: (u32, u32), root: PathBuf) -> anyhow::Result
     let gpu = comp.gpu();
     let info = gpu.adapter.get_info();
     let adapter = CString::new(format!("{} ({:?})", info.name, info.backend))?;
-    let cfg = Config { root, preset_dir: None, width: SCENE.0, height: SCENE.1, seed: 1, fixed_fps: None, mesh: milkdrop::MESH };
+    let cfg = Config { root, preset_dir: None, width: SCENE.0, height: SCENE.1, seed: 1, ..Config::default() };
     let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
     md.set_log(|m| eprintln!("v1z: {m}"));
     Ok(V1zEngine { comp, scene: Md { md, warp: vec![], audio: None, time: 0.0 }, adapter })

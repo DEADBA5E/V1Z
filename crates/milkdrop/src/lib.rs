@@ -11,22 +11,28 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 pub const DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/root");
 
 unsafe extern "C" {
     fn md_gpu_draw_size() -> usize;
     fn md_set_logger(f: extern "C" fn(*mut c_void, c_int, *const c_char), ud: *mut c_void);
-    fn md_start(gpu: *mut c_void, root: *const c_char, preset_dir: *const c_char, w: c_int, h: c_int, seed: u32, fixed_fps: f64, mesh: c_int) -> c_int;
+    fn md_start(gpu: *mut c_void, root: *const c_char, preset_dir: *const c_char, w: c_int, h: c_int, seed: u32, fixed_fps: f64, patience: f64, mesh: c_int) -> c_int;
     fn md_load(gpu: *mut c_void, preset: *const c_char, blend: f32) -> c_int;
     fn md_frame(gpu: *mut c_void, now: f64, left: *const u8, right: *const u8) -> c_int;
     fn md_backbuffer(gpu: *mut c_void) -> u32;
+    fn md_loading() -> c_int;
+    fn md_abandoned() -> u32;
     fn md_levels() -> *const f32;
     fn md_window_size() -> c_int;
     fn md_warp(out: *mut f32, capacity: c_int, width: *mut c_int, height: *mut c_int) -> c_int;
     fn md_sound(wave: *mut f32, spectrum: *mut f32);
     fn md_state(out: *mut c_char, size: c_int) -> c_int;
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+const COMPILE_STACK: usize = 8 << 20;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static MESSAGES: Mutex<Vec<(bool, String)>> = Mutex::new(Vec::new());
@@ -38,6 +44,13 @@ extern "C" fn on_log(_: *mut c_void, fatal: c_int, text: *const c_char) {
 
 fn ctx(p: *mut c_void) -> &'static mut D3d9Gpu {
     unsafe { &mut *(p as *mut D3d9Gpu) }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[unsafe(no_mangle)]
+extern "C" fn md_spawn(run: extern "C" fn(*mut c_void), arg: *mut c_void) {
+    let arg = arg as usize;
+    std::thread::Builder::new().name("milkdrop-hlsl".into()).stack_size(COMPILE_STACK).spawn(move || run(arg as *mut c_void)).expect("spawn shader compiler");
 }
 
 #[unsafe(no_mangle)]
@@ -85,14 +98,16 @@ pub struct Config {
     pub height: u32,
     pub seed: u32,
     pub fixed_fps: Option<f64>,
+    pub patience: Duration,
     pub mesh: u32,
 }
 
 pub const MESH: u32 = 48;
+pub const PATIENCE: Duration = Duration::from_secs(10);
 
 impl Default for Config {
     fn default() -> Self {
-        Self { root: PathBuf::from(DATA_DIR), preset_dir: None, width: 1920, height: 1080, seed: 1, fixed_fps: None, mesh: MESH }
+        Self { root: PathBuf::from(DATA_DIR), preset_dir: None, width: 1920, height: 1080, seed: 1, fixed_fps: None, patience: PATIENCE, mesh: MESH }
     }
 }
 
@@ -133,6 +148,7 @@ impl Milkdrop {
                 cfg.height as c_int,
                 cfg.seed,
                 cfg.fixed_fps.unwrap_or(0.0),
+                cfg.patience.as_secs_f64(),
                 cfg.mesh as c_int,
             )
         };
@@ -172,6 +188,14 @@ impl Milkdrop {
             bail!("MilkDrop render failed");
         }
         Ok(())
+    }
+
+    pub fn loading(&self) -> bool {
+        unsafe { md_loading() != 0 }
+    }
+
+    pub fn abandoned(&self) -> u32 {
+        unsafe { md_abandoned() }
     }
 
     pub fn messages(&self) -> Vec<(bool, String)> {

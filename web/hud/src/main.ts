@@ -1,4 +1,4 @@
-import { type Controller, HudMode, type Hud, loadLibrary, MODES, overlay, type PresetPicker } from "@v1z/ui";
+import { type Controller, HudMode, loadLibrary, MODES, overlay, type Panel, type PresetPicker } from "@v1z/ui";
 import { HubSocket, hubUrl, msgpack } from "./socket";
 import { onAudio, startViz, type VizView } from "./viz";
 import "./style.css";
@@ -25,19 +25,18 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<strin
 };
 
 const picker = document.createElement("v1z-picker");
-const hud = make("v1z-hud", { shape: display ? "float" : "remote", class: display ? "float" : "remote" });
 const panel = make("v1z-panel", { shape: display ? "display" : "remote", ...(viz ? { engine: "MilkDrop 2.25c · WebGPU" } : {}) });
-const strip = make("v1z-strip", { class: "strip" });
-const corner = make("v1z-join", { class: "corner" });
+const strip = make("v1z-strip");
+const code = make("v1z-join");
 const layout = document.createElement("div");
 layout.className = "hud";
-layout.append(...(display ? [panel, hud] : [hud, panel]), strip, corner, picker);
+layout.append(panel, ...(display ? [strip, code] : []), picker);
 root.append(layout);
 
 loadLibrary(undefined, all).then(
   (lib) => {
     picker.library = lib;
-    (hud as Hud).picker = picker as PresetPicker;
+    (panel as Panel).picker = picker as PresetPicker;
   },
   () => {},
 );
@@ -47,11 +46,11 @@ picker.addEventListener("pick", () => {
 
 const paint = () => {
   const mode = display ? conn.state.mode : HudMode.Full;
-  layout.dataset.mode = mode;
   layout.style.opacity = display ? String(conn.state.hud_opacity || 1) : "";
-  panel.hidden = hud.hidden = mode !== HudMode.Full;
+  layout.classList.toggle("coded", !!conn.state.qr);
+  panel.hidden = mode !== HudMode.Full;
   strip.hidden = mode !== HudMode.Compact;
-  corner.hidden = mode !== HudMode.Hidden;
+  code.hidden = !conn.state.qr;
   if (mode !== HudMode.Full && picker.isOpen) picker.close();
 };
 ctl.subscribe(paint);
@@ -80,6 +79,7 @@ if (viz) {
     n: () => conn.send({ action: "preset.next" }),
     r: () => conn.send({ action: "preset.random" }),
     a: () => conn.send({ action: "art.next" }),
+    q: () => conn.send({ action: "hud.qr", value: !conn.state.qr }),
     f: fullscreen,
   };
   addEventListener("keydown", (e) => {

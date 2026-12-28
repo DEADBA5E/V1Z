@@ -146,6 +146,12 @@ joins Pro DJ Link once it hears a player and shares the feed on port 8791
 `--link-mode rekordbox` for an OMNIS-DUO, and `--no-listen` when rekordbox runs
 on the same computer, since both need the same ports.
 
+Autopilot (the button in the HUD, or `--autopilot`) plays the visuals from the
+track's cue points: when the master deck reaches a memory or hot cue, V1Z
+switches the preset and changes the visuals' opacity, the artwork's opacity and
+the warp. Turning it off brings back your own settings. It needs tracks with cue
+points and a beat grid. /play has it too.
+
 In /play, the phone button (or R) shows a QR code. Scanning it opens
 /remote on the phone, which controls that screen through a private room the
 site server relays. The room lasts while the page is open, and survives a
@@ -183,7 +189,7 @@ Then, from the repo:
 cd web\hud; npm ci; npm run build; cd ..\..   # the HUD, embedded in the app
 cargo build --release -p v1z
 $env:CGO_ENABLED = 0; $env:GOBIN = "$PWD\target\release"   # the now-playing listener, needs Go
-go install github.com/DEADBA5E/L1NK/cmd/l1nk@v0.0.0-20261228150650-a4fbf1fbd2f3
+go install github.com/DEADBA5E/L1NK/cmd/l1nk@v0.0.0-20261228191947-d1c65a388544
 target\release\v1z.exe --fullscreen          # presets from %APPDATA%\DEADCA7\CreamOfTheCrop\Presets
 $env:MILKDROP_PRESETS = "$env:APPDATA\DEADCA7\CreamOfTheCrop\Presets"; cargo test --release -p milkdrop
 ```

@@ -85,6 +85,8 @@ struct Args {
     switch_seconds: f32,
     #[arg(long, default_value_t = 2.7)]
     blend: f32,
+    #[arg(long, help = "Start in autopilot: change the preset and the look when the master deck plays a cue point (needs L1NK)")]
+    autopilot: bool,
     #[arg(long, help = "Artwork image or directory of images (repeatable)", default_values_os_t = vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/artwork"))])]
     art: Vec<PathBuf>,
     #[arg(long, help = "Preset tags from the survey, used to keep presets out of auto-switch", default_value_os_t = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets.json")))]
@@ -198,6 +200,7 @@ fn main() -> anyhow::Result<()> {
         art_warp: 0.8,
         art_grade: 0.72,
         hud_opacity: 1.0,
+        qr: Some(true),
         art_follow: true,
         palettes: render::art::PALETTES.iter().map(|(name, stops)| hud::protocol::Palette { name: (*name).into(), colors: stops.iter().map(|c| format!("#{c:06x}")).collect() }).collect(),
         web: true,
@@ -437,6 +440,9 @@ fn run(
             Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed, avoid)?))
         }
     };
+    if args.autopilot {
+        hub.set_autopilot(true);
+    }
     load_artwork(&mut comp, &args.art, hub);
     #[cfg(feature = "cef")]
     let layers: Vec<weblayer::Layer> = args
@@ -505,9 +511,13 @@ fn run(
                 layer.resize(comp.size());
             }
         }
+        let cue = hub.fly();
         let state = hub.state();
         if let Engine::Milkdrop(m) = &mut scene {
             m.tick(hud::track_key(&state.now).as_deref());
+            if cue && m.rotation.auto {
+                m.switch(false, hud::CUE_BLEND);
+            }
         }
         let want = state.art_follow.then(|| hub.followed()).flatten();
         if want.as_ref().map(|i| &i.path) != followed.as_ref() {

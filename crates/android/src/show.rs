@@ -63,12 +63,15 @@ fn library(files: &Files, tags: &HashMap<String, Vec<String>>, seed: u64) -> any
 }
 
 pub struct Show {
+    abandoned: u32,
     bench: Option<Bench>,
+    drawn: Option<Instant>,
     followed: Option<PathBuf>,
     heavy: HashSet<PathBuf>,
     history: Vec<PathBuf>,
     library: Library,
     link: Link,
+    loaded: Instant,
     meter: Meter,
     pace: Pace,
     output: (u32, u32),
@@ -89,7 +92,7 @@ impl Show {
         let hidden = tags.into_iter().filter(|(_, t)| t.iter().any(|t| SKIP.contains(&t.as_str()))).map(|(name, _)| name).collect();
         let link = Link::start(files, hidden)?;
         let hub = link.hub.clone();
-        let cfg = Config { root: files.root.clone(), preset_dir: Some(files.presets.clone()), width, height, seed: 1, fixed_fps: None, mesh: crate::property("debug.v1z.mesh").and_then(|m| m.parse().ok()).unwrap_or(MESH) };
+        let cfg = Config { root: files.root.clone(), preset_dir: Some(files.presets.clone()), width, height, seed: 1, mesh: crate::property("debug.v1z.mesh").and_then(|m| m.parse().ok()).unwrap_or(MESH), ..Config::default() };
         let mut md = Milkdrop::new(&gpu.device, &gpu.queue, &cfg)?;
         let log = hub.clone();
         md.set_log(move |m| log.log("milkdrop", Level::Warn, m));
@@ -101,12 +104,15 @@ impl Show {
             s.switch_seconds = SWITCH_SECONDS;
         });
         let mut show = Self {
+            abandoned: 0,
             bench,
+            drawn: None,
             followed: None,
             heavy: HashSet::new(),
             history: vec![],
             library,
             link,
+            loaded: Instant::now(),
             meter: Meter::default(),
             pace: Pace::new(Duration::from_secs_f64(comp.period_ms() / 1000.0), Instant::now()),
             output: comp.size(),
@@ -131,6 +137,7 @@ impl Show {
         self.pace.restart(Instant::now());
         match loaded {
             Ok(()) => {
+                self.loaded = Instant::now();
                 self.set_reduced(self.heavy.contains(path));
                 self.hub().log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", start.elapsed().as_secs_f32() * 1000.0));
                 self.hub().update(|s| s.preset = name.clone());
@@ -141,6 +148,9 @@ impl Show {
             }
             Err(e) => {
                 self.hub().log("milkdrop", Level::Warn, format!("skipping {name}: {e:#}"));
+                if self.gave_up() {
+                    self.avoid_slow_compile(path);
+                }
                 false
             }
         }
@@ -201,15 +211,49 @@ impl Show {
         }
         self.history.pop();
         self.hub().log("v1z", Level::Info, format!("too slow here, won't play again: {name}"));
-        self.library.avoid(&path);
+        self.avoid(&path);
+        self.next();
+    }
+
+    fn avoid(&mut self, path: &Path) {
+        let name = self.library.name(path);
+        self.library.avoid(path);
         let saved = std::fs::OpenOptions::new().create(true).append(true).open(&self.skipped).and_then(|mut f| writeln!(f, "{name}"));
         if let Err(e) = saved {
             self.hub().log("v1z", Level::Warn, format!("can't remember {name}: {e}"));
         }
-        self.next();
+    }
+
+    fn gave_up(&mut self) -> bool {
+        let abandoned = self.stage.md.abandoned();
+        std::mem::replace(&mut self.abandoned, abandoned) != abandoned
+    }
+
+    fn avoid_slow_compile(&mut self, path: &Path) {
+        self.hub().log("v1z", Level::Warn, format!("takes too long to compile, won't play again: {}", self.library.name(path)));
+        self.avoid(path);
+    }
+
+    fn froze(&mut self) {
+        let now = Instant::now();
+        if self.stage.md.loading() {
+            self.loaded = now;
+            self.pace.restart(now);
+        }
+        if self.gave_up()
+            && let Some(path) = self.history.pop()
+        {
+            self.avoid_slow_compile(&path);
+            self.next();
+        }
+        let Some(stall) = self.drawn.replace(now).and_then(|drawn| hud::froze(self.loaded, drawn, now)) else { return };
+        let Some(path) = self.history.last().cloned() else { return };
+        self.hub().log("v1z", Level::Info, format!("froze for {:.1} s, won't play again: {}", stall.as_secs_f32(), self.library.name(&path)));
+        self.avoid(&path);
     }
 
     pub fn resume(&mut self) {
+        self.drawn = None;
         self.pace.restart(Instant::now());
     }
 
@@ -283,6 +327,7 @@ impl Show {
         while let Ok(action) = self.link.actions.try_recv() {
             self.act(action);
         }
+        let cue = self.hub().fly();
         let state = self.hub().state();
         self.follow(comp, &state);
         let stats = comp.frame(&mut self.stage)?;
@@ -298,7 +343,11 @@ impl Show {
                 }
             }
             None => {
+                self.froze();
                 self.switch(hud::track_key(&state.now).as_deref());
+                if cue && self.rotation.auto {
+                    self.advance(false, hud::CUE_BLEND);
+                }
                 std::thread::sleep(self.pace.wait(Instant::now()));
             }
         }

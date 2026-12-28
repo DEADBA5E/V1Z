@@ -1,4 +1,5 @@
 mod art;
+mod autopilot;
 mod files;
 mod hub;
 pub mod link;
@@ -14,13 +15,14 @@ pub mod webview;
 
 pub use files::Files;
 pub use art::ArtCache;
+pub use autopilot::CUE_BLEND;
 pub use hub::{Hub, LOG_LINES};
 pub use listener::Listener;
 pub use mdns::Mdns;
 pub use meter::{Meter, Sound};
 pub use pace::Pace;
 pub use protocol::{Action, HudMode, Level, State, Telemetry};
-pub use rotation::{Rotation, track_key};
+pub use rotation::{Rotation, froze, track_key};
 pub use server::{downsample, router, spawn};
 
 pub fn lan_ip() -> Option<std::net::IpAddr> {

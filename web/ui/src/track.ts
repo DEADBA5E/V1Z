@@ -1,0 +1,51 @@
+import type { CuePoint, Playhead, State } from "./gen/protocol";
+import { folderOf, LIBRARY, nameOf, thumbUrl } from "./library";
+
+const COAST_MS = 1_000;
+
+export function columnsOf(base64: string): Uint8Array {
+  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+}
+
+export function inkOn(color: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  return 0.3 * r + 0.59 * g + 0.11 * b > 110 ? "#000" : "#fff";
+}
+
+export function positionAt(head: Readonly<Playhead>, elapsed: number): number {
+  return head.position + (head.playing ? Math.min(Math.max(elapsed, 0), COAST_MS) * (head.tempo || 1) : 0);
+}
+
+export function nextCue(cues: readonly CuePoint[], head: Readonly<Playhead>): CuePoint | undefined {
+  return cues.find((c) => (c.beat && head.beat ? c.beat > head.beat : c.time > head.position));
+}
+
+export const cueName = (c: Readonly<CuePoint>) => [c.hot, c.name].filter(Boolean).join(" · ") || "cue";
+
+export function countdown(cues: readonly CuePoint[], head: Readonly<Playhead>): string {
+  const cue = nextCue(cues, head);
+  return cue?.beat && head.beat ? `−${cue.beat - head.beat}` : "";
+}
+
+export function clock(ms: number): string {
+  const tenths = Math.floor(Math.max(ms, 0) / 100);
+  return `${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, "0")}.${tenths % 10}`;
+}
+
+export const coverUrl = (art: string) => (!art ? "" : /[:/]/.test(art) ? art : `/art/now/${art}`);
+
+export interface Card {
+  image: string;
+  above: string;
+  below: string;
+}
+
+export const presetName = (s: Readonly<State>) => s.preset.replace(/\.milk$/, "") || s.scene;
+
+export function cardsOf(s: Readonly<State>, library = LIBRARY): Card[] {
+  const { art, artist, title } = s.now;
+  const tracks = title || artist ? [{ image: coverUrl(art), above: artist, below: title || "untitled" }] : [];
+  const preset = presetName(s);
+  const presets = preset ? [{ image: s.preset ? thumbUrl(preset, library) : "", above: folderOf(preset).replaceAll("/", " · ") || s.engine, below: nameOf(preset) }] : [];
+  return [...tracks, ...presets];
+}

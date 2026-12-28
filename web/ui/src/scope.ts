@@ -1,49 +1,6 @@
-import { Bound, el, meter, sheet } from "./dom";
+import { Bound, el, sheet } from "./dom";
 import type { Telemetry } from "./gen/protocol";
-import { MissedRate, spectrum, waveform } from "./telemetry";
-
-const BUDGET_MS = 1000 / 60;
-
-
-const statsCss = sheet(`
-:host { font-variant-numeric: tabular-nums; }
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.3em 0.9em; align-items: center; }
-.res { grid-column: 1 / -1; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-:host([wide]) .stats { grid-template-columns: auto repeat(4, minmax(0, 1fr)); }
-:host([wide]) .res { grid-column: auto; }
-.missed { color: var(--dim); white-space: nowrap; font-size: 0.9em; text-align: right; overflow: hidden; text-overflow: ellipsis; }
-.missed b { color: var(--fg); font-weight: 400; }
-.missed.bad b { color: var(--warn); }
-@media (max-width: 360px) { .stats { font-size: 0.85em; gap: 0.3em 0.6em; } }
-`);
-
-export class Stats extends Bound {
-  private res = el("span", { className: "res", textContent: "—" });
-  private fps = meter("fps");
-  private cpu = meter("cpu", true);
-  private gpu = meter("gpu", true);
-  private missedCount = el("b", { textContent: "0" });
-  private missed = el("span", { className: "missed", title: "missed vblanks in the last minute" }, el("span", { textContent: "miss/min " }), this.missedCount);
-  private rate = new MissedRate();
-
-  constructor() {
-    super(statsCss);
-    this.root.append(el("div", { className: "stats" }, this.res, this.fps.root, this.cpu.root, this.gpu.root, this.missed));
-  }
-
-  protected paint() {
-    this.res.textContent = this.ctl?.state.output.split(" · ")[0] || "—";
-  }
-
-  protected frame(t: Telemetry) {
-    this.fps.set(t.fps / 60, t.fps.toFixed(0));
-    this.cpu.set(t.cpu_ms / BUDGET_MS, t.cpu_ms.toFixed(1));
-    this.gpu.set(t.gpu_ms / BUDGET_MS, t.gpu_ms.toFixed(1));
-    const n = this.rate.push(performance.now(), t.missed);
-    this.missedCount.textContent = String(n);
-    this.missed.classList.toggle("bad", n > 0);
-  }
-}
+import { spectrum, waveform } from "./telemetry";
 
 const scopeCss = sheet(`
 .audio { display: flex; align-items: center; gap: 0.5em; height: 2.6em; min-width: 0; }
@@ -103,12 +60,10 @@ export class Scope extends Bound {
   }
 }
 
-if (!customElements.get("v1z-stats")) customElements.define("v1z-stats", Stats);
 if (!customElements.get("v1z-scope")) customElements.define("v1z-scope", Scope);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "v1z-stats": Stats;
     "v1z-scope": Scope;
   }
 }

@@ -1,12 +1,15 @@
 import type { State } from "@v1z/ui";
+import { type CuePoint as Cue, Cues } from "@v1z/ui/autopilot";
 
 type Deck = State["decks"][number];
+type CuePoint = Cue & Partial<State["waveform"]["cues"][number]>;
 
 export const DEFAULT_LINK = "http://localhost:8791";
 const EVENTS = "/api/events";
 const COVER_MS = 10_000;
 const SILENCE_MS = 15_000;
 const RETRY_MS = [1000, 30_000] as const;
+const NO_WAVEFORM: State["waveform"] = { columns: "", cues: [], duration: 0 };
 
 export interface FeedDeck {
   player: number;
@@ -19,9 +22,12 @@ export interface FeedDeck {
   bpm: number;
   trackBpm: number;
   pitch: number;
+  beat?: number;
   beatInBar?: number;
+  position?: number;
+  trackId?: number;
   art?: string;
-  track?: { title?: string; artist?: string; album?: string; key?: string; bpm?: number };
+  track?: { title?: string; artist?: string; album?: string; key?: string; bpm?: number; cues?: CuePoint[]; duration?: number; waveform?: string };
 }
 
 export function linkUrl(address: string): string {
@@ -55,7 +61,7 @@ export class Sse {
 export class Feed {
   name = "";
   focus = 0;
-  private players = new Map<number, FeedDeck>();
+  private byPlayer = new Map<number, FeedDeck>();
 
   apply(event: string, data: string) {
     if (!["snapshot", "deck", "focus", "gone"].includes(event)) return;
@@ -63,17 +69,21 @@ export class Feed {
     this.focus = e.focus ?? 0;
     if (event === "snapshot") {
       this.name = e.name ?? "";
-      this.players = new Map((e.decks ?? []).map((d: FeedDeck) => [d.player, d]));
-    } else if (event === "deck" && e.deck) this.players.set(e.deck.player, e.deck);
-    else if (event === "gone") this.players.delete(e.player);
+      this.byPlayer = new Map((e.decks ?? []).map((d: FeedDeck) => [d.player, d]));
+    } else if (event === "deck" && e.deck) this.byPlayer.set(e.deck.player, e.deck);
+    else if (event === "gone") this.byPlayer.delete(e.player);
+  }
+
+  get players(): readonly FeedDeck[] {
+    return [...this.byPlayer.values()];
   }
 
   get focused(): FeedDeck | undefined {
-    return this.players.get(this.focus);
+    return this.byPlayer.get(this.focus);
   }
 
   get decks(): Deck[] {
-    return [...this.players.values()]
+    return [...this.byPlayer.values()]
       .sort((a, b) => a.player - b.player)
       .map((d) => ({
         player: d.player,
@@ -104,10 +114,13 @@ export interface Playing {
 
 export class Link {
   onChange?: () => void;
+  onCue?: (name: string) => void;
   onLost?: (base: string, connected: boolean) => void;
   private feed?: Feed;
   private base = "";
   private abort?: AbortController;
+  private wave: { hash: string; columns: string } = { hash: "", columns: "" };
+  private shown: State["waveform"] = NO_WAVEFORM;
   private cover: { hash: string; image?: Blob; settled: boolean } = { hash: "", settled: true };
 
   get active() {
@@ -119,8 +132,20 @@ export class Link {
     return [this.feed.name, new URL(this.base).host].filter(Boolean).join(" · ");
   }
 
-  get state(): Pick<State, "link" | "decks" | "focus"> {
-    return { link: this.label, decks: this.feed?.decks ?? [], focus: this.feed?.focus ?? 0 };
+  get state(): Pick<State, "link" | "decks" | "focus" | "waveform" | "playhead"> {
+    return { link: this.label, decks: this.feed?.decks ?? [], focus: this.feed?.focus ?? 0, waveform: this.shown, playhead: this.playhead };
+  }
+
+  private get playhead(): State["playhead"] {
+    const d = this.feed?.focused;
+    return { beat: d?.beat ?? 0, playing: d?.playing ?? false, position: d?.position ?? 0, tempo: d?.bpm && d.trackBpm ? d.bpm / d.trackBpm : 1 };
+  }
+
+  private showWave() {
+    const t = this.feed?.focused?.track;
+    const cues = (t?.cues ?? []).map((c) => ({ beat: 0, color: "", end: 0, hot: "", name: "", time: 0, ...c }));
+    const next = { columns: this.wave.columns, cues, duration: t?.duration ?? 0 };
+    if (JSON.stringify(next) !== JSON.stringify(this.shown)) this.shown = next;
   }
 
   get playing(): Playing | undefined {
@@ -160,6 +185,8 @@ export class Link {
   private clear() {
     this.feed = undefined;
     this.cover = { hash: "", settled: true };
+    this.wave = { hash: "", columns: "" };
+    this.shown = NO_WAVEFORM;
     this.onChange?.();
   }
 
@@ -195,6 +222,7 @@ export class Link {
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
       const sse = new Sse();
       const feed = new Feed();
+      const cues = new Cues();
       heard();
       for (;;) {
         const { done, value } = await reader.read();
@@ -205,18 +233,39 @@ export class Link {
         for (const [event, data] of events) {
           try {
             feed.apply(event, data);
+            const cue = cues.observe(feed.players, feed.focus, performance.now());
+            if (cue) this.onCue?.(cue);
           } catch (e) {
             console.warn(`link: bad ${event}: ${e}`);
           }
         }
         this.feed = feed;
         this.fetchCover(stopped);
+        this.fetchWave(stopped);
+        this.showWave();
         this.onChange?.();
       }
     } finally {
       clearTimeout(timer);
       silent.abort();
     }
+  }
+
+  private fetchWave(stopped: AbortSignal) {
+    const hash = this.feed?.focused?.track?.waveform ?? "";
+    if (hash === this.wave.hash) return;
+    const wave: typeof this.wave = { hash, columns: "" };
+    this.wave = wave;
+    if (!hash) return;
+    void fetch(`${this.base}/waveform/${encodeURIComponent(hash)}`, { signal: AbortSignal.any([stopped, AbortSignal.timeout(COVER_MS)]) })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(`${r.status}`);
+        wave.columns = btoa(String.fromCharCode(...new Uint8Array(await r.arrayBuffer())));
+        if (this.wave !== wave || stopped.aborted) return;
+        this.showWave();
+        this.onChange?.();
+      })
+      .catch((e) => stopped.aborted || console.warn(`link: waveform ${hash}: ${e}`));
   }
 
   private fetchCover(stopped: AbortSignal) {

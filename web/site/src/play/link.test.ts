@@ -43,7 +43,7 @@ describe("Link", () => {
   const serve = (art: (init?: RequestInit) => Response | Promise<Response>) => {
     let push!: (s: string) => void;
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-      if (url.includes("/art/")) return Promise.resolve(art(init));
+      if (/\/(art|waveform)\//.test(url)) return Promise.resolve(art(init));
       const body = new ReadableStream<Uint8Array>({
         start(c) {
           push = (s) => c.enqueue(new TextEncoder().encode(s));
@@ -65,7 +65,22 @@ describe("Link", () => {
     expect(link.state.link).toBe("studio · localhost:8791");
     link.stop();
     expect(link.playing).toBeUndefined();
-    expect(link.state).toEqual({ link: "", decks: [], focus: 0 });
+    expect(link.state).toMatchObject({ link: "", decks: [], focus: 0, waveform: { duration: 0 }, playhead: { playing: false } });
+  });
+
+  it("shows the waveform and where the focus deck is in it", async () => {
+    const push = serve(() => new Response(new Uint8Array([1, 127, 10])));
+    const link = new Link();
+    link.start("localhost:8791");
+    const at = (beat: number) => deck(3, "Three", { beat, bpm: 120, position: beat * 500, trackBpm: 100, track: { title: "Three", duration: 200, waveform: "def", cues: [{ beat: 33, time: 16_000, hot: "A" }] } });
+    await vi.waitFor(() => push(sse("snapshot", { focus: 3, decks: [at(32)] })));
+    await vi.waitFor(() => expect(link.state.waveform.columns).toBe("AX8K"));
+    const { waveform } = link.state;
+    expect(waveform).toMatchObject({ duration: 200, cues: [{ beat: 33, time: 16_000, hot: "A", name: "" }] });
+    push(sse("deck", { focus: 3, player: 3, deck: at(33) }));
+    await vi.waitFor(() => expect(link.state.playhead).toEqual({ beat: 33, playing: true, position: 16_500, tempo: 1.2 }));
+    expect(link.state.waveform).toBe(waveform);
+    link.stop();
   });
 
   it("knows a track by its artist and title, whichever deck plays it", async () => {

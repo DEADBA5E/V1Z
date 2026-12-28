@@ -1,6 +1,6 @@
 import "@fontsource-variable/inter";
 import "./play.css";
-import { DEFAULT_GRADE, EMPTY, type Hud, HudMode, Level, type Library, LocalController, Rotation, folderOf, nameOf, reduce } from "@v1z/ui";
+import { Autopilot, DEFAULT_GRADE, EMPTY, type Hud, HudMode, Level, type Library, LocalController, Rotation, folderOf, nameOf, reduce } from "@v1z/ui";
 import { type Art, asPng, isImage, Playlist, thumbnail } from "./art";
 import { AudioInput, CHOOSE_FILES, FILE_SOURCE, TAB_SOURCE } from "./audio";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
@@ -30,6 +30,7 @@ const mini = $<Hud>("[data-slot=mini]");
 const picker = document.querySelector("v1z-picker")!;
 const scope = document.querySelector("v1z-scope")!;
 const playing = document.querySelector("v1z-now")!;
+const wave = document.querySelector("v1z-wave")!;
 const files = $<HTMLInputElement>("[data-slot=files]");
 const images = $<HTMLInputElement>("[data-slot=images]");
 const pair = $("[data-slot=pair]");
@@ -169,6 +170,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   let cover: { image?: Blob; url: string; thumb: string } = { url: "", thumb: "" };
   let wanted = "";
   const opened = fromHash();
+  const autopilot = new Autopilot();
   const rotation = new Rotation(Number(query.get("switch")) || SWITCH_SECONDS, performance.now());
 
   const fail = (e: unknown) => {
@@ -217,6 +219,12 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
           rotation.auto = action.value as boolean;
           rotation.switched(performance.now());
           c.update({ auto_switch: rotation.auto });
+        },
+        autopilot: () => {
+          const on = action.value as boolean;
+          c.update(autopilot.set(on, c.state));
+          renderer.look(c.state);
+          if (c.state.auto_switch !== rotation.auto) c.send({ action: "preset.auto", value: c.state.auto_switch });
         },
         "audio.source": () => chooseAudio(action.value as string),
         "hud.mode": () => MODES.includes(action.value as Mode) && setMode(action.value as Mode),
@@ -295,6 +303,13 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     if (t && known.has(opened)) rotation.joined(t.id);
     showArt();
   };
+  link.onCue = (cue) => {
+    if (!controller.state.autopilot) return;
+    controller.log("autopilot", Level.Info, `cue ${cue}`);
+    controller.update(autopilot.mix(controller.state));
+    renderer.look(controller.state);
+    if (rotation.auto) void random();
+  };
   link.onLost = (base, connected) => {
     const { host } = new URL(base);
     const message = connected ? `Lost L1NK at ${host}. Reconnecting…` : `Can't reach L1NK at ${host}. Start it with "l1nk serve -watch :8791", and allow local network access if the browser asks.`;
@@ -346,6 +361,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   mini.controller = controller;
   scope.controller = controller;
   playing.controller = controller;
+  wave.controller = controller;
   renderer.audio = (n) => audio.window(n);
   renderer.onFrame = (t) => controller.publish(t);
   audio.onChange = () => {

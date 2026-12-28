@@ -109,6 +109,61 @@ async fn follows_a_watcher_and_caches_cover_art() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[tokio::test]
+async fn autopilot_flies_on_the_cues_of_the_master() {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let watcher = Arc::new(Watcher { streams: Mutex::new(vec![rx]), art_hits: AtomicUsize::new(0), png: vec![] });
+    let addr = serve(Router::new().route("/api/events", get(events)).route("/waveform/abc", get(|| async { [1u8, 127, 10] })).with_state(watcher)).await;
+    let (hub, actions) = Hub::new(State { viz_opacity: 1.0, art_opacity: 1.0, art_warp: 0.8, ..Default::default() });
+    let hud_addr = serve(hud::router(hub.clone(), hud::Files::default())).await;
+    tokio::spawn(hud::link::run(hub.clone(), Target::Fixed(addr)));
+    let deck = |beat: u32, bpm: u32| format!("event: deck\ndata: {{\"deck\":{{\"player\":1,\"playing\":true,\"master\":true,\"bpm\":{bpm},\"beat\":{beat},\"position\":{},\"trackId\":7,\"track\":{{\"duration\":200,\"waveform\":\"abc\",\"cues\":[{{\"beat\":33,\"hot\":\"A\",\"time\":16000}},{{\"beat\":65,\"name\":\"Drop\",\"time\":32000}}]}}}},\"focus\":1,\"player\":1,\"type\":\"deck\"}}\n\n", beat * 500);
+    let play = async |beats: [u32; 2], bpm: u32| {
+        for beat in beats {
+            tx.send(deck(beat, bpm)).unwrap();
+        }
+        until(&hub, "the beats", |s| s.decks.first().is_some_and(|d| d.bpm == bpm as f32)).await;
+        tx.send(deck(beats[1], bpm + 1)).unwrap();
+        until(&hub, "the last beat", |s| s.decks[0].bpm == bpm as f32 + 1.0).await;
+    };
+    play([32, 33], 100).await;
+    assert!(!hub.fly(), "off");
+    let s = until(&hub, "the waveform", |s| !s.waveform.columns.is_empty()).await;
+    assert_eq!((s.waveform.columns.as_str(), s.waveform.duration, s.waveform.cues.len(), s.waveform.cues[1].name.as_str()), ("AX8K", 200, 2, "Drop"));
+    assert_eq!((s.playhead.beat, s.playhead.position, s.playhead.playing), (33, 16_500, true));
+    let on = reqwest::Client::new().post(format!("http://{hud_addr}/api/action")).header(header::CONTENT_TYPE, "application/json").body(r#"{"action":"autopilot","value":true}"#).send().await.unwrap();
+    assert_eq!(on.status(), 204);
+    assert_eq!(actions.try_recv(), Ok(hud::Action::PresetAuto(true)));
+    assert!(!hub.fly(), "cues from before don't count");
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+    play([64, 65], 110).await;
+    let before = hub.state();
+    assert!(hub.fly());
+    assert_ne!((before.art_opacity, before.art_warp), (hub.state().art_opacity, hub.state().art_warp));
+    assert!(hub.logs().iter().any(|l| l.source == "autopilot" && l.text == "cue Drop"));
+    assert!(!hub.fly(), "once");
+}
+
+#[tokio::test]
+async fn slow_covers_and_waveforms_do_not_hold_up_the_beats() {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let watcher = Arc::new(Watcher { streams: Mutex::new(vec![rx]), art_hits: AtomicUsize::new(0), png: vec![] });
+    let slow = || async {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        [0u8]
+    };
+    let addr = serve(Router::new().route("/api/events", get(events)).route("/waveform/{hash}", get(slow)).route("/art/{hash}", get(slow)).with_state(watcher)).await;
+    let (hub, _actions) = Hub::new(State::default());
+    tokio::spawn(hud::link::run(hub.clone(), Target::Fixed(addr)));
+    let began = std::time::Instant::now();
+    for beat in 1..=3 {
+        tx.send(format!("event: deck\ndata: {{\"deck\":{{\"player\":1,\"playing\":true,\"beat\":{beat},\"art\":\"{FIRST}\",\"track\":{{\"title\":\"Slow\",\"waveform\":\"abc\"}}}},\"focus\":1,\"player\":1,\"type\":\"deck\"}}\n\n")).unwrap();
+        let s = until(&hub, "the beat", |s| s.playhead.beat == beat).await;
+        assert_eq!((s.now.title.as_str(), s.now.art.as_str(), s.waveform.columns.as_str()), ("Slow", "", ""));
+    }
+    assert!(began.elapsed() < Duration::from_secs(5));
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn runs_its_own_listener_when_none_is_found() {

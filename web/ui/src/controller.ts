@@ -32,6 +32,7 @@ export const EMPTY: State = {
   auto_switch: false,
   switch_seconds: 0,
   switch_on_track: false,
+  autopilot: false,
   audio: "",
   audio_source: "",
   audio_sources: [],
@@ -54,6 +55,8 @@ export const EMPTY: State = {
   decks: [],
   focus: 0,
   now: { player: 0, title: "", artist: "", album: "", key: "", bpm: 0, art: "" },
+  waveform: { columns: "", cues: [], duration: 0 },
+  playhead: { beat: 0, playing: false, position: 0, tempo: 1 },
 };
 
 export class Listeners<T extends unknown[] = []> {
@@ -165,6 +168,8 @@ export function reduce(state: HudState, action: Action): Partial<HudState> | und
       return { auto_switch: action.value };
     case "hud.mode":
       return { mode: action.value };
+    case "hud.qr":
+      return { qr: action.value };
     case "hud.opacity":
       return { hud_opacity: Math.min(1, Math.max(0.1, action.value)) };
     default:

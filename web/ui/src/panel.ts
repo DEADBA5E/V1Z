@@ -1,56 +1,42 @@
-import { Bound, child, el, meter, sheet } from "./dom";
-import { HudMode, Level, type Telemetry } from "./gen/protocol";
-import type { Logs } from "./logs";
-import { bpm } from "./now";
-import "./logs";
-import "./now";
-import "./stats";
+import type { Cards } from "./cards";
+import "./cards";
+import { type Controller, DEFAULT_GRADE, EFFECTS } from "./controller";
+import { Bound, child, el, icon, sheet } from "./dom";
+import { ArtEffect, HudMode, type State, type Telemetry } from "./gen/protocol";
+import { EFFECT_LABELS, ICONS } from "./hud";
+import type { PresetPicker } from "./picker";
+import { clock, presetName } from "./track";
+import "./wave";
 
 export const MODES = [HudMode.Full, HudMode.Compact, HudMode.Hidden] as const;
 
-const modesCss = sheet(`
-.modes { display: flex; gap: 0.5em; }
-button { flex: 1; text-transform: capitalize; }
-:host([touch]) button { height: 44px; }
-`);
+const LOG_LINES = 40;
 
-export class Modes extends Bound {
-  private buttons = MODES.map((m) => {
-    const b = el("button", { type: "button", textContent: m });
-    b.addEventListener("click", () => this.send({ action: "hud.mode", value: m }));
-    return b;
-  });
-
-  constructor() {
-    super(modesCss);
-    this.root.append(el("div", { className: "modes", role: "group", ariaLabel: "HUD" }, ...this.buttons));
-  }
-
-  protected paint() {
-    MODES.forEach((m, i) => this.buttons[i].setAttribute("aria-pressed", String(this.ctl?.state.mode === m)));
-  }
-}
+const faderCss = `
+.fader { display: flex; align-items: center; gap: 0.6em; min-width: 0; }
+.fader .label { color: var(--dim); white-space: nowrap; }
+.fader .val { width: 2em; text-align: right; font-variant-numeric: tabular-nums; }
+.fader.off { opacity: 0.35; }
+.fader input { flex: 1; width: 2em; min-width: 0; height: 2.2em; margin: 0; background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer; touch-action: none; }
+.fader input::-webkit-slider-runnable-track { height: 0.5em; border-radius: 0.25em; background: linear-gradient(90deg, var(--accent) var(--pct, 50%), rgb(255 255 255 / 0.14) var(--pct, 50%)); }
+.fader input::-moz-range-track { height: 0.5em; border-radius: 0.25em; background: rgb(255 255 255 / 0.14); }
+.fader input::-moz-range-progress { height: 0.5em; border-radius: 0.25em; background: var(--accent); }
+.fader input::-webkit-slider-thumb { -webkit-appearance: none; width: 1.3em; height: 1.3em; margin-top: -0.4em; border-radius: 50%; background: #fff; border: 0; }
+.fader input::-moz-range-thumb { width: 1.3em; height: 1.3em; border-radius: 50%; background: #fff; border: 0; }
+`;
 
 const joinCss = sheet(`
-:host { flex: none; }
-.join {
-  display: inline-flex; flex-direction: column; align-items: center; gap: 0.4vh; padding: 0.6vh;
-  border-radius: 6px; border: 1px solid var(--line); background: rgb(10 12 20 / 0.6);
-  font: var(--v1z-join-font, 1.1vh/1.2) var(--mono);
-}
-img { width: var(--v1z-qr, 8vh); height: var(--v1z-qr, 8vh); border-radius: 3px; }
-span { max-width: var(--v1z-join-width, none); overflow-wrap: anywhere; }
+img { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; }
 `);
 
 export class Join extends Bound {
   static observedAttributes = ["qr", "hidden"];
 
-  private img = el("img", { alt: "" });
-  private url = el("span");
+  private img = el("img", { alt: "QR code of the remote" });
 
   constructor() {
     super(joinCss);
-    this.root.append(el("div", { className: "join" }, this.img, this.url));
+    this.root.append(this.img);
   }
 
   attributeChangedCallback() {
@@ -60,89 +46,8 @@ export class Join extends Bound {
   protected paint() {
     const qr = this.getAttribute("qr") ?? "/api/qr.svg";
     if (!this.hidden && this.img.getAttribute("src") !== qr) this.img.src = qr;
-    this.url.textContent = (this.ctl?.state.url ?? "").replace(/\/$/, "");
   }
 }
-
-const stripCss = sheet(`
-.strip {
-  display: flex; align-items: center; gap: 1.5vw; padding: 0.8vh 1.6vw; white-space: nowrap;
-  border-top: 1px solid var(--line); background: var(--glass); font-size: 1.6vh;
-}
-b.brand { font-weight: 700; }
-.meter { flex: none; width: 12vw; }
-.name { max-width: 40vw; font-weight: 600; flex: none; }
-.text { overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
-.text.warn { color: var(--warn); }
-.text.error { color: var(--error); }
-`);
-
-export class Strip extends Bound {
-  private name = el("span", { className: "name" });
-  private artist = el("span", { className: "tag" });
-  private tempo = el("span", { className: "tag" });
-  private fps = meter("fps");
-  private last = el("span", { className: "text" });
-
-  constructor() {
-    super(stripCss);
-    this.root.append(el("div", { className: "strip" }, el("b", { className: "brand", textContent: "V1Z" }), this.name, this.tempo, this.fps.root, this.last));
-  }
-
-  protected paint() {
-    const s = this.ctl?.state;
-    if (!s) return;
-    const playing = !!s.now.title;
-    this.name.textContent = playing ? s.now.title : s.preset || s.scene;
-    this.artist.textContent = playing && s.now.artist ? ` · ${s.now.artist}` : "";
-    this.name.append(this.artist);
-    this.tempo.hidden = !playing;
-    this.tempo.textContent = `${bpm(s.now.bpm)} BPM`;
-    const line = this.ctl?.logs?.at(-1);
-    this.last.hidden = !line;
-    this.last.textContent = line?.text ?? "";
-    this.last.className = `text ${line && line.level !== Level.Info ? line.level : ""}`;
-  }
-
-  protected frame(t: Telemetry) {
-    this.fps.set(t.fps / 60, t.fps.toFixed(0));
-  }
-}
-
-const panelCss = sheet(`
-:host { --v1z-cover: 5.2em; }
-.panel { display: flex; flex-direction: column; gap: 0.6em; height: 100%; min-height: 0; }
-header { display: flex; align-items: baseline; gap: 0.6em; }
-h1 { margin: 0; font-size: 1.3em; letter-spacing: 0.14em; }
-.dot { width: 0.55em; height: 0.55em; border-radius: 50%; background: var(--error); align-self: center; }
-.dot.on { background: #5be08a; }
-.engine { color: var(--dim); }
-.host { margin-left: auto; color: var(--dim); }
-.warp { align-self: center; border: 1px solid var(--line); border-radius: 4px; padding: 0.1em 0.4em; }
-.warp.fallback { color: var(--warn); }
-.faders { display: flex; flex-direction: column; gap: 0.4em; }
-.fader { display: flex; align-items: center; gap: 0.8em; font-size: 1.25em; }
-.fader .label { width: 7em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fader .val { width: 2.4em; text-align: right; font-variant-numeric: tabular-nums; }
-.fader input { flex: 1; min-width: 0; height: 2.6em; margin: 0; background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer; touch-action: none; }
-.fader input::-webkit-slider-runnable-track { height: 0.7em; border-radius: 0.35em; background: linear-gradient(90deg, var(--accent) var(--pct, 50%), rgb(255 255 255 / 0.14) var(--pct, 50%)); }
-.fader input::-moz-range-track { height: 0.7em; border-radius: 0.35em; background: rgb(255 255 255 / 0.14); }
-.fader input::-moz-range-progress { height: 0.7em; border-radius: 0.35em; background: var(--accent); }
-.fader input::-webkit-slider-thumb { -webkit-appearance: none; width: 1.6em; height: 1.6em; margin-top: -0.45em; border-radius: 50%; background: #fff; border: 2px solid var(--accent); }
-.fader input::-moz-range-thumb { width: 1.6em; height: 1.6em; border-radius: 50%; background: #fff; border: 2px solid var(--accent); }
-v1z-logs { flex: none; }
-v1z-logs[open] { flex: 1; }
-footer { display: flex; align-items: flex-end; gap: 0.8em; }
-v1z-modes { flex: 1; }
-
-:host([shape=display]) .panel { padding: 1.6vh 1.2vw; border-left: 1px solid var(--line); background: var(--glass); font-size: 1.35vh; }
-:host([shape=display]) footer { margin-top: auto; }
-
-:host([shape=remote]) { --v1z-cover: 6.5em; font-size: 16px; }
-:host([shape=remote]) .panel { height: auto; }
-:host([shape=remote]) button { height: 44px; min-width: 44px; }
-:host([shape=remote]) .fader input { height: 44px; }
-`);
 
 function fader(label: string, min: number, send: (v: number) => void) {
   const input = el("input", { type: "range", min: String(min), max: "1", step: "0.01", ariaLabel: label });
@@ -174,63 +79,298 @@ function fader(label: string, min: number, send: (v: number) => void) {
   };
 }
 
-export class Panel extends Bound {
-  static observedAttributes = ["shape", "engine"];
+type Fader = ReturnType<typeof fader>;
 
-  private dot = el("span", { className: "dot" });
-  private engine = el("span", { className: "engine" });
-  private host = el("span", { className: "host" });
-  private warp = el("span", { className: "tag warp", title: "What drives the artwork warp" });
-  private grade = fader("Grade", 0, (v) => this.send({ action: "art.grade", value: v }));
-  private opacity = fader("HUD opacity", 0.1, (v) => this.send({ action: "hud.opacity", value: v }));
-  private logs = child<Logs>("v1z-logs");
-  private join = Object.assign(child("v1z-join"), { hidden: true });
+function button(label: string, title: string, press: () => void) {
+  const b = el("button", { type: "button", textContent: label, title });
+  b.addEventListener("click", press);
+  return b;
+}
+
+const iconButton = (path: string, title: string, press: () => void) => Object.assign(button("", title, press), { innerHTML: icon(path), ariaLabel: title });
+
+const press = (b: HTMLElement, on: boolean) => b.setAttribute("aria-pressed", String(on));
+
+function lookOf(send: Controller["send"]) {
+  return {
+    viz: fader("Viz", 0, (v) => send({ action: "viz.opacity", value: v })),
+    art: fader("Art", 0, (v) => send({ action: "art.opacity", value: v })),
+    warp: fader("Warp", 0, (v) => send({ action: "art.warp", value: v })),
+  };
+}
+
+function paintLook(look: Record<"viz" | "art" | "warp", Fader>, s: Readonly<State>) {
+  look.viz.set(s.viz_opacity);
+  look.art.set(s.art_opacity);
+  look.warp.set(s.art_warp);
+  for (const f of [look.art, look.warp]) f.root.classList.toggle("off", !s.art);
+}
+
+const stripCss = sheet(`
+.strip { display: grid; gap: 0.6em; }
+.controls { display: flex; align-items: center; gap: 1.2em; white-space: nowrap; }
+.controls button { display: grid; place-items: center; }
+.controls svg { width: 1.3em; height: 1.3em; fill: none; stroke: currentColor; stroke-width: 2; }
+.buttons { display: flex; gap: 0.5em; }
+.fader { flex: 1; }
+.fps { min-width: 3.6em; text-align: right; font-variant-numeric: tabular-nums; }
+${faderCss}
+`);
+
+export class Strip extends Bound {
+  private art = button("Art", "Show artwork", () => this.send({ action: "art.enabled", value: !this.ctl?.state.art }));
+  private autopilot = button("Autopilot", "Change the preset and the look on cue points", () => this.send({ action: "autopilot", value: !this.ctl?.state.autopilot }));
+  private look = lookOf((a) => this.send(a));
+  private fps = el("span", { className: "tag fps" });
 
   constructor() {
-    super(panelCss);
+    super(stripCss);
+    const { viz, art, warp } = this.look;
     this.root.append(
       el(
-        "aside",
-        { className: "panel" },
-        el("header", {}, el("h1", { textContent: "V1Z" }), this.dot, this.engine, this.warp, this.host),
-        child("v1z-now"),
-        child("v1z-stats"),
-        child("v1z-scope"),
-        el("div", { className: "faders" }, this.grade.root, this.opacity.root),
-        this.logs,
-        el("footer", {}, child("v1z-modes"), this.join),
+        "div",
+        { className: "strip" },
+        el(
+          "div",
+          { className: "controls" },
+          el(
+            "div",
+            { className: "buttons" },
+            this.art,
+            this.autopilot,
+            iconButton(ICONS.prev, "Previous preset", () => this.send({ action: "preset.prev" })),
+            iconButton(ICONS.next, "Next preset", () => this.send({ action: "preset.next" })),
+          ),
+          viz.root,
+          art.root,
+          warp.root,
+          this.fps,
+        ),
+        child("v1z-cards"),
+        child("v1z-wave"),
       ),
     );
-  }
-
-  attributeChangedCallback() {
-    const display = this.getAttribute("shape") === "display";
-    this.root.querySelector("v1z-stats")?.toggleAttribute("wide", display);
-    this.logs.setAttribute("remember", display ? "display" : "remote");
-    this.logs.toggleAttribute("touch", !display);
-    this.root.querySelector("v1z-modes")?.toggleAttribute("touch", !display);
-    this.paint();
   }
 
   protected paint() {
     const s = this.ctl?.state;
     if (!s) return;
-    const display = this.getAttribute("shape") === "display";
-    this.dot.classList.toggle("on", this.ctl?.connected ?? true);
-    this.engine.textContent = this.getAttribute("engine") ?? s.engine;
-    this.host.textContent = s.host;
-    this.host.hidden = !display;
-    this.join.hidden = !display;
-    this.warp.hidden = !s.art_warp_source;
-    this.warp.textContent = `warp: ${s.art_warp_source}`;
-    this.warp.classList.toggle("fallback", s.art_warp_source === "fallback");
+    press(this.art, s.art);
+    press(this.autopilot, !!s.autopilot);
+    this.autopilot.hidden = !s.link && !s.autopilot;
+    paintLook(this.look, s);
+  }
+
+  protected frame(t: Telemetry) {
+    this.fps.textContent = `${t.fps.toFixed(0)} fps`;
+  }
+}
+
+const panelCss = sheet(`
+.pane { display: flex; flex-direction: column; gap: 0.7em; height: 100%; padding: 0.8em; line-height: 1.3; }
+.group { display: flex; flex-direction: column; gap: 0.7em; min-width: 0; }
+v1z-wave { --v1z-wave: 4.8em; }
+.row { gap: 0.4em; }
+.row > button, .row > select { flex: 1 1 0; min-width: 0; height: 2.5em; padding: 0 0.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row > select { padding: 0 0.6em; font-size: max(1em, var(--v1z-select, 0px)); height: 2.5rem; max-height: 2.5em; }
+.row svg { width: 1.6em; height: 1.6em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+.row > .wide { flex-grow: 1.8; }
+.faders .label { width: 3em; }
+.colors > button { height: 2.1em; border-radius: 1em; }
+.colors > button i { display: block; width: 1.3em; height: 1.3em; margin: auto; border-radius: 50%; background: conic-gradient(var(--swatch)); }
+.foot { margin-top: auto; display: flex; flex-direction: column; gap: 0.5em; }
+.status { display: flex; align-items: center; gap: 0.6em; color: var(--dim); font-size: 0.9em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.status .host { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.status button { height: 2em; }
+.dot { width: 0.6em; height: 0.6em; border-radius: 50%; background: var(--error); flex: none; }
+.dot.on { background: #5be08a; }
+.log { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; font: 0.8em/1.4 var(--mono); }
+.log div { flex: none; overflow-wrap: anywhere; }
+.log time { color: var(--dim); }
+.log .warn { color: var(--warn); }
+.log .error { color: var(--error); }
+${faderCss}
+:host([shape=display]) .pane { border-left: 1px solid var(--line); background: var(--glass); }
+
+:host([shape=remote]) {
+  --v1z-select: 16px;
+  --tall: 100vh;
+  --edges: env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px);
+  height: var(--tall);
+  max-width: 560px; margin: 0 auto;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  font-size: min(18px, (var(--tall) - (var(--edges))) / 45, 100vw / 23);
+}
+@supports (height: 100dvh) { :host([shape=remote]) { --tall: 100dvh; } }
+@media (orientation: landscape) and (max-height: 500px) {
+  :host([shape=remote]) { max-width: none; font-size: min(18px, (var(--tall) - (var(--edges))) / 26, 100vw / 46); }
+  :host([shape=remote]) .pane:not(.open) { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto; column-gap: 1.4em; }
+  :host([shape=remote]) .adjust { grid-column: 2; grid-row: 1 / 3; }
+  :host([shape=remote]) .foot { grid-column: 1; grid-row: 2; }
+}
+`);
+
+export class Panel extends Bound {
+  static observedAttributes = ["shape", "engine"];
+
+  private cards = child<Cards>("v1z-cards", { stacked: "" });
+  private presets = button("Presets", "Presets", () => this.pickerEl?.toggle());
+  private art = button("Art", "Show artwork", () => this.send({ action: "art.enabled", value: !this.ctl?.state.art }));
+  private follow = button("Cover", "Show the cover of what's playing", () => this.send({ action: "art.follow", value: !this.ctl?.state.art_follow }));
+  private nextArt = button("Next art", "Next artwork", () => this.send({ action: "art.next" }));
+  private autopilot = button("Autopilot", "Change the preset and the look on cue points", () => this.send({ action: "autopilot", value: !this.ctl?.state.autopilot }));
+  private auto = button("Auto", "Switch presets on their own", () => this.send({ action: "preset.auto", value: !this.ctl?.state.auto_switch }));
+  private web = button("Web", "Web layers", () => this.send({ action: "web.enabled", value: !this.ctl?.state.web }));
+  private look = lookOf((a) => this.send(a));
+  private grade = fader("Color", 0, (v) => this.send({ action: "art.grade", value: v }));
+  private opacity = fader("HUD", 0.1, (v) => this.send({ action: "hud.opacity", value: v }));
+  private colors = el("div", { className: "row colors", role: "group", ariaLabel: "Color" });
+  private effect = el("select", { ariaLabel: "Effect", title: "Artwork effect" }, ...EFFECTS.map((fx) => el("option", { value: fx, textContent: fx === ArtEffect.None ? "No effect" : EFFECT_LABELS[fx] })));
+  private source = el("select", { ariaLabel: "Audio source", title: "Audio source" });
+  private modes = MODES.map((m) => button(m[0].toUpperCase() + m.slice(1), `${m} HUD`, () => this.send({ action: "hud.mode", value: m })));
+  private qr = button("QR", "Show the QR code on the screen", () => this.send({ action: "hud.qr", value: !this.ctl?.state.qr }));
+  private dot = el("span", { className: "dot" });
+  private host = el("span", { className: "host" });
+  private fps = el("span");
+  private more = button("Log", "Latest log messages", () => this.open(!this.pane.classList.contains("open")));
+  private play: HTMLElement;
+  private adjust: HTMLElement;
+  private log = el("div", { className: "log", hidden: true });
+  private pane: HTMLElement;
+  private pickerEl?: PresetPicker;
+  private palettes = "";
+  private sources = "";
+
+  constructor() {
+    super(panelCss);
+    const { viz, art, warp } = this.look;
+    this.presets.className = "wide";
+    this.autopilot.className = "wide";
+    this.play = el(
+      "div",
+      { className: "group" },
+      this.cards,
+      child("v1z-wave"),
+      el(
+        "div",
+        { className: "row" },
+        iconButton(ICONS.prev, "Previous preset", () => this.send({ action: "preset.prev" })),
+        this.presets,
+        iconButton(ICONS.random, "Random preset", () => this.send({ action: "preset.random" })),
+        iconButton(ICONS.next, "Next preset", () => this.send({ action: "preset.next" })),
+      ),
+      el("div", { className: "row" }, this.art, this.follow, this.nextArt, this.web, this.auto, this.autopilot),
+    );
+    this.adjust = el(
+      "div",
+      { className: "group adjust" },
+      el("div", { className: "faders" }, viz.root, art.root, warp.root, this.grade.root, this.opacity.root),
+      this.colors,
+      el("div", { className: "row" }, this.effect, this.source),
+    );
+    const foot = el("div", { className: "foot" }, el("div", { className: "row modes" }, ...this.modes, this.qr), el("div", { className: "status" }, this.dot, this.host, this.fps, this.more));
+    this.pane = el("aside", { className: "pane" }, this.play, this.adjust, this.log, foot);
+    this.root.append(this.pane);
+    this.effect.addEventListener("change", () => this.send({ action: "art.effect", value: this.effect.value as ArtEffect }));
+    this.source.addEventListener("change", () => this.send({ action: "audio.source", value: this.source.value }));
+  }
+
+  set picker(p: PresetPicker) {
+    this.pickerEl = p;
+    p.addEventListener("pick", (e) => this.send({ action: "preset.load", value: (e as CustomEvent<string>).detail }));
+    this.paint();
+  }
+
+  attributeChangedCallback() {
+    this.paint();
+  }
+
+  private open(on: boolean) {
+    this.pane.classList.toggle("open", on);
+    this.play.hidden = this.adjust.hidden = on;
+    this.log.hidden = !on;
+    press(this.more, on);
+    this.paintLog();
+  }
+
+  private paintLog() {
+    if (this.log.hidden) return;
+    const lines = (this.ctl?.logs ?? []).slice(-LOG_LINES);
+    this.log.replaceChildren(...lines.map((l) => el("div", { className: l.level }, el("time", { textContent: `${clock(l.time * 1000).slice(0, -2)} ` }), l.text)));
+  }
+
+  protected paint() {
+    const s = this.ctl?.state;
+    if (!s) return;
+    this.paintLog();
+    this.presets.hidden = !this.pickerEl;
+    if (this.pickerEl) {
+      this.pickerEl.preset = presetName(s);
+      if (this.pickerEl.library) this.cards.library = this.pickerEl.library.base;
+    }
+    const covers = !!(s.link || s.now.art);
+    this.follow.hidden = !covers;
+    this.nextArt.hidden = s.art_images <= 1 || (s.art_follow && !!s.now.art);
+    this.web.hidden = s.web_layers <= 0;
+    this.auto.hidden = s.switch_seconds <= 0;
+    this.autopilot.hidden = !s.link && !s.autopilot;
+    press(this.art, s.art);
+    press(this.follow, s.art_follow);
+    press(this.web, s.web);
+    press(this.auto, s.auto_switch);
+    press(this.autopilot, !!s.autopilot);
+    paintLook(this.look, s);
     this.grade.set(s.art_grade);
-    this.opacity.set(s.hud_opacity);
+    this.opacity.set(s.hud_opacity || 1);
+    this.paintColors(s);
+    this.effect.hidden = !s.art;
+    this.effect.value = s.art_effect;
+    this.paintSources(s);
+    MODES.forEach((m, i) => press(this.modes[i], s.mode === m));
+    this.qr.hidden = typeof s.qr !== "boolean";
+    press(this.qr, !!s.qr);
+    this.dot.classList.toggle("on", this.ctl?.connected ?? true);
+    this.host.textContent = s.host || (this.getAttribute("engine") ?? s.engine);
+  }
+
+  protected frame(t: Telemetry) {
+    this.fps.textContent = `${t.fps.toFixed(0)} fps`;
+  }
+
+  private paintColors(s: Readonly<State>) {
+    const key = s.palettes.map((p) => p.name).join();
+    this.colors.hidden = !s.palettes.length;
+    if (key !== this.palettes) {
+      this.palettes = key;
+      const pick = (name: string) => () => {
+        this.send({ action: "art.palette", value: name });
+        if (!this.ctl?.state.art_grade) this.send({ action: "art.grade", value: DEFAULT_GRADE });
+      };
+      const chips = s.palettes.map((p) => {
+        const b = button("", p.name, pick(p.name));
+        const dot = el("i");
+        dot.style.setProperty("--swatch", [...p.colors.slice(1), p.colors[1]].join(", "));
+        b.append(dot);
+        return b;
+      });
+      this.colors.replaceChildren(button("Art", "Colors of the artwork", pick("")), ...chips);
+    }
+    const chosen = ["", ...s.palettes.map((p) => p.name)].indexOf(s.art_palette);
+    [...this.colors.children].forEach((b, i) => press(b as HTMLElement, i === chosen && s.art_grade > 0));
+  }
+
+  private paintSources(s: Readonly<State>) {
+    this.source.hidden = !s.audio_sources.length;
+    const key = s.audio_sources.map((a) => `${a.id}=${a.name}`).join("|");
+    if (key !== this.sources) {
+      this.sources = key;
+      this.source.replaceChildren(...s.audio_sources.map((a) => el("option", { value: a.id, textContent: a.name })));
+    }
+    this.source.value = s.audio_source;
   }
 }
 
 for (const [tag, ctor] of [
-  ["v1z-modes", Modes],
   ["v1z-join", Join],
   ["v1z-strip", Strip],
   ["v1z-panel", Panel],
@@ -239,7 +379,6 @@ for (const [tag, ctor] of [
 
 declare global {
   interface HTMLElementTagNameMap {
-    "v1z-modes": Modes;
     "v1z-join": Join;
     "v1z-strip": Strip;
     "v1z-panel": Panel;

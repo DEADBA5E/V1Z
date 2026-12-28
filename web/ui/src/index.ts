@@ -1,12 +1,14 @@
+export * from "./autopilot";
+export * from "./cards";
 export * from "./controller";
 export * from "./hud";
 export * from "./library";
-export * from "./logs";
 export * from "./now";
 export * from "./panel";
 export * from "./picker";
 export * from "./rotation";
-export * from "./stats";
+export * from "./scope";
 export * from "./telemetry";
+export * from "./wave";
 export { ArtEffect, HudMode, Level } from "./gen/protocol";
 export type { Action, AudioSource, LogLine, Palette, State, Telemetry } from "./gen/protocol";

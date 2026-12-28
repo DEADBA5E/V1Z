@@ -1,4 +1,5 @@
 use crate::art::ArtCache;
+use crate::autopilot::Autopilot;
 use crate::protocol::{Action, AudioWindow, Level, LogLine, ServerMessage, State, Telemetry, patch};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, mpsc};
@@ -16,6 +17,7 @@ pub struct Hub {
     actions: Mutex<mpsc::Sender<Action>>,
     start: Instant,
     art: ArtCache,
+    autopilot: Mutex<Autopilot>,
     followed: Mutex<Option<Arc<render::art::Image>>>,
 }
 
@@ -31,6 +33,7 @@ impl Hub {
             actions: Mutex::new(tx),
             start: Instant::now(),
             art: ArtCache::default(),
+            autopilot: Mutex::default(),
             followed: Mutex::default(),
         });
         (hub, rx)
@@ -93,6 +96,30 @@ impl Hub {
 
     pub fn act(&self, action: Action) {
         let _ = self.actions.lock().unwrap().send(action);
+    }
+
+    pub fn set_autopilot(&self, on: bool) {
+        let mut autopilot = self.autopilot.lock().unwrap();
+        let mut auto = None;
+        self.update(|s| auto = autopilot.set(on, s));
+        if let Some(auto) = auto {
+            self.act(Action::PresetAuto(auto));
+        }
+    }
+
+    pub fn cue(&self, name: String) {
+        let mut autopilot = self.autopilot.lock().unwrap();
+        if self.state().autopilot {
+            autopilot.hit(name, Instant::now());
+        }
+    }
+
+    pub fn fly(&self) -> bool {
+        let mut autopilot = self.autopilot.lock().unwrap();
+        let Some(name) = autopilot.take(Instant::now()) else { return false };
+        self.update(|s| autopilot.mix(s));
+        self.log("autopilot", Level::Info, format!("cue {name}"));
+        true
     }
 
     pub fn art(&self) -> &ArtCache {
