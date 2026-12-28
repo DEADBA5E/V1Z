@@ -45,6 +45,7 @@ public class MainActivity extends NativeActivity {
         try {
             Os.setenv("TMPDIR", getCacheDir().getPath(), true);
             Os.setenv("V1Z_LIBS", getApplicationInfo().nativeLibraryDir, true);
+            Os.setenv("V1Z_REFRESH", Float.toString(getWindowManager().getDefaultDisplay().getRefreshRate()), true);
             Os.setenv("V1Z_NAME", name == null ? android.os.Build.MODEL : name, true);
         } catch (ErrnoException e) {
             throw new IllegalStateException(e);

@@ -4,7 +4,6 @@ mod bench;
 mod bundle;
 mod link;
 mod memory;
-mod pace;
 mod show;
 
 use android_activity::input::{InputEvent, KeyAction, Keycode};
@@ -15,7 +14,7 @@ use show::Show;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-const REFRESH_MHZ: u32 = 60_000;
+const REFRESH_HZ: f32 = 60.0;
 const OUTPUT: (u32, u32) = (1280, 720);
 const POLL_UNPACKING: Duration = Duration::from_millis(50);
 const SCENE: (u32, u32) = (960, 540);
@@ -38,6 +37,11 @@ fn property(name: &str) -> Option<String> {
     let mut buf = [0u8; libc::PROP_VALUE_MAX as usize];
     let n = unsafe { libc::__system_property_get(name.as_ptr(), buf.as_mut_ptr().cast()) };
     (n > 0).then(|| String::from_utf8_lossy(&buf[..n as usize]).into_owned())
+}
+
+fn refresh_mhz() -> u32 {
+    let hz = std::env::var("V1Z_REFRESH").ok().and_then(|hz| hz.parse().ok()).filter(|hz| (10.0..=1000.0).contains(hz)).unwrap_or(REFRESH_HZ);
+    (hz * 1000.0).round() as u32
 }
 
 fn size_property(name: &str) -> Option<(u32, u32)> {
@@ -79,9 +83,9 @@ impl Host {
             None => {
                 let Some(unpacking) = self.unpacking.take() else { return Ok(()) };
                 let files = unpacking.join().map_err(|_| anyhow::anyhow!("unpacking panicked"))??;
-                let target = Target::Window { instance: self.instance.clone(), surface, refresh_mhz: REFRESH_MHZ };
+                let target = Target::Window { instance: self.instance.clone(), surface, refresh_mhz: refresh_mhz() };
                 let comp = Compositor::new(Options { target, size, scene_size: size_property("debug.v1z.scene").unwrap_or(SCENE), frame_latency: 2, grade_table: true })?;
-                eprintln!("v1z: output {}x{}, scene {:?}", size.0, size.1, comp.scene_size());
+                eprintln!("v1z: output {}x{} at {:.2} Hz, scene {:?}", size.0, size.1, 1000.0 / comp.period_ms(), comp.scene_size());
                 let show = Show::new(&comp, &files)?;
                 self.stage = Some((comp, show));
             }
@@ -123,7 +127,7 @@ fn run(app: &AndroidApp) -> anyhow::Result<()> {
     let unpacker = app.clone();
     host.unpacking = Some(std::thread::spawn(move || bundle::unpack(&unpacker)));
     loop {
-        let (mut created, mut resized, mut quit) = (false, false, false);
+        let (mut created, mut quit) = (false, false);
         let wait = match (host.visible, &host.unpacking) {
             (true, _) => Some(Duration::ZERO),
             (false, Some(_)) => Some(POLL_UNPACKING),
@@ -134,7 +138,6 @@ fn run(app: &AndroidApp) -> anyhow::Result<()> {
                 match event {
                     MainEvent::InitWindow { .. } => created = true,
                     MainEvent::TerminateWindow { .. } => host.hide(),
-                    MainEvent::WindowResized { .. } => resized = true,
                     MainEvent::Stop | MainEvent::Destroy => quit = true,
                     _ => {}
                 }
@@ -150,11 +153,7 @@ fn run(app: &AndroidApp) -> anyhow::Result<()> {
         if !host.visible {
             continue;
         }
-        let window = app.native_window();
         let Some((comp, show)) = &mut host.stage else { continue };
-        if let Some(w) = window.filter(|_| resized) {
-            comp.resize(w.width() as u32, w.height() as u32);
-        }
         show.frame(comp)?;
     }
 }

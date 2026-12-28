@@ -1,20 +1,20 @@
 use crate::bench::Bench;
 use crate::bundle::Files;
 use crate::link::Link;
-use crate::pace::Pace;
-use hud::{Action, HudMode, Hub, Level, Meter, Rotation, Sound};
+use hud::{Action, HudMode, Hub, Level, Meter, Pace, Rotation, Sound};
 use milkdrop::presets::Library;
 use milkdrop::{Config, Milkdrop};
 use render::{Compositor, FrameInfo, Gpu, Scene};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const BLEND: f32 = 2.7;
 const HISTORY: usize = 64;
 const MESH: u32 = 32;
+const REDUCED: f32 = 2.0 / 3.0;
 const SKIP: [&str; 5] = ["strobe", "empty", "broken", "transition", "slow"];
 const SWITCH_SECONDS: f32 = 30.0;
 
@@ -54,7 +54,7 @@ fn library(files: &Files, tags: &HashMap<String, Vec<String>>, seed: u64) -> any
     let mut library = Library::scan(&files.presets, seed);
     anyhow::ensure!(!library.presets.is_empty(), "no presets in {}", files.presets.display());
     library.tag(tags, &SKIP.map(String::from));
-    for name in std::fs::read_to_string(&files.slow).unwrap_or_default().lines() {
+    for name in std::fs::read_to_string(&files.skipped).unwrap_or_default().lines() {
         if let Some(path) = library.find(name).map(Path::to_path_buf) {
             library.avoid(&path);
         }
@@ -65,14 +65,16 @@ fn library(files: &Files, tags: &HashMap<String, Vec<String>>, seed: u64) -> any
 pub struct Show {
     bench: Option<Bench>,
     followed: Option<PathBuf>,
+    heavy: HashSet<PathBuf>,
     history: Vec<PathBuf>,
     library: Library,
     link: Link,
     meter: Meter,
     pace: Pace,
+    output: (u32, u32),
     palette: String,
     rotation: Rotation,
-    slow: PathBuf,
+    skipped: PathBuf,
     stage: Stage,
 }
 
@@ -92,9 +94,8 @@ impl Show {
         let log = hub.clone();
         md.set_log(move |m| log.log("milkdrop", Level::Warn, m));
         hub.log("v1z", Level::Info, format!("{} presets, skipping {}", library.presets.len(), library.avoided()));
-        let ((ow, oh), presets) = (comp.size(), library.presets.len() as u32);
+        let presets = library.presets.len() as u32;
         hub.update(|s| {
-            s.output = format!("{ow}x{oh} · scene {width}x{height}");
             s.presets = presets;
             s.auto_switch = true;
             s.switch_seconds = SWITCH_SECONDS;
@@ -102,14 +103,16 @@ impl Show {
         let mut show = Self {
             bench,
             followed: None,
+            heavy: HashSet::new(),
             history: vec![],
             library,
             link,
             meter: Meter::default(),
-            pace: Pace::new(),
+            pace: Pace::new(Duration::from_secs_f64(comp.period_ms() / 1000.0), Instant::now()),
+            output: comp.size(),
             palette: String::new(),
             rotation: Rotation::new(SWITCH_SECONDS, Instant::now()),
-            slow: files.slow.clone(),
+            skipped: files.skipped.clone(),
             stage: Stage { hub, md, warp: vec![] },
         };
         show.advance(false, 0.0);
@@ -123,10 +126,12 @@ impl Show {
     fn load(&mut self, path: &Path, blend: f32) -> bool {
         let start = Instant::now();
         self.rotation.switched(start);
-        self.pace = Pace::new();
         let name = self.library.name(path);
-        match self.stage.md.load(path, blend) {
+        let loaded = self.stage.md.load(path, blend);
+        self.pace.restart(Instant::now());
+        match loaded {
             Ok(()) => {
+                self.set_reduced(self.heavy.contains(path));
                 self.hub().log("milkdrop", Level::Info, format!("{name} ({:.0} ms)", start.elapsed().as_secs_f32() * 1000.0));
                 self.hub().update(|s| s.preset = name.clone());
                 if let Some(b) = &mut self.bench {
@@ -173,18 +178,39 @@ impl Show {
         }
     }
 
-    fn drop_slow(&mut self) -> anyhow::Result<()> {
-        let Some(path) = self.history.pop() else { return Ok(()) };
+    fn set_reduced(&mut self, reduced: bool) {
+        let scale = if reduced { REDUCED } else { 1.0 };
+        self.stage.md.set_scale(scale);
+        let (w, h) = self.stage.md.size();
+        let side = |n: u32| (n as f32 * scale).round() as u32;
+        let output = self.output;
+        self.hub().update(|s| s.output = format!("{}x{} · scene {}x{}", output.0, output.1, side(w), side(h)));
+    }
+
+    fn too_slow(&mut self) {
+        let Some(path) = self.history.last().cloned() else { return };
         let name = self.library.name(&path);
+        if self.heavy.insert(path.clone()) {
+            self.hub().log("v1z", Level::Info, format!("drawing at a lower resolution: {name}"));
+            self.set_reduced(true);
+            self.pace.restart(Instant::now());
+            return;
+        }
+        if !self.rotation.auto {
+            return;
+        }
+        self.history.pop();
         self.hub().log("v1z", Level::Info, format!("too slow here, won't play again: {name}"));
         self.library.avoid(&path);
-        writeln!(std::fs::OpenOptions::new().create(true).append(true).open(&self.slow)?, "{name}")?;
+        let saved = std::fs::OpenOptions::new().create(true).append(true).open(&self.skipped).and_then(|mut f| writeln!(f, "{name}"));
+        if let Err(e) = saved {
+            self.hub().log("v1z", Level::Warn, format!("can't remember {name}: {e}"));
+        }
         self.next();
-        Ok(())
     }
 
     pub fn resume(&mut self) {
-        self.pace = Pace::new();
+        self.pace.restart(Instant::now());
     }
 
     fn set_auto(&mut self, on: bool) {
@@ -221,19 +247,18 @@ impl Show {
         }
     }
 
-    fn switch(&mut self, track: Option<&str>) -> anyhow::Result<()> {
+    fn switch(&mut self, track: Option<&str>) {
         let before = self.rotation.on_track();
         let due = self.rotation.due(Instant::now(), track);
         let on_track = self.rotation.on_track();
         if on_track != before {
             self.hub().update(|s| s.switch_on_track = on_track);
         }
-        if self.pace.too_slow() && self.rotation.auto {
-            self.drop_slow()?;
+        if self.pace.too_slow(Instant::now()) {
+            self.too_slow();
         } else if due {
             self.next();
         }
-        Ok(())
     }
 
     fn follow(&mut self, comp: &mut Compositor, state: &hud::State) {
@@ -273,8 +298,8 @@ impl Show {
                 }
             }
             None => {
-                self.switch(hud::track_key(&state.now).as_deref())?;
-                self.pace.wait();
+                self.switch(hud::track_key(&state.now).as_deref());
+                std::thread::sleep(self.pace.wait(Instant::now()));
             }
         }
         Ok(())

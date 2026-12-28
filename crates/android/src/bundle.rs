@@ -8,7 +8,7 @@ use std::time::Instant;
 pub struct Files {
     pub presets: PathBuf,
     pub root: PathBuf,
-    pub slow: PathBuf,
+    pub skipped: PathBuf,
 }
 
 pub fn unpack(app: &AndroidApp) -> anyhow::Result<Files> {
@@ -26,5 +26,5 @@ pub fn unpack(app: &AndroidApp) -> anyhow::Result<Files> {
         eprintln!("v1z: unpacked presets in {:.1} s", start.elapsed().as_secs_f32());
     }
     let pushed = app.external_data_path().map(|p| p.join("presets")).filter(|p| p.is_dir());
-    Ok(Files { presets: pushed.unwrap_or_else(|| dir.join("presets")), root: dir, slow: base.join("slow.txt") })
+    Ok(Files { presets: pushed.unwrap_or_else(|| dir.join("presets")), root: dir, skipped: base.join("skipped.txt") })
 }

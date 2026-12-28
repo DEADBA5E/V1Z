@@ -62,6 +62,7 @@ pub struct Texture {
     format_id: u32,
     dim3: bool,
     auto_mips: bool,
+    rendered: Option<(u32, u32)>,
     serial: u64,
 }
 
@@ -144,6 +145,11 @@ fn worker(shared: Arc<Shared>, jobs: mpsc::Receiver<Job>, done: mpsc::Sender<Don
     }
 }
 
+fn scaled((width, height): (u32, u32), scale: f32) -> (u32, u32) {
+    let side = |n: u32| ((n as f32 * scale).round() as u32).max(1);
+    (side(width), side(height))
+}
+
 #[derive(Default)]
 struct Bound {
     pipeline: Option<usize>,
@@ -170,6 +176,7 @@ pub struct D3d9Gpu {
     alias: HashMap<u32, u32>,
     groups: HashMap<Vec<u64>, Arc<wgpu::BindGroup>>,
     samplers: HashMap<u32, (wgpu::Sampler, u64)>,
+    scale: f32,
     pub stats: Stats,
     ring: wgpu::Buffer,
     staging: Vec<u8>,
@@ -190,7 +197,7 @@ pub struct D3d9Gpu {
     pass_pipeline: Option<Arc<Pipeline>>,
     pass_group: Option<Arc<wgpu::BindGroup>>,
     bound: Bound,
-    mips: HashMap<wgpu::TextureFormat, (wgpu::RenderPipeline, wgpu::Sampler)>,
+    copies: HashMap<wgpu::TextureFormat, (wgpu::RenderPipeline, wgpu::Sampler)>,
     uniform_align: usize,
     pub taps: Option<Vec<Tap>>,
     pub log: Box<dyn FnMut(String) + Send>,
@@ -283,6 +290,7 @@ impl D3d9Gpu {
             alias: HashMap::new(),
             groups: HashMap::new(),
             samplers: HashMap::new(),
+            scale: 1.0,
             stats: Stats::default(),
             ring,
             staging: vec![0; RING_SIZE],
@@ -303,7 +311,7 @@ impl D3d9Gpu {
             pass_pipeline: None,
             pass_group: None,
             bound: Bound::default(),
-            mips: HashMap::new(),
+            copies: HashMap::new(),
             uniform_align,
             taps: None,
             log: Box::new(|s| eprintln!("milkdrop: {s}")),
@@ -319,6 +327,8 @@ impl D3d9Gpu {
     pub fn texture(&mut self, id: u32, width: u32, height: u32, depth: u32, levels: u32, d3d_format: u32, render_target: bool, auto_mips: bool) {
         let (fmt, format_id) = format(d3d_format);
         let dim3 = depth > 1;
+        let rendered = (render_target && !dim3 && levels <= 1).then_some((width, height));
+        let (width, height) = rendered.map_or((width, height), |size| scaled(size, self.scale));
         let mut usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC;
         if !dim3 {
             usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
@@ -337,11 +347,47 @@ impl D3d9Gpu {
         let view = tex.create_view(&Default::default());
         let target = (!dim3).then(|| tex.create_view(&wgpu::TextureViewDescriptor { base_mip_level: 0, mip_level_count: Some(1), ..Default::default() }));
         let serial = self.next_serial();
-        self.textures.insert(id, Texture { tex, view, target, levels: levels.max(1), format_id, dim3, auto_mips, serial });
+        self.textures.insert(id, Texture { tex, view, target, levels: levels.max(1), format_id, dim3, auto_mips, rendered, serial });
         self.groups.clear();
         if render_target {
             self.clear(id, 0xFF00_0000);
         }
+    }
+
+    pub fn set_scale(&mut self, scale: f32) {
+        if scale == self.scale {
+            return;
+        }
+        self.scale = scale;
+        self.flush();
+        let rendered: Vec<(u32, (u32, u32))> = self.textures.iter().filter_map(|(id, t)| Some((*id, t.rendered?))).collect();
+        for (id, size) in rendered {
+            self.resize_target(id, scaled(size, scale));
+        }
+        self.groups.clear();
+    }
+
+    fn resize_target(&mut self, id: u32, (width, height): (u32, u32)) {
+        let serial = self.next_serial();
+        let old = &self.textures[&id];
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d3d9"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: old.tex.format(),
+            usage: old.tex.usage(),
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = tex.create_view(&Default::default());
+        let from = old.view.clone();
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.copy(&mut enc, tex.format(), &from, &view);
+        self.queue.submit([enc.finish()]);
+        let t = self.textures.get_mut(&id).unwrap();
+        (t.target, t.tex, t.view, t.serial) = (Some(view.clone()), tex, view, serial);
     }
 
     pub fn flush(&mut self) {
@@ -386,6 +432,13 @@ impl D3d9Gpu {
     #[allow(clippy::too_many_arguments)]
     pub fn upload(&mut self, id: u32, level: u32, data: &[u8], bytes_per_row: u32, width: u32, height: u32, depth: u32) {
         self.flush();
+        if let Some(t) = self.textures.get_mut(&id)
+            && let Some(size) = t.rendered.take()
+            && size != (t.tex.width(), t.tex.height())
+        {
+            self.resize_target(id, size);
+            self.groups.clear();
+        }
         let Some(t) = self.textures.get(&id) else { return };
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: &t.tex, mip_level: level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
@@ -400,12 +453,21 @@ impl D3d9Gpu {
 
     fn generate_mips(&mut self, id: u32) {
         let t = &self.textures[&id];
-        let format = t.tex.format();
+        let (tex, levels) = (t.tex.clone(), t.levels);
+        let mip = |l: u32| tex.create_view(&wgpu::TextureViewDescriptor { base_mip_level: l, mip_level_count: Some(1), ..Default::default() });
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        for level in 1..levels {
+            self.copy(&mut enc, tex.format(), &mip(level - 1), &mip(level));
+        }
+        self.queue.submit([enc.finish()]);
+    }
+
+    fn copy(&mut self, enc: &mut wgpu::CommandEncoder, format: wgpu::TextureFormat, from: &wgpu::TextureView, to: &wgpu::TextureView) {
         let device = &self.device;
-        let (pipeline, sampler) = self.mips.entry(format).or_insert_with(|| {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("d3d9-mips"), source: wgpu::ShaderSource::Wgsl(wgsl::MIPS.into()) });
+        let (pipeline, sampler) = self.copies.entry(format).or_insert_with(|| {
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("d3d9-copy"), source: wgpu::ShaderSource::Wgsl(wgsl::COPY.into()) });
             let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("d3d9-mips"),
+                label: Some("d3d9-copy"),
                 layout: None,
                 vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
                 primitive: Default::default(),
@@ -423,35 +485,27 @@ impl D3d9Gpu {
             let sampler = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
             (pipeline, sampler)
         });
-        let mut enc = device.create_command_encoder(&Default::default());
-        for level in 1..t.levels {
-            let mip = |l: u32| t.tex.create_view(&wgpu::TextureViewDescriptor { base_mip_level: l, mip_level_count: Some(1), ..Default::default() });
-            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &pipeline.get_bind_group_layout(0),
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&mip(level - 1)) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-                ],
-            });
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("d3d9-mip"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &mip(level),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.draw(0..3, 0..1);
-        }
-        self.queue.submit([enc.finish()]);
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(from) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) }],
+        });
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("d3d9-copy"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: to,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     pub fn shader(&mut self, id: u32, spirv: &[u8], inputs: [u32; 4]) -> bool {
@@ -743,7 +797,10 @@ impl D3d9Gpu {
         if d.vertex_count == 0 || d.stride == 0 {
             return;
         }
-        let Some((format, format_id)) = self.textures.get(&d.target).map(|t| (t.tex.format(), t.format_id)) else { return };
+        let Some(target) = self.textures.get(&d.target) else { return };
+        let (format, format_id) = (target.tex.format(), target.format_id);
+        let (sx, sy) = target.rendered.map_or((1.0, 1.0), |(w, h)| (target.tex.width() as f32 / w as f32, target.tex.height() as f32 / h as f32));
+        let viewport = [d.viewport[0] * sx, d.viewport[1] * sy, d.viewport[2] * sx, d.viewport[3] * sy];
         let shader = self.alias.get(&d.shader).copied().unwrap_or(d.shader);
         let sh = if shader != 0 {
             match self.shader_ready(shader) {
@@ -822,7 +879,7 @@ impl D3d9Gpu {
             pass.set_bind_group(1, &self.uniform_group, &[uoffset as u32]);
             b.uniform = Some(uoffset);
         }
-        let vp = d.viewport;
+        let vp = viewport;
         if b.viewport != Some(vp) {
             pass.set_viewport(vp[0], vp[1], vp[2], vp[3], 0.0, 1.0);
             b.viewport = Some(vp);

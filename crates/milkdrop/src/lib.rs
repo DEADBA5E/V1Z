@@ -216,6 +216,11 @@ impl Milkdrop {
         self.gpu.stats
     }
 
+    pub fn set_scale(&mut self, scale: f32) {
+        self.gpu.set_scale(scale);
+        self.blit = None;
+    }
+
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
     }
@@ -227,8 +232,8 @@ impl Milkdrop {
     }
 
     pub fn read_rgb(&mut self, gpu: &render::Gpu) -> Vec<u8> {
-        let (w, h) = self.size();
         let tex = self.backbuffer().clone();
+        let (w, h) = (tex.width(), tex.height());
         let enc = gpu.device.create_command_encoder(&Default::default());
         let bgra = render::read_texture(gpu, enc, &tex, w, h);
         bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect()
