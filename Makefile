@@ -20,7 +20,7 @@ ALL      := backend
 endif
 
 V1Z_RS    := target/release/v1z
-L1NK_VERSION := v0.0.0-20261228023012-7367ccc1ab75
+L1NK_VERSION := v0.0.0-20261228035029-4886026cc19e
 L1NK_OS      ?= $(shell $(GO) env GOOS)
 L1NK_ARCH    ?= $(shell $(GO) env GOARCH)
 L1NK_OUT     ?= target/release

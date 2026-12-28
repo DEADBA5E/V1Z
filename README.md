@@ -183,7 +183,7 @@ Then, from the repo:
 cd web\hud; npm ci; npm run build; cd ..\..   # the HUD, embedded in the app
 cargo build --release -p v1z
 $env:CGO_ENABLED = 0; $env:GOBIN = "$PWD\target\release"   # the now-playing listener, needs Go
-go install github.com/DEADBA5E/L1NK/cmd/l1nk@v0.0.0-20261228023012-7367ccc1ab75
+go install github.com/DEADBA5E/L1NK/cmd/l1nk@v0.0.0-20261228035029-4886026cc19e
 target\release\v1z.exe --fullscreen          # presets from %APPDATA%\DEADCA7\CreamOfTheCrop\Presets
 $env:MILKDROP_PRESETS = "$env:APPDATA\DEADCA7\CreamOfTheCrop\Presets"; cargo test --release -p milkdrop
 ```
