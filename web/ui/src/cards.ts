@@ -1,5 +1,5 @@
 import { Bound, el, sheet } from "./dom";
-import { LIBRARY } from "./library";
+import { CUTS, LIBRARY } from "./library";
 import { type Card, cardsOf } from "./track";
 
 const css = sheet(`
@@ -33,6 +33,7 @@ export class Cards extends Bound {
   private grid = el("div", { className: "cards" });
   private slots: ReturnType<typeof slot>[] = [];
   private base = LIBRARY;
+  private cutBase = CUTS;
 
   constructor() {
     super(css);
@@ -44,12 +45,17 @@ export class Cards extends Bound {
     this.paint();
   }
 
+  set cuts(base: string) {
+    this.cutBase = base;
+    this.paint();
+  }
+
   attributeChangedCallback() {
     this.paint();
   }
 
   protected paint() {
-    if (this.ctl) this.show(cardsOf(this.ctl.state, this.base));
+    if (this.ctl) this.show(cardsOf(this.ctl.state, this.base, this.cutBase));
   }
 
   show(cards: Card[]) {

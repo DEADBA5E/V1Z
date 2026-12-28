@@ -1,6 +1,6 @@
 import "@fontsource-variable/inter";
 import "./play.css";
-import { Autopilot, DEFAULT_GRADE, EMPTY, type Hud, HudMode, Level, type Library, LocalController, Rotation, folderOf, nameOf, reduce } from "@v1z/ui";
+import { Autopilot, Bag, CUT_NAMES, CutLayer, cutLibrary, cutTitle, DEFAULT_CUT_OPACITY, DEFAULT_GRADE, EMPTY, type Hud, HudMode, Level, type Library, LocalController, type PresetPicker, Rotation, folderOf, nameOf, reduce } from "@v1z/ui";
 import { type Art, asPng, isImage, Playlist, thumbnail } from "./art";
 import { AudioInput, CHOOSE_FILES, FILE_SOURCE, TAB_SOURCE } from "./audio";
 import { type Bands, type Layer, parseLayers, Stack, type Stats } from "./layers";
@@ -19,6 +19,7 @@ const NOW_MS = 4000;
 const SWIPE_PX = 50;
 const SWITCH_SECONDS = 30;
 const TICK_MS = 1000;
+const CUT_PIXELS = 1920;
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 const play = $("[data-slot=play]");
@@ -27,7 +28,8 @@ const statusLine = $("[data-slot=status]");
 const now = $("[data-slot=now]");
 const hud = $<Hud>("[data-slot=hud]");
 const mini = $<Hud>("[data-slot=mini]");
-const picker = document.querySelector("v1z-picker")!;
+const picker = $<PresetPicker>("[data-slot=picker]");
+const cutPicker = $<PresetPicker>("[data-slot=cut-picker]");
 const scope = document.querySelector("v1z-scope")!;
 const playing = document.querySelector("v1z-now")!;
 const wave = document.querySelector("v1z-wave")!;
@@ -164,6 +166,8 @@ async function start() {
 function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnType<typeof layers>, query: URLSearchParams) {
   const leafIndex = new Map(lib.leaves.map((f, i) => [f.path, i]));
   picker.library = lib;
+  cutPicker.library = cutLibrary();
+  const bag = new Bag(CUT_NAMES);
   const audio = new AudioInput();
   const link = new Link();
   const playlist = new Playlist();
@@ -203,6 +207,8 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       palettes: renderer.palettes(),
       presets: lib.presets.length,
       switch_seconds: rotation.seconds,
+      cut_opacity: DEFAULT_CUT_OPACITY,
+      cuts: CUT_NAMES.length,
       web: web.visible(),
       web_layers: web.count,
     },
@@ -224,7 +230,20 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
           const on = action.value as boolean;
           c.update(autopilot.set(on, c.state));
           renderer.look(c.state);
+          if (on) nextCut();
+          else c.update({ cut: "" });
           if (c.state.auto_switch !== rotation.auto) c.send({ action: "preset.auto", value: c.state.auto_switch });
+        },
+        "cut.load": () => {
+          const cut = action.value as string;
+          if (cut && !bag.pick(cut)) return;
+          c.update({ cut, cut_opacity: c.state.cut_opacity || DEFAULT_CUT_OPACITY });
+          if (cut) announce(`Cuts/${cutTitle(cut)}`);
+          if (matchMedia("(max-width: 720px)").matches) cutPicker.close();
+        },
+        "cut.skip": () => {
+          bag.retire(action.value as string);
+          if (c.state.cut === action.value) c.update({ cut: "" });
         },
         "audio.source": () => chooseAudio(action.value as string),
         "hud.mode": () => MODES.includes(action.value as Mode) && setMode(action.value as Mode),
@@ -364,6 +383,15 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   wave.controller = controller;
   renderer.audio = (n) => audio.window(n);
   renderer.onFrame = (t) => controller.publish(t);
+  new CutLayer(controller, {
+    fps: 60,
+    place: (canvas) => screen.append(canvas),
+    report: (text) => controller.log("cuts", Level.Warn, text),
+    size: () => {
+      const scale = Math.min(devicePixelRatio || 1, CUT_PIXELS / Math.max(screen.clientWidth, screen.clientHeight, 1));
+      return [Math.max(1, Math.round(screen.clientWidth * scale)), Math.max(1, Math.round(screen.clientHeight * scale))];
+    },
+  });
   audio.onChange = () => {
     controller.update({ audio: audio.label, audio_source: audio.source, audio_sources: audio.sources, now: nowPlaying() });
     showArt();
@@ -409,8 +437,13 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     if (!known.has(preset) || !(await renderer.load(preset))) return;
     rotation.switched(performance.now());
     controller.update({ preset });
+    if (controller.state.autopilot) nextCut();
     announce(preset);
     history.replaceState(null, "", `#${preset.split("/").map(encodeURIComponent).join("/")}`);
+  };
+  const nextCut = () => {
+    const cut = bag.deal(controller.state.cut);
+    if (cut) controller.update({ cut });
   };
   const random = () => go(lib.presets[Math.floor(Math.random() * lib.presets.length)]);
   const step = (by: number) => {
@@ -463,6 +496,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     if (e.key === "Escape") {
       if (!pair.hidden) togglePair(false);
       else if (picker.isOpen) picker.close();
+      else cutPicker.close();
       return;
     }
     if (typing) return;
@@ -473,6 +507,8 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       ArrowDown: () => jump(1),
       " ": random,
       p: () => picker.toggle(),
+      c: () => cutPicker.toggle(),
+      v: () => controller.send({ action: "cut.load", value: bag.deal(controller.state.cut) ?? "" }),
       f: fullscreen,
       h: cycle,
       l: () => controller.send({ action: "web.enabled", value: !controller.state.web }),
@@ -501,6 +537,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) void step(dx < 0 ? 1 : -1);
     else if (-dy > SWIPE_PX) picker.open();
     else if (picker.isOpen) picker.close();
+    else if (cutPicker.isOpen) cutPicker.close();
     else if (mode() === "hidden") setMode("compact");
     else if (e.pointerType !== "mouse") {
       wake();

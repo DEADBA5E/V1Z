@@ -1,4 +1,4 @@
-import { type Controller, HudMode, loadLibrary, MODES, overlay, type Panel, type PresetPicker } from "@v1z/ui";
+import { type Controller, CutLayer, cutLibrary, HudMode, loadLibrary, MODES, overlay, type Panel, type PresetPicker } from "@v1z/ui";
 import { HubSocket, hubUrl, msgpack } from "./socket";
 import { onAudio, startViz, type VizView } from "./viz";
 import "./style.css";
@@ -40,9 +40,16 @@ loadLibrary(undefined, all).then(
   },
   () => {},
 );
-picker.addEventListener("pick", () => {
-  if (matchMedia("(max-width: 720px)").matches) picker.close();
-});
+const cutPicker = document.createElement("v1z-picker");
+cutPicker.setAttribute("noun", "cuts");
+cutPicker.library = cutLibrary();
+layout.append(cutPicker);
+(panel as Panel).cutPicker = cutPicker as PresetPicker;
+for (const p of [picker, cutPicker]) {
+  p.addEventListener("pick", () => {
+    if (matchMedia("(max-width: 720px)").matches) p.close();
+  });
+}
 
 const paint = () => {
   const mode = display ? conn.state.mode : HudMode.Full;
@@ -51,10 +58,19 @@ const paint = () => {
   panel.hidden = mode !== HudMode.Full;
   strip.hidden = mode !== HudMode.Compact;
   code.hidden = !conn.state.qr;
-  if (mode !== HudMode.Full && picker.isOpen) picker.close();
+  if (mode !== HudMode.Full) for (const p of [picker, cutPicker]) if (p.isOpen) p.close();
 };
 ctl.subscribe(paint);
 paint();
+
+if (view === "display") {
+  new CutLayer(conn, {
+    fps: 30,
+    place: (canvas) => root.prepend(canvas),
+    report: (text) => void fetch("/api/log", { body: JSON.stringify({ level: "warn", source: "cuts", text }), headers: { "content-type": "application/json" }, method: "POST" }),
+    size: () => [960, 540],
+  });
+}
 
 if (viz) {
   const canvas = document.createElement("canvas");

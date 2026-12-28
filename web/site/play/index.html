@@ -25,7 +25,7 @@
           </button>
         </v1z-hud>
       </div>
-      <v1z-hud class="hud" data-slot="hud" shape="float" picker="picker">
+      <v1z-hud class="hud" data-slot="hud" shape="float" picker="picker" cut-picker="cut-picker">
         <v1z-now slot="title"></v1z-now>
         <v1z-wave slot="title"></v1z-wave>
         <button type="button" slot="art" data-action="images" title="Add your own images">Add…</button>
@@ -41,6 +41,7 @@
         </button>
       </v1z-hud>
       <v1z-picker id="picker" data-slot="picker"></v1z-picker>
+      <v1z-picker id="cut-picker" data-slot="cut-picker" noun="cuts"></v1z-picker>
       <div class="pair" data-slot="pair" role="dialog" aria-label="Phone remote" hidden>
         <v1z-join data-slot="join" hidden></v1z-join>
         <p data-slot="pair-status">Opening a room…</p>

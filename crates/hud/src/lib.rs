@@ -1,5 +1,6 @@
 mod art;
 mod autopilot;
+mod cuts;
 mod files;
 mod hub;
 mod lead;
@@ -19,7 +20,8 @@ pub mod webview;
 pub use files::Files;
 pub use art::ArtCache;
 pub use autopilot::CUE_BLEND;
-pub use hub::{Hub, LOG_LINES};
+pub use cuts::Cuts;
+pub use hub::{CUT_OPACITY, Hub, LOG_LINES};
 pub use lead::Lead;
 pub use listener::Listener;
 pub use mdns::Mdns;

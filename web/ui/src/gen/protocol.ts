@@ -141,6 +141,9 @@ export interface State {
 	palettes: Palette[];
 	web: boolean;
 	web_layers: number;
+	cut: string;
+	cut_opacity: number;
+	cuts: number;
 	link: string;
 	decks: Deck[];
 	focus: number;
@@ -189,6 +192,9 @@ export type Action =
 	| { action: "art.next", value?: undefined }
 	| { action: "art.enabled", value: boolean }
 	| { action: "web.enabled", value: boolean }
+	| { action: "cut.load", value: string }
+	| { action: "cut.opacity", value: number }
+	| { action: "cut.skip", value: string }
 	| { action: "art.palette", value: string }
 	| { action: "art.follow", value: boolean }
 	| { action: "art.effect", value: ArtEffect }

@@ -157,6 +157,17 @@ switches the preset and changes the visuals' opacity, the artwork's opacity and
 the warp. Turning it off brings back your own settings. It needs tracks with cue
 points and a beat grid. /play has it too.
 
+Cuts are animations drawn over the visuals in time with the track: 45 of them, by
+csquared, on Android TV and in /play. Browse them with the Cuts button in the
+HUD, on the projector or a phone, and fade them with the Cuts slider. In /play, C
+opens the browser and V plays another. Autopilot plays a random one with each
+preset. They read the track's beats, cues and waveform from the deck; without a
+deck they follow the sound, at 120 BPM.
+
+Each cut is one file in `web/ui/cuts`, with a picture in `web/ui/cuts/thumbs`, and
+both apps play whatever is there. To bring them up to date, run `npm run cuts --
+<sync-the-cuts>/public` in `web/hud`.
+
 In /play, the phone button (or R) shows a QR code. Scanning it opens
 /remote on the phone, which controls that screen through a private room the
 site server relays. The room lasts while the page is open, and survives a

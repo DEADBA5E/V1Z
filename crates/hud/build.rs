@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     embed_assets();
+    list_cuts();
     if std::env::var("CARGO_FEATURE_WPE").is_ok() {
         build_webview();
     }
@@ -26,6 +27,17 @@ fn embed_assets() {
     }
     src.push_str("];\n");
     std::fs::write(out.join("assets.rs"), src).unwrap();
+}
+
+fn list_cuts() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/ui/cuts");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut files = vec![];
+    collect(&dir, &dir, &mut files);
+    let mut names: Vec<_> = files.iter().filter(|(f, _)| !f.contains('/')).filter_map(|(f, _)| f.strip_suffix(".js")).collect();
+    names.sort_unstable();
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    std::fs::write(out.join("cuts.rs"), format!("pub static CUTS: &[&str] = &{names:?};\n")).unwrap();
 }
 
 fn collect(root: &Path, dir: &Path, files: &mut Vec<(String, PathBuf)>) {

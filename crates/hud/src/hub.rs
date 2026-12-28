@@ -1,5 +1,6 @@
 use crate::art::ArtCache;
 use crate::autopilot::Autopilot;
+use crate::cuts::Cuts;
 use crate::lead::Lead;
 use crate::lights::Lights;
 use crate::protocol::{Action, AudioWindow, Level, LogLine, ServerMessage, State, Telemetry, patch};
@@ -20,10 +21,13 @@ pub struct Hub {
     start: Instant,
     art: ArtCache,
     autopilot: Mutex<Autopilot>,
+    cuts: Mutex<Cuts>,
     followed: Mutex<Option<Arc<render::art::Image>>>,
     lead: Mutex<Option<Lead>>,
     lights: Lights,
 }
+
+pub const CUT_OPACITY: f32 = 0.8;
 
 impl Hub {
     pub fn new(state: State) -> (Arc<Self>, mpsc::Receiver<Action>) {
@@ -38,6 +42,7 @@ impl Hub {
             start: Instant::now(),
             art: ArtCache::default(),
             autopilot: Mutex::default(),
+            cuts: Mutex::default(),
             followed: Mutex::default(),
             lead: Mutex::default(),
             lights: Lights::default(),
@@ -115,6 +120,55 @@ impl Hub {
         if let Some(auto) = auto {
             self.act(Action::PresetAuto(auto));
         }
+        drop(autopilot);
+        if on { self.next_cut() } else { self.update(|s| s.cut.clear()) }
+    }
+
+    pub fn set_cuts(&self, cuts: Cuts) {
+        let count = cuts.len() as u32;
+        *self.cuts.lock().unwrap() = cuts;
+        self.update(|s| s.cuts = count);
+    }
+
+    pub fn load_cut(&self, name: String) {
+        if name.is_empty() || self.cuts.lock().unwrap().pick(&name) {
+            self.update(|s| {
+                s.cut = name;
+                if s.cut_opacity == 0.0 {
+                    s.cut_opacity = CUT_OPACITY;
+                }
+            });
+        }
+    }
+
+    pub fn next_cut(&self) {
+        let showing = self.read(|s| s.cut.clone());
+        if let Some(name) = self.cuts.lock().unwrap().deal(&showing) {
+            self.update(|s| s.cut = name);
+        }
+    }
+
+    pub fn skip_cut(&self, name: &str) {
+        if !name.is_empty() && name == self.read(|s| s.cut.clone()) {
+            self.cuts.lock().unwrap().retire(name);
+            self.log("cuts", Level::Info, format!("won't play again unless picked: {name}"));
+            self.update(|s| s.cut.clear());
+        }
+    }
+
+    pub fn rest_cut(&self) -> bool {
+        let name = self.read(|s| s.cut.clone());
+        if name.is_empty() {
+            return false;
+        }
+        let out = self.cuts.lock().unwrap().strike(&name);
+        self.log("cuts", Level::Info, if out { format!("too slow here, won't play again unless picked: {name}") } else { format!("taking off a cut to keep up: {name}") });
+        self.update(|s| s.cut.clear());
+        true
+    }
+
+    pub fn forgive_cut(&self) {
+        self.cuts.lock().unwrap().forgive();
     }
 
     pub fn cue(&self, name: String) {
@@ -160,6 +214,7 @@ impl Hub {
         self.update(|s| s.preset = name);
         if self.read(|s| s.autopilot) {
             self.lights.advance(blend);
+            self.next_cut();
         }
     }
 

@@ -27,6 +27,7 @@ impl Link {
             viz_opacity: 1.0,
             art: true,
             art_opacity: 1.0,
+            cut_opacity: hud::CUT_OPACITY,
             art_warp: 0.8,
             art_grade: 0.72,
             art_follow: true,

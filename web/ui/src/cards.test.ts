@@ -14,3 +14,9 @@ test("a card for the track, then one for the preset", () => {
 test("no card without a track, and no image for a scene", () => {
   expect(cardsOf(state({ scene: "plasma" }))).toEqual([{ image: "", above: "MilkDrop", below: "plasma" }]);
 });
+
+test("a card for the cut while it shows", () => {
+  const cut = { preset: "Benjam - Timepiece.milk", cut: "14-e8" };
+  expect(cardsOf(state({ ...cut, cut_opacity: 0.8 })).at(-1)).toEqual({ image: expect.stringContaining("14-e8"), above: "Cut", below: "e8" });
+  expect(cardsOf(state({ ...cut, cut_opacity: 0 }))).toHaveLength(1);
+});
