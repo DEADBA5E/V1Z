@@ -234,8 +234,9 @@ pub async fn run(hub: Arc<Hub>, mut target: Target) {
                     hub.log("link", Level::Warn, why.as_str());
                     warned = why;
                 }
-                lost = false;
-                tokio::time::sleep(BACKOFF.1).await;
+                if !std::mem::take(&mut lost) {
+                    tokio::time::sleep(BACKOFF.1).await;
+                }
                 continue;
             }
         };

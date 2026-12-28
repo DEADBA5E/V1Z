@@ -16,7 +16,7 @@ function Stop-V1z {
 }
 
 function Allow-Remote {
-    Get-NetFirewallApplicationFilter | Where-Object { $_.Program -eq $exe } | Get-NetFirewallRule | Where-Object { $_.Action -eq "Block" } | Remove-NetFirewallRule
+    Get-NetFirewallApplicationFilter | Where-Object { $_.Program -in $exe, "$root\target\release\l1nk.exe" } | Get-NetFirewallRule | Where-Object { $_.Action -eq "Block" } | Remove-NetFirewallRule
     $rules = @{ "V1Z" = $exe; "V1Z L1NK" = "$root\target\release\l1nk.exe" }
     foreach ($name in $rules.Keys) {
         if (-not (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)) {
