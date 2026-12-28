@@ -254,10 +254,10 @@ impl Show {
         if on_track != before {
             self.hub().update(|s| s.switch_on_track = on_track);
         }
-        if self.pace.too_slow(Instant::now()) {
-            self.too_slow();
-        } else if due {
+        if due {
             self.next();
+        } else if self.pace.too_slow(Instant::now()) {
+            self.too_slow();
         }
     }
 
