@@ -1,0 +1,30 @@
+{
+  "base": "b549fa9652002d846d7210122318f32efde9a7f4",
+  "commit": "449126cca240cc6eacf94b7b73ba17888c36eb3d",
+  "cost_usd": 3.9306526999999996,
+  "findings": [
+    {
+      "file": "crates/hud/src/hub.rs",
+      "line": 161,
+      "message": "rest_cut only checks that `cut` is non-empty, but CutLayer draws nothing when `cut_opacity` is 0. With the Cuts slider at 0 and autopilot dealing a cut per preset, a freeze strikes the invisible cut and Show::froze returns before avoiding the preset, so freezing presets are never skipped. After three strikes, good cuts are retired. too_slow also wastes a round on it. Return false when cut_opacity is 0, and add a test.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/ui/src/cuts/reading.ts",
+      "line": 143,
+      "message": "BeatClock keeps `heard` from the start of the beat while paused, so when playback resumes within the same beat the elapsed time includes the whole pause. The clock jumps to the end of the beat and stays there until the next one, so the cut skips on every resume. Rebase `heard` when playing restarts; the pause test never resumes, so extend it.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/ui/src/picker.ts",
+      "line": 264,
+      "message": "The Cuts browser labels tiles with nameOf(p), so it shows raw file names such as `wol-r5-9-pascal-pyramid`, while the HUD, cards and /play announcement show cutTitle (`pascal pyramid`). Users see two different names for the same cut; use cutTitle for the tiles when the library is the cuts.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds 45 beat-synced animations over the visuals on Android TV and in /play, with a browser, fader and autopilot, and frees MilkDrop shaders and textures when presets leave. It is mostly sound, but on Android TV a cut faded to zero still takes the blame for slow or frozen presets.",
+  "tree": "367acb5d32c013f47de284ad37a01bcad5c461bf",
+  "version": 1
+}
