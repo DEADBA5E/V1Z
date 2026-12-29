@@ -69,11 +69,12 @@ out vec4 light;
 void main() {
   highp float d = length(vec2(max(abs(at.x) - span.x, 0.), at.y));
   float halo = max(0., 1. - d / span.y);
-  light = vec4(color * max(1. - smoothstep(radius - .75, radius + .75, d), halo * halo * ${HALO}), 1.);
+  vec3 lit = color * max(1. - smoothstep(radius - .75, radius + .75, d), halo * halo * ${HALO});
+  light = vec4(lit, max(lit.r, max(lit.g, lit.b)));
 }`;
 
 function open(canvas: HTMLCanvasElement, show: (stage: Stage) => void): Draw {
-  const gl = contextOf(canvas, false);
+  const gl = contextOf(canvas, true);
   const { program, set } = programOf(gl, VERTEX, FRAGMENT);
   gl.useProgram(program);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -84,7 +85,7 @@ function open(canvas: HTMLCanvasElement, show: (stage: Stage) => void): Draw {
   }
   gl.enable(gl.BLEND);
   gl.blendEquation(gl.MAX);
-  gl.clearColor(0, 0, 0, 1);
+  gl.clearColor(0, 0, 0, 0);
 
   let beams: number[] = [];
   const beam = ([ax, ay]: Point, [bx, by]: Point, c: Color, width: number) => void beams.push(ax, ay, bx, by, c[0], c[1], c[2], width);
