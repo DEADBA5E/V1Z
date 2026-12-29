@@ -749,6 +749,10 @@ impl ArtLayer {
         self.state.accents()
     }
 
+    pub fn palette(&self) -> Option<Palette> {
+        self.state.has_palette.then_some(self.state.current)
+    }
+
     pub fn set_palette(&mut self, palette: Option<Palette>) {
         self.state.set_named(palette);
     }

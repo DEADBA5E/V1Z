@@ -29,6 +29,7 @@ pub enum Target {
     Kms { connector: Option<String> },
     Window { instance: wgpu::Instance, surface: wgpu::Surface<'static>, refresh_mhz: u32 },
     Headless,
+    Offscreen { instance: wgpu::Instance },
 }
 
 pub struct Options {
@@ -223,6 +224,7 @@ impl Compositor {
             Target::Kms { .. } => anyhow::bail!("KMS output is only available on Linux"),
             Target::Window { instance, surface, refresh_mhz } => (instance, Some(surface), size, 1e6 / refresh_mhz.max(1) as f64),
             Target::Headless => (instance(), None, size, 1000.0 / 60.0),
+            Target::Offscreen { instance } => (instance, None, size, 1000.0 / 60.0),
         };
         let gpu = Gpu::request(surface.as_ref(), &instance).await?;
         let info = gpu.adapter.get_info();
@@ -334,6 +336,10 @@ impl Compositor {
         &self.scene
     }
 
+    pub fn output_texture(&self) -> Option<&wgpu::Texture> {
+        self.offscreen.as_ref()
+    }
+
     pub fn dmabuf_modifiers(&self) -> &[u64] {
         &self.modifiers
     }
@@ -436,6 +442,10 @@ impl Compositor {
 
     pub fn accents(&self) -> art::Accents {
         self.art.accents()
+    }
+
+    pub fn palette(&self) -> Option<[[f32; 3]; 9]> {
+        self.art.palette()
     }
 
     pub fn set_palette(&mut self, name: &str) {
@@ -788,7 +798,7 @@ fn target_texture(device: &wgpu::Device, format: wgpu::TextureFormat, w: u32, h:
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
         texture_binding_view_dimension: None,
     })
