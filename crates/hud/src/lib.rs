@@ -20,7 +20,7 @@ pub use art::ArtCache;
 pub use autopilot::{CUE_BLEND, Rotation, froze};
 pub use cuts::bundled as bundled_cuts;
 pub use hub::{CUT_OPACITY, Hub, LOG_LINES};
-pub use lead::Lead;
+pub use lead::{Lead, Tracker as LeadTracker};
 pub use listener::Listener;
 pub use mdns::Mdns;
 pub use meter::{Meter, Sound};
