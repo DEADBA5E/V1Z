@@ -107,6 +107,19 @@ pub struct Model {
     /// other lanes take its room, and the lights cues stay stored but do
     /// not fire.
     pub lights: bool,
+    /// The host's own battery, when it has one and has read it. The header
+    /// says it loudly while it is not charging: a show run on the battery
+    /// ends when it does.
+    pub battery: Option<Battery>,
+}
+
+/// How full the host's battery is, and whether it is being fed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Battery {
+    /// 0 to 100.
+    pub percent: u8,
+    pub charging: bool,
 }
 
 /// A cut's or scene's picture: RGBA8, row-major.

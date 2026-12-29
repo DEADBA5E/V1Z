@@ -53,10 +53,7 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         control("art", "ART", Setting::On(s.art)),
         control(
             "mic",
-            match crate::mic::status() {
-                crate::mic::Status::Blocked => "MIC: NOT ALLOWED",
-                _ => "MIC",
-            },
+            "MIC",
             Setting::On(crate::mic::status() != crate::mic::Status::Off),
         ),
         Control {
@@ -313,6 +310,8 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         });
     }
     list.push(control("stream.reset", "BACK TO DEFAULTS", Setting::Press));
+    // the output's page: the display the picture goes to, and its mode
+    list.extend(crate::display::controls());
     // the DEVICE deck's own page, opened from its deck: the source (CLOCK or
     // MIC), the tempo, and either the microphone's LISTEN/GAIN or the CLOCK
     // source's generator, curve and drive.
@@ -327,12 +326,20 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
             Setting::Pick(crate::mic::source().id().into()),
         )
     });
+    // ! A feature Android has refused has no button: nothing it could do.
+    // The refusal lasts until the app starts again, when it is asked once more.
+    let refused = crate::mic::status() == crate::mic::Status::Blocked;
+    if refused {
+        list.retain(|c| c.key != "mic");
+    }
     if crate::mic::source() == droid::device::Source::Mic {
-        list.push(control(
-            "mic.on",
-            "LISTEN",
-            Setting::On(crate::mic::status() != crate::mic::Status::Off),
-        ));
+        if !refused {
+            list.push(control(
+                "mic.on",
+                "LISTEN",
+                Setting::On(crate::mic::status() != crate::mic::Status::Off),
+            ));
+        }
         list.push(control(
             "mic.gain",
             "GAIN",
@@ -400,6 +407,10 @@ pub fn apply_look(show: &mut Show, name: &str, controls: &[Control]) {
         crate::words::add(&look.text);
     }
     for (key, value) in &look.settings {
+        // the display's mode is the room's, never a look's
+        if key.starts_with("output.") {
+            continue;
+        }
         if let Some(control) = controls.iter().find(|c| c.key == *key)
             && let Some(setting) = tracker::manager::setting_for(control, value)
         {
@@ -411,7 +422,7 @@ pub fn apply_look(show: &mut Show, name: &str, controls: &[Control]) {
 }
 
 pub fn apply(show: &mut Show, key: &str, value: Setting) {
-    if crate::hotspot::apply(key, &value) {
+    if crate::hotspot::apply(key, &value) || crate::display::apply(key, &value) {
         return;
     }
     // these need `&mut show`, so they leave before the hub borrow below

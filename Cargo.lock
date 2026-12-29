@@ -149,6 +149,7 @@ dependencies = [
  "scenes",
  "serde",
  "serde_json",
+ "socket2 0.6.5",
  "tar",
  "tokio",
  "tracker",

@@ -39,6 +39,8 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
     private Dmx dmx;
     private Mic mic;
     private Hotspot hotspot;
+    private Wire wire;
+    private Battery battery;
     private boolean started;
 
     // The native activity loads this library itself, where JNI can't see it.
@@ -47,6 +49,52 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
     }
 
     private native void output(Surface surface, int width, int height);
+
+    // What display() tells the native side.
+    private static final int NONE = 0, UP = 1, REFUSED = 2;
+    // What awaitOutput answers besides a mode id: present again.
+    private static final int AGAIN = -1;
+
+    // The display the output is for: whether it is there and presenting (NONE,
+    // UP, REFUSED), its name, the id of the mode it is in, and its modes, each
+    // as "id:width:height:rate;". Answers the mode id to prefer on it (0
+    // leaves the mode to Android).
+    private static native int display(int status, String name, int mode, String modes);
+
+    // Blocks until the drawer wants something of the output: a mode id to
+    // prefer (0 leaves it to Android), or AGAIN.
+    private static native int awaitOutput();
+
+    // The activity the drawer's asks go to; the thread that waits for them is
+    // started once and outlives any one activity.
+    private static volatile MainActivity asked;
+    private static Thread asks;
+
+    private static synchronized void listen(MainActivity activity) {
+        asked = activity;
+        if (asks != null) {
+            return;
+        }
+        asks = new Thread(() -> {
+            while (true) {
+                int what = awaitOutput();
+                MainActivity now = asked;
+                if (now == null) {
+                    continue;
+                }
+                now.runOnUiThread(() -> {
+                    now.modeLost = false;
+                    if (what == AGAIN) {
+                        now.again();
+                    } else {
+                        now.prefer(what);
+                    }
+                });
+            }
+        }, "output-asks");
+        asks.setDaemon(true);
+        asks.start();
+    }
 
     // One frame of the cuts page: RGBA rows, `stride` bytes apart.
     private native void cut(ByteBuffer pixels, int width, int height, int stride);
@@ -151,6 +199,18 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
     private final class Output extends Presentation implements SurfaceHolder.Callback {
         Output(Context context, Display display) {
             super(context, display);
+            setOnDismissListener(dialog -> lost(this));
+        }
+
+        // A Presentation cancels itself when its display's size changes, which
+        // is what picking a mode of another size does. The window follows the
+        // display and the surface comes again at the new size, so it stays up;
+        // a display that is gone is taken down by present().
+        @Override
+        public void cancel() {
+            if (!getDisplay().isValid()) {
+                super.cancel();
+            }
         }
 
         @Override
@@ -197,11 +257,34 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
         dmx.ask();
         mic = new Mic(this);
         hotspot = new Hotspot(this);
+        wire = new Wire(this);
+        battery = new Battery(this);
+        listen(this);
+    }
+
+    // Android shows one permission prompt at a time and drops a second asked
+    // meanwhile (the mic and the hotspot can both be switched on at once), so
+    // they wait their turn here.
+    private static final java.util.ArrayDeque<Object[]> prompts = new java.util.ArrayDeque<>();
+    private static boolean asking;
+
+    static void ask(android.app.Activity activity, String permission, int request) {
+        if (asking) {
+            prompts.add(new Object[] {permission, request});
+            return;
+        }
+        asking = true;
+        activity.requestPermissions(new String[] {permission}, request);
     }
 
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        asking = false;
+        Object[] next = prompts.poll();
+        if (next != null) {
+            ask(this, (String) next[0], (Integer) next[1]);
+        }
         if (request == Mic.REQUEST) {
             mic.answered();
         }
@@ -245,11 +328,16 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
 
     @Override
     protected void onDestroy() {
+        if (asked == this) {
+            asked = null;
+        }
         stopService(new android.content.Intent(this, Keep.class));
         displays.unregisterDisplayListener(this);
         stopCuts();
         dismiss();
         dmx.close();
+        wire.close();
+        battery.close();
         wifi.release();
         multicast.release();
         super.onDestroy();
@@ -257,9 +345,24 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
 
     private void dismiss() {
         if (output != null) {
-            output.dismiss();
+            Output was = output;
             output = null;
+            was.dismiss();
         }
+    }
+
+    // The mode asked for cost the output its presentation: the mode is left
+    // to Android until one is picked again.
+    private boolean modeLost;
+
+    // An output went down that was not taken down here: present again.
+    private void lost(Output was) {
+        if (output != was) {
+            return;
+        }
+        output = null;
+        modeLost = was.getWindow().getAttributes().preferredDisplayModeId != 0;
+        present();
     }
 
     // Show the output on the first external display, or take it down when
@@ -276,6 +379,10 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
         if (output != null && (want == null || output.getDisplay().getDisplayId() != want.getDisplayId())) {
             dismiss();
         }
+        if (want == null) {
+            modeLost = false;
+        }
+        boolean refused = false;
         if (output == null && want != null) {
             output = new Output(this, want);
             try {
@@ -287,14 +394,54 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
                 // when that changes (onResume, onWindowFocusChanged), and a
                 // few times after, a second apart.
                 output = null;
+                refused = true;
                 if (tries++ < 30) {
                     getWindow().getDecorView().postDelayed(this::present, 1000);
                 }
             }
         }
+        report(want, refused);
     }
 
     private int tries;
+
+    // Tell the native side what the output's display is (the drawer says so),
+    // and give the display the mode kept for it.
+    private void report(Display d, boolean refused) {
+        if (d == null) {
+            display(NONE, null, 0, null);
+            return;
+        }
+        StringBuilder modes = new StringBuilder();
+        for (Display.Mode m : d.getSupportedModes()) {
+            modes.append(m.getModeId()).append(':').append(m.getPhysicalWidth()).append(':').append(m.getPhysicalHeight()).append(':').append(m.getRefreshRate()).append(';');
+        }
+        prefer(display(refused ? REFUSED : UP, d.getName(), d.getMode().getModeId(), modes.toString()));
+    }
+
+    // Ask Android to put the output's display in this mode; 0 leaves the
+    // choice to Android.
+    private void prefer(int mode) {
+        if (output == null) {
+            return;
+        }
+        if (modeLost) {
+            mode = 0;
+        }
+        WindowManager.LayoutParams lp = output.getWindow().getAttributes();
+        if (lp.preferredDisplayModeId != mode) {
+            lp.preferredDisplayModeId = mode;
+            output.getWindow().setAttributes(lp);
+        }
+    }
+
+    // Take the output down and present again: for a display that says "no
+    // signal" while Android holds it is up, this makes Android send again.
+    private void again() {
+        dismiss();
+        tries = 0;
+        present();
+    }
 
     @Override
     public void onWindowFocusChanged(boolean focused) {
@@ -318,5 +465,9 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
 
     @Override
     public void onDisplayChanged(int id) {
+        // its mode changed (asked for here, or by Android): say what it is in now
+        if (output != null && output.getDisplay().getDisplayId() == id) {
+            report(output.getDisplay(), false);
+        }
     }
 }

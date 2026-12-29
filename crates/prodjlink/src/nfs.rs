@@ -2,6 +2,7 @@
 //! expects, over UDP, read-only. A port of L1NK's `nfs/client.go`. The XDR
 //! and RPC framing is pure and tested; [`Client`] is the socket.
 
+use crate::link::Udp;
 use std::collections::BTreeMap;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
@@ -228,7 +229,20 @@ impl Client {
     /// Mount `dir` (`/B/` is a player's SD slot, `/C/` its USB) from the
     /// portmapper at `server:portmap`.
     pub fn mount(server: Ipv4Addr, portmap: u16, dir: &str) -> io::Result<Client> {
+        Client::mount_with(server, portmap, dir, None)
+    }
+
+    /// [`Client::mount`], the host told of the socket before it sends.
+    pub fn mount_with(
+        server: Ipv4Addr,
+        portmap: u16,
+        dir: &str,
+        udp: Option<&Udp>,
+    ) -> io::Result<Client> {
         let conn = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+        if let Some(udp) = udp {
+            udp(&conn);
+        }
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.subsec_nanos() ^ d.as_secs() as u32);

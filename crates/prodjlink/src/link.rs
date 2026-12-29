@@ -13,7 +13,7 @@ use crate::store::{parse_beat, parse_status, Key, Snapshot, Store};
 use crate::{fader, load, onair, parse_keep_alive, parse_position, port, sync, Kind, MAGIC};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -21,11 +21,29 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Where a [`Config`] sends word of what happens.
 pub type Trace = Arc<dyn Fn(&str) + Send + Sync>;
+/// Told of every UDP socket the link makes, before anything is sent on it: a
+/// host whose default route does not lead to the players (a phone with the
+/// decks on its ethernet and the internet on its wifi) ties the socket to the
+/// network that does. The three listening sockets live as long as the link;
+/// the rest (a mount's, the one that finds the local address) are short-lived
+/// and bound to a port of the system's choosing.
+pub type Udp = Arc<dyn Fn(&UdpSocket) + Send + Sync>;
+/// Makes the TCP connections the link opens (a player's dbserver), in place
+/// of `TcpStream::connect_timeout`, for the same host.
+pub type Tcp = Arc<dyn Fn(SocketAddrV4, Duration) -> io::Result<TcpStream> + Send + Sync>;
 type Run = fn(Arc<Shared>, UdpSocket);
 type Announcer = fn(Arc<Shared>, Identity, Ipv4Addr, u64);
 
 const POLL: Duration = Duration::from_millis(100);
 const NUMBERS_TAKEN_WAIT: Duration = Duration::from_secs(10);
+/// How long to wait for another player before asking again for an address.
+const ADDRESS_RETRY: Duration = Duration::from_secs(2);
+/// How often a joined link asks whether its address is still the way out.
+const ROUTE_CHECK: Duration = Duration::from_secs(5);
+/// How long there may be no way to the players before the link joins afresh.
+const ROUTE_LOST: Duration = Duration::from_secs(10);
+/// How long a virtual player waits for a deck to name the network instead.
+const VIRTUAL_WAIT: Duration = Duration::from_secs(4);
 
 /// How to join. `Config::new(name)` is what [`Link::spawn`] uses.
 #[derive(Clone)]
@@ -47,6 +65,10 @@ pub struct Config {
     /// air, sync, tempo master). Default false: a link that was not asked to
     /// write cannot send any of them.
     pub write: bool,
+    /// Told of every UDP socket the link makes. `None` leaves them as made.
+    pub udp: Option<Udp>,
+    /// Makes the link's TCP connections. `None` connects the plain way.
+    pub tcp: Option<Tcp>,
 }
 
 impl Config {
@@ -58,6 +80,8 @@ impl Config {
             numbers: announce::NUMBERS.to_vec(),
             trace: None,
             write: false,
+            udp: None,
+            tcp: None,
         }
     }
 }
@@ -111,7 +135,16 @@ fn v4(from: SocketAddr) -> Option<Ipv4Addr> {
 
 /// The address this host would send to `peer` from. No packet is sent.
 pub fn local_address_to(peer: Ipv4Addr) -> io::Result<Ipv4Addr> {
+    address_to(peer, None)
+}
+
+/// [`local_address_to`] as the link's own sockets would be routed: the host
+/// is told of the socket that asks, as it is of the ones that send.
+fn address_to(peer: Ipv4Addr, udp: Option<&Udp>) -> io::Result<Ipv4Addr> {
     let s = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+    if let Some(udp) = udp {
+        udp(&s);
+    }
     s.connect((peer, port::ANNOUNCE))?;
     match s.local_addr()? {
         SocketAddr::V4(a) if !a.ip().is_unspecified() => Ok(*a.ip()),
@@ -129,11 +162,92 @@ pub fn guess_broadcast(local: Ipv4Addr) -> Ipv4Addr {
     }
 }
 
-fn listen(port: u16) -> io::Result<UdpSocket> {
+/// Whether `from` is on the network `addr` announces to at `broadcast`: the
+/// same address above the host bits the broadcast address sets. The ports
+/// hear every network the host is on (a phone on the decks' wire is also on
+/// a wifi), and a device on another one is not a neighbour: it can't clash
+/// with our number and is not a player to join.
+pub fn on_network(addr: Ipv4Addr, broadcast: Ipv4Addr, from: Ipv4Addr) -> bool {
+    let host = u32::from(broadcast).trailing_ones();
+    let mask = u32::MAX.checked_shl(host).unwrap_or(0);
+    u32::from(addr) & mask == u32::from(from) & mask
+}
+
+/// A listening socket. Its clones are the same socket to the system, so the
+/// host is told of it once, here.
+fn listen(port: u16, udp: Option<&Udp>) -> io::Result<UdpSocket> {
     let s = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))?;
     s.set_broadcast(true)?;
     s.set_read_timeout(Some(POLL))?;
+    if let Some(udp) = udp {
+        udp(&s);
+    }
     Ok(s)
+}
+
+/// Why a joined link gives up its place to join afresh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moved {
+    /// This host now sends to the players from another address.
+    To(Ipv4Addr),
+    /// There has been no way to the players for [`ROUTE_LOST`].
+    Lost,
+}
+
+/// Whether the address a link joined from is still the one this host sends
+/// to the players from, as asked every [`ROUTE_CHECK`].
+struct Route {
+    held: Ipv4Addr,
+    /// Since when no address was found.
+    lost: Option<Instant>,
+}
+
+impl Route {
+    fn new(held: Ipv4Addr) -> Route {
+        Route { held, lost: None }
+    }
+
+    /// Take in what was `found` at `now`. Another address moves the link at
+    /// once; no address at all only once it has lasted, since an interface
+    /// that is coming up has none for a moment.
+    fn check(&mut self, found: Option<Ipv4Addr>, now: Instant) -> Option<Moved> {
+        match found {
+            Some(a) if a == self.held => {
+                self.lost = None;
+                None
+            }
+            Some(a) => Some(Moved::To(a)),
+            None => {
+                let since = *self.lost.get_or_insert(now);
+                (now.saturating_duration_since(since) >= ROUTE_LOST).then_some(Moved::Lost)
+            }
+        }
+    }
+}
+
+/// Says each thing once in a row: a failure that repeats every two seconds
+/// is one line, and a new reason is a new line.
+#[derive(Default)]
+struct Once(Option<String>);
+
+impl Once {
+    fn new_to_say(&mut self, what: &str) -> bool {
+        if self.0.as_deref() == Some(what) {
+            return false;
+        }
+        self.0 = Some(what.to_string());
+        true
+    }
+}
+
+/// How a watch on a held number ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Left {
+    /// Another device uses the number: pick another, from the same address.
+    Clash,
+    /// The address is no longer the way to the players: join from the start.
+    Moved,
+    Stopped,
 }
 
 impl Shared {
@@ -257,7 +371,9 @@ impl Heard for Picking<'_> {
                 Err(e) if quiet(&e) => continue,
                 Err(_) => return Err(Stopped),
             };
-            let Some(from) = v4(from).filter(|f| *f != self.addr) else {
+            let Some(from) =
+                v4(from).filter(|f| *f != self.addr && on_network(self.addr, self.broadcast, *f))
+            else {
                 continue;
             };
             self.shared.observe(&buf[..n], from);
@@ -280,45 +396,108 @@ impl Heard for Picking<'_> {
     }
 }
 
-/// Wait on the announce port for a player or mixer: its address.
-fn hear_player(shared: &Arc<Shared>, socket: &UdpSocket) -> Option<Ipv4Addr> {
+/// Wait on the announce port for a player or mixer: its address. `None` when
+/// the link stops, or `until` passes with none heard.
+fn hear_player(
+    shared: &Arc<Shared>,
+    socket: &UdpSocket,
+    until: Option<Instant>,
+) -> Option<Ipv4Addr> {
     let mut buf = [0u8; 2048];
-    while !shared.stopped() {
+    let mut fallback: Option<(Ipv4Addr, Instant)> = None;
+    while !shared.stopped() && until.is_none_or(|t| Instant::now() < t) {
         let (n, from) = match socket.recv_from(&mut buf) {
             Ok(got) => got,
-            Err(e) if quiet(&e) => continue,
+            Err(e) if quiet(&e) => {
+                if let Some((first, at)) = fallback {
+                    if at.elapsed() >= VIRTUAL_WAIT {
+                        return Some(first);
+                    }
+                }
+                continue;
+            }
             Err(_) => return None,
         };
         let Some(from) = v4(from) else { continue };
-        if let Some((_, k)) = shared.observe(&buf[..n], from) {
-            if k != Kind::Computer {
+        if let Some((number, k)) = shared.observe(&buf[..n], from) {
+            if k == Kind::Computer {
+                continue;
+            }
+            // A deck (numbers 1 to 6) names the network at once. A virtual
+            // player (another L1NK, on 17 and up) may be on another network
+            // this host is also on, so it only names it when no deck speaks
+            // within a few keep-alives.
+            if number <= 6 {
                 return Some(from);
             }
+            let (first, at) = *fallback.get_or_insert((from, Instant::now()));
+            if at.elapsed() >= VIRTUAL_WAIT {
+                return Some(first);
+            }
+        }
+    }
+    fallback.map(|(first, _)| first)
+}
+
+/// The address to join from: the one asked for, else the one this host
+/// routes to `player` from. A host that has none yet (the interface is still
+/// coming up, or its sockets are not yet tied to the players' network) is
+/// asked again at each player heard, and every [`ADDRESS_RETRY`] at least;
+/// the reason is said once. `None` only when the link stops.
+fn find_address(
+    shared: &Arc<Shared>,
+    socket: &UdpSocket,
+    mut player: Ipv4Addr,
+) -> Option<(Ipv4Addr, Ipv4Addr)> {
+    if let Some(addr) = shared.cfg.local {
+        return Some((player, addr));
+    }
+    let mut said = Once::default();
+    while !shared.stopped() {
+        match address_to(player, shared.cfg.udp.as_ref()) {
+            Ok(addr) => return Some((player, addr)),
+            Err(e) => {
+                let why = e.to_string();
+                if said.new_to_say(&why) {
+                    (shared.trace)(&format!(
+                        "heard {player} but have no address to join from: {why}; trying again"
+                    ));
+                }
+            }
+        }
+        let until = Instant::now() + ADDRESS_RETRY;
+        if let Some(heard) = hear_player(shared, socket, Some(until)) {
+            player = heard;
         }
     }
     None
 }
 
 /// The announce port: find the network, claim a number, then watch who else
-/// is here, greet new players and move if the number is contested.
+/// is here, greet new players and move if the number is contested. When the
+/// address joined from stops being the way to the players, all of it again.
 fn discover(shared: Arc<Shared>, socket: UdpSocket) {
+    let mut announcers: Vec<JoinHandle<()>> = Vec::new();
+    while !shared.stopped() {
+        join(&shared, &socket, &mut announcers);
+        // Announcers of numbers given up have said goodbye by now, or will.
+        announcers.retain(|h| !h.is_finished());
+    }
+    for h in announcers {
+        let _ = h.join();
+    }
+}
+
+/// Join once: hear a player, find the address and broadcast, and hold a
+/// number until the link stops or the address moves.
+fn join(shared: &Arc<Shared>, socket: &UdpSocket, announcers: &mut Vec<JoinHandle<()>>) {
+    *lock(&shared.joined) = Joined::default();
     (shared.trace)("waiting for a player");
-    let Some(player) = hear_player(&shared, &socket) else {
+    let Some(player) = hear_player(shared, socket, None) else {
         return;
     };
-    let addr = match shared
-        .cfg
-        .local
-        .map(Ok)
-        .unwrap_or_else(|| local_address_to(player))
-    {
-        Ok(a) => a,
-        Err(e) => {
-            (shared.trace)(&format!(
-                "heard {player} but have no address to join from: {e}"
-            ));
-            return;
-        }
+    let Some((player, addr)) = find_address(shared, socket, player) else {
+        return;
     };
     let broadcast = shared
         .cfg
@@ -330,13 +509,12 @@ fn discover(shared: Arc<Shared>, socket: UdpSocket) {
         number: None,
     };
     (shared.trace)(&format!("found a player at {player}; joining from {addr}"));
-    let mut announcers: Vec<JoinHandle<()>> = Vec::new();
     while !shared.stopped() {
         let mut picking = Picking {
             addr,
             broadcast,
-            shared: &shared,
-            socket: &socket,
+            shared,
+            socket,
         };
         let number = match announce::pick(&mut picking, &shared.cfg.numbers, addr) {
             Err(Stopped) => break,
@@ -379,49 +557,86 @@ fn discover(shared: Arc<Shared>, socket: UdpSocket) {
                 announcers.push(h);
             }
         }
-        watch(&shared, &socket, &id);
-        // The number is given up: by a clash, or because the link is closing.
+        let left = watch(shared, socket, &id, broadcast, player);
+        // The number is given up: by a clash, because the address moved, or
+        // because the link is closing.
         shared.generation.fetch_add(1, Ordering::Relaxed);
         *lock(&shared.identity) = None;
         lock(&shared.joined).number = None;
-        if !shared.stopped() {
-            (shared.trace)("moving to another device number");
+        match left {
+            Left::Clash => (shared.trace)("moving to another device number"),
+            Left::Moved => return,
+            Left::Stopped => {}
         }
-    }
-    for h in announcers {
-        let _ = h.join();
     }
 }
 
-/// Hear the announce port until our number is contested or the link stops.
-fn watch(shared: &Arc<Shared>, socket: &UdpSocket, id: &Identity) {
+/// Hear the announce port until our number is contested, the address we hold
+/// it from stops being the way to the players, or the link stops. `player` is
+/// the one the address was found by.
+fn watch(
+    shared: &Arc<Shared>,
+    socket: &UdpSocket,
+    id: &Identity,
+    broadcast: Ipv4Addr,
+    mut player: Ipv4Addr,
+) -> Left {
     let mut clash = Clash::new(id.addr, id.number);
     // L1NK starts watching once its first keep-alive is out and settled.
     let armed = Instant::now() + Duration::from_millis(1200) + KEEP_ALIVE;
     let mut greeted = BTreeSet::new();
     let mut buf = [0u8; 2048];
+    // An address that was asked for is held whatever the routes say.
+    let mut route = shared.cfg.local.is_none().then(|| Route::new(id.addr));
+    let mut check = Instant::now() + ROUTE_CHECK;
     while !shared.stopped() {
+        if let Some(route) = route.as_mut().filter(|_| Instant::now() >= check) {
+            check = Instant::now() + ROUTE_CHECK;
+            let found = address_to(player, shared.cfg.udp.as_ref()).ok();
+            match route.check(found, Instant::now()) {
+                Some(Moved::To(to)) => {
+                    (shared.trace)(&format!(
+                        "address moved from {} to {to}; joining again",
+                        id.addr
+                    ));
+                    return Left::Moved;
+                }
+                Some(Moved::Lost) => {
+                    (shared.trace)(&format!(
+                        "no way to the players from {} any more; joining again",
+                        id.addr
+                    ));
+                    return Left::Moved;
+                }
+                None => {}
+            }
+        }
         let (n, from) = match socket.recv_from(&mut buf) {
             Ok(got) => got,
             Err(e) if quiet(&e) => continue,
-            Err(_) => return,
+            Err(_) => return Left::Stopped,
         };
-        let Some(from) = v4(from).filter(|f| *f != id.addr) else {
+        let Some(from) = v4(from).filter(|f| *f != id.addr && on_network(id.addr, broadcast, *f))
+        else {
             continue;
         };
         let Some((number, k)) = shared.observe(&buf[..n], from) else {
             continue;
         };
+        if k != Kind::Computer {
+            player = from;
+        }
         let now = Instant::now();
         if now >= armed && clash.moves(number, from, now) {
             (shared.trace)(&format!("device number {number} is also used by {from}"));
-            return;
+            return Left::Clash;
         }
         if k == Kind::Player && !id.rekordbox() && greeted.insert(from) {
             shared.send_to(&id.name_packet(), from, port::STATUS);
             shared.send_to(&id.hello(), from, port::STATUS);
         }
     }
+    Left::Stopped
 }
 
 /// Claim the number, then say we are here in our turn of every interval.
@@ -591,16 +806,20 @@ impl Link {
     }
 
     pub fn spawn_with(cfg: Config) -> io::Result<Link> {
-        let announce = listen(port::ANNOUNCE)?;
-        let beat = listen(port::BEAT)?;
-        let status = listen(port::STATUS)?;
+        let announce = listen(port::ANNOUNCE, cfg.udp.as_ref())?;
+        let beat = listen(port::BEAT, cfg.udp.as_ref())?;
+        let status = listen(port::STATUS, cfg.udp.as_ref())?;
         let trace: Trace = cfg.trace.clone().unwrap_or_else(|| Arc::new(|_| {}));
         let shared = Arc::new(Shared {
-            cfg,
             generation: AtomicU64::new(0),
             identity: Mutex::new(None),
             joined: Mutex::new(Joined::default()),
-            resolver: Arc::new(Resolver::new(trace.clone())),
+            resolver: Arc::new(Resolver::new(
+                trace.clone(),
+                cfg.udp.clone(),
+                cfg.tcp.clone(),
+            )),
+            cfg,
             seen: Mutex::new(BTreeMap::new()),
             announce: announce.try_clone()?,
             send: status.try_clone()?,
@@ -730,6 +949,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_device_on_another_network_is_not_a_neighbour() {
+        let wire = Ipv4Addr::new(172, 18, 171, 176);
+        let bc = guess_broadcast(wire);
+        assert!(on_network(wire, bc, Ipv4Addr::new(172, 18, 171, 178)));
+        // the wifi the phone is also on
+        assert!(!on_network(wire, bc, Ipv4Addr::new(192, 168, 50, 158)));
+        // link-local is one /16
+        let ll = Ipv4Addr::new(169, 254, 12, 7);
+        assert!(on_network(
+            ll,
+            guess_broadcast(ll),
+            Ipv4Addr::new(169, 254, 200, 9)
+        ));
+        assert!(!on_network(
+            ll,
+            guess_broadcast(ll),
+            Ipv4Addr::new(169, 253, 200, 9)
+        ));
+        // a host that says its broadcast address is taken at its word
+        let wide = Ipv4Addr::new(10, 0, 255, 255);
+        assert!(on_network(
+            Ipv4Addr::new(10, 0, 1, 2),
+            wide,
+            Ipv4Addr::new(10, 0, 9, 9)
+        ));
+    }
+
+    #[test]
     fn broadcast_is_guessed_from_the_address() {
         assert_eq!(
             guess_broadcast(Ipv4Addr::new(192, 168, 50, 80)),
@@ -747,6 +994,75 @@ mod tests {
             local_address_to(Ipv4Addr::LOCALHOST).unwrap(),
             Ipv4Addr::LOCALHOST
         );
+    }
+
+    #[test]
+    fn the_host_is_told_of_the_socket_that_finds_the_address() {
+        let told = Arc::new(AtomicU64::new(0));
+        let count = told.clone();
+        let udp: Udp = Arc::new(move |_| {
+            count.fetch_add(1, Ordering::Relaxed);
+        });
+        assert_eq!(
+            address_to(Ipv4Addr::LOCALHOST, Some(&udp)).unwrap(),
+            Ipv4Addr::LOCALHOST
+        );
+        assert_eq!(told.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_link_has_no_hooks_by_default() {
+        let cfg = Config::new("prodjlink");
+        assert!(cfg.udp.is_none() && cfg.tcp.is_none());
+    }
+
+    #[test]
+    fn the_same_address_stays() {
+        let held = Ipv4Addr::new(192, 168, 50, 80);
+        let mut route = Route::new(held);
+        let t = Instant::now();
+        for s in 0..10 {
+            assert_eq!(route.check(Some(held), t + ROUTE_CHECK * s), None);
+        }
+    }
+
+    #[test]
+    fn another_address_moves_at_once() {
+        let mut route = Route::new(Ipv4Addr::new(192, 168, 50, 80));
+        let to = Ipv4Addr::new(10, 0, 0, 7);
+        assert_eq!(route.check(Some(to), Instant::now()), Some(Moved::To(to)));
+    }
+
+    #[test]
+    fn no_address_moves_only_once_it_has_lasted() {
+        let held = Ipv4Addr::new(192, 168, 50, 80);
+        let mut route = Route::new(held);
+        let t = Instant::now();
+        assert_eq!(route.check(None, t), None);
+        assert_eq!(route.check(None, t + ROUTE_CHECK), None);
+        assert_eq!(route.check(None, t + ROUTE_LOST), Some(Moved::Lost));
+    }
+
+    #[test]
+    fn an_address_that_comes_back_starts_the_wait_again() {
+        let held = Ipv4Addr::new(192, 168, 50, 80);
+        let mut route = Route::new(held);
+        let t = Instant::now();
+        assert_eq!(route.check(None, t), None);
+        assert_eq!(route.check(Some(held), t + ROUTE_CHECK), None);
+        assert_eq!(route.check(None, t + ROUTE_LOST), None);
+        assert_eq!(route.check(None, t + ROUTE_LOST + ROUTE_CHECK), None);
+        assert_eq!(route.check(None, t + ROUTE_LOST * 2), Some(Moved::Lost));
+    }
+
+    #[test]
+    fn a_failure_is_said_once_per_reason() {
+        let mut said = Once::default();
+        assert!(said.new_to_say("no IPv4 route to the player"));
+        assert!(!said.new_to_say("no IPv4 route to the player"));
+        assert!(said.new_to_say("network is unreachable"));
+        assert!(!said.new_to_say("network is unreachable"));
+        assert!(said.new_to_say("no IPv4 route to the player"));
     }
 
     #[test]

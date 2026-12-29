@@ -33,6 +33,7 @@ raw-window-handle = "0.6"
 render = { path = "../render" }
 rustls = "0.23"
 serde = { version = "1", features = ["derive"] }
+socket2 = "0.6"
 serde_json = "1"
 scene = { path = "../scene" }
 scenes = { path = "../scenes" }

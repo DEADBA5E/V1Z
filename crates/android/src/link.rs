@@ -75,7 +75,7 @@ impl Link {
             Ok(mdns) => std::mem::forget(mdns),
             Err(e) => hub.log("mdns", Level::Warn, format!("{e:#}")),
         }
-        let decks = match prodjlink::Link::spawn(&name) {
+        let decks = match prodjlink::Link::spawn_with(crate::wire::config(&name, &hub)) {
             Ok(link) => {
                 let link = Arc::new(link);
                 let (follow, to) = (link.clone(), hub.clone());

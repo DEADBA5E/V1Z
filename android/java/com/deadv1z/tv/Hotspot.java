@@ -74,10 +74,12 @@ final class Hotspot {
             }
             state(0, null, null, 0);
         } else if (activity.checkSelfPermission(permission()) != PackageManager.PERMISSION_GRANTED) {
-            state(-1, null, null, 0);
+            // not allowed is only said once Android's prompt has been answered
             if (!asked) {
                 asked = true;
-                activity.requestPermissions(new String[] {permission()}, REQUEST);
+                MainActivity.ask(activity, permission(), REQUEST);
+            } else {
+                state(-1, null, null, 0);
             }
         } else if (held == null && !starting) {
             starting = true;
