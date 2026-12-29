@@ -82,7 +82,7 @@ export class CutLayer {
       return;
     }
     requestAnimationFrame(this.tick);
-    if (now - this.drawn < 1000 / this.options.fps - 4) return;
+    if (now - this.drawn < 1000 / (this.showing.cut.fps ?? this.options.fps) - 4) return;
     this.drawn = now;
     this.draw(this.showing, now);
   };

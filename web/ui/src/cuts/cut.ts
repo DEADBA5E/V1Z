@@ -18,5 +18,6 @@ export type Draw = (frame: Frame) => void | false;
 export interface Cut {
   open(canvas: HTMLCanvasElement): Draw;
   detail?: number;
+  fps?: number;
   strength?: number;
 }
