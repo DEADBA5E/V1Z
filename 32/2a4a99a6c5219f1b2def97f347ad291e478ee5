@@ -1,0 +1,36 @@
+{
+  "base": "ac7df46df8a6436cb1b68066313e861ff1d42767",
+  "commit": "662871e21b14aa470d6e3e677df4eea529c4ee50",
+  "cost_usd": 3.8308053000000006,
+  "findings": [
+    {
+      "file": "web/ui/src/cuts/tint.ts",
+      "line": 40,
+      "message": "tint() only recolors fillStyle, strokeStyle and gradient stops, so pixels written with putImageData keep their own colors. wol-r4-3-chaos-sine writes hard-coded green pixels (20,255,70), and wol-r5-2-five-pads, wol-r5-6-carved-board and wol-r4-10-chladni-board also paint through ImageData; none exports themes. At full Grade their main figure ignores the cover while lines and labels change, contrary to \"color every cut from the cover\".",
+      "severity": "blocking"
+    },
+    {
+      "file": "README.md",
+      "line": 175,
+      "message": "The README still says the lasers \"cover the preset, so the room stays dark between the beams\", but 662871e clears the laser canvas to transparent so the visuals show between them. Someone setting up a foggy room from this text will get a lit room; update the paragraph and say how to get dark gaps (for example, by lowering the visuals' opacity).",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/link.rs",
+      "line": 347,
+      "message": "When a non-focused playing deck's cover fetch fails, the error is only logged and covers[hash] stays false. sync only fetches when the key is absent, so one timeout or 5xx leaves that track's ID card without a cover for as long as the deck plays. Remove the entry on error (with a retry delay) and add a test for a failed then successful fetch.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/link.rs",
+      "line": 395,
+      "message": "Covers for the other playing decks now share the `fetching` mutex with the focused deck's cover, and it is held across an HTTP request with a 10 s timeout. A slow fetch for another deck can therefore delay the on-air cover, and the colors now taken from it, by up to 10 s; lock per hash or let the focused cover go first.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds laser and deadsh0w cuts, colors cuts from the cover or palette, and adds an ID view of the tracks on air in place of the QR code. Mostly sound by reading (no tests or builds were run), but several csquared cuts still draw their main figure in their own colors.",
+  "tree": "322a4a99a6c5219f1b2def97f347ad291e478ee5",
+  "version": 1
+}
