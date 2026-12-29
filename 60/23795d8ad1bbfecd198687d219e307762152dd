@@ -1,0 +1,30 @@
+{
+  "base": "ac7df46df8a6436cb1b68066313e861ff1d42767",
+  "commit": "fcfd2b2f73a469858bd38cc638c65ec96edb29be",
+  "cost_usd": 3.7660745999999996,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 288,
+      "message": "showArt returns here when Art is off, so the new cover is never presented and recolor never runs. In /play with Art off, cuts and lasers keep the previous track's colors (or the default neon) for every later track, although the README says cuts take their colors from the cover and the hub follows it regardless of Art.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/hud/src/hub.rs",
+      "line": 199,
+      "message": "On every track or focus change, link.rs calls set_followed(None) before the new cover loads. This update then broadcasts the default neon accents, so cuts start fading toward neon and turn to the new cover only once it is fetched and decoded. On a slow fetch this is a visible wrong-color detour. Keep the previous colors while a cover is pending.",
+      "severity": "advice"
+    },
+    {
+      "file": "README.md",
+      "line": 171,
+      "message": "The README tells users to use \"The Grade slider\", but the control is labelled \"Color\" (fader(\"Color\", ...) in web/ui/src/panel.ts:239), so they won't find it. The message of commit 861cae7 uses the same wrong name.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "The change adds on-screen track IDs, laser and other new cuts, and cover-driven colors for every cut and the lights. It looks sound on the TV, but in /play the cut colors stop following the track while Art is off.",
+  "tree": "6023795d8ad1bbfecd198687d219e307762152dd",
+  "version": 1
+}
