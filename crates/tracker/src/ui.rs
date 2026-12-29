@@ -1077,16 +1077,24 @@ fn chips(
             scale(color, if held { 0.6 } else { 0.38 })
         };
         p.rect_filled(rect, 3.0, fill);
-        p.rect_stroke(
-            rect,
-            3.0,
-            if selected {
-                Stroke::new(2.0, Color32::WHITE)
-            } else {
-                Stroke::new(1.0, color)
-            },
-            StrokeKind::Inside,
-        );
+        let outline = if selected {
+            Stroke::new(2.0, Color32::WHITE)
+        } else if cue.copilot {
+            Stroke::new(1.5, Color32::from_rgb(0x9f, 0xff, 0xe8))
+        } else {
+            Stroke::new(1.0, color)
+        };
+        p.rect_stroke(rect, 3.0, outline, StrokeKind::Inside);
+        if cue.copilot && !selected {
+            // the co-pilot's own cues wear a double outline, so csquared can
+            // tell them apart from the cues they placed themselves
+            p.rect_stroke(
+                rect.shrink(2.5),
+                2.0,
+                Stroke::new(1.0, outline.color),
+                StrokeKind::Inside,
+            );
+        }
         let label = fit(p, &cue.label(), &font, rect.width() - 12.0);
         let ink = if selected {
             ink_on(color)
@@ -1153,12 +1161,13 @@ fn qr_control(c: &Control) -> bool {
     c.key == "qr" || c.key.starts_with("qr.")
 }
 
-/// A control of what comes in: the input in the lane (the host names those
-/// `mic.` or `live.`), the networks the phone is on (`net.`), and the
-/// deadstream sync (`sync.`).
+/// A control of what comes in: the DEVICE deck in the lane (the host names
+/// those `mic.`, `live.` or `device.`), the networks the phone is on (`net.`),
+/// and the deadstream sync (`sync.`).
 fn input_control(c: &Control) -> bool {
     c.key.starts_with("mic.")
         || c.key.starts_with("live.")
+        || c.key.starts_with("device.")
         || c.key.starts_with("net.")
         || c.key.starts_with("sync.")
 }

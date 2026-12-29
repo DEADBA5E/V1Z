@@ -1,14 +1,18 @@
-//! The microphone as an input (`Mic.java` records it): what the room sounds
-//! like, for when no deck says. It feeds MilkDrop, and it is a deck of its
-//! own in the tracker: a tape that fills with what is heard, under a grid
-//! laid at a tempo that is tapped or nudged.
+//! The DEVICE deck's input: the microphone (`Mic.java` records it) and the
+//! CLOCK source's generators. MIC is what the room sounds like, for when no
+//! deck says; CLOCK has no sound in and drives the levels and spectrum from a
+//! generator. Both share one tape — its clock, grid and playhead run listening
+//! or not — under a tempo that is tapped or nudged.
 //!
-//! The tape's math lives in `droid::mic` (host-testable); here is the one
-//! global tape, the gain, the clock, the file the setting is kept in, and the
-//! JNI surface Java calls.
+//! The tape's math lives in `droid::mic` and the generators in `droid::device`
+//! (both host-testable); here is the one global tape, the device's settings,
+//! the gain, the clock, the file the setting is kept in, and the JNI surface
+//! Java calls.
 
+use droid::device::{Curve, Generator, Source};
 use droid::mic::Tape;
 use std::ffi::{c_int, c_void};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -17,7 +21,15 @@ pub use droid::mic::{Live, Status};
 static WANTED: (Mutex<(bool, bool)>, Condvar) = (Mutex::new((false, false)), Condvar::new());
 static TAPE: Mutex<Option<Tape>> = Mutex::new(None);
 /// The gain's setting, 0 to 1, in thousandths: a half is as heard.
-static GAIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(500);
+static GAIN: AtomicU32 = AtomicU32::new(500);
+/// The DEVICE deck's source: CLOCK (a generator) or MIC (the tape).
+static SOURCE: Mutex<Source> = Mutex::new(Source::Mic);
+/// The CLOCK source's generator, curve and how hard it drives (0..1).
+static GENERATOR: Mutex<Generator> = Mutex::new(Generator::Beat);
+static CURVE: Mutex<Curve> = Mutex::new(Curve::Ramp);
+static DRIVE: AtomicU32 = AtomicU32::new(700);
+/// The generator's seed: set once a launch, so a night is deterministic.
+static SEED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 /// A gain that changed and has not yet been written down: (since, thousandths).
 static GAIN_CHANGED: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
 /// Write the gain only once it has held still this long (a drag's end).
@@ -30,12 +42,12 @@ pub(crate) fn now_ms() -> f64 {
 }
 
 pub fn gain() -> f32 {
-    GAIN.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0
+    GAIN.load(Ordering::Relaxed) as f32 / 1000.0
 }
 
 pub fn set_gain(v: f32) {
     let g = (v.clamp(0.0, 1.0) * 1000.0) as u32;
-    GAIN.store(g, std::sync::atomic::Ordering::Relaxed);
+    GAIN.store(g, Ordering::Relaxed);
     let mut changed = GAIN_CHANGED.lock().unwrap();
     if changed.as_ref().is_none_or(|(_, last)| *last != g) {
         *changed = Some((Instant::now(), g));
@@ -52,15 +64,7 @@ pub fn tend() {
         return;
     }
     *changed = None;
-    let (on, bpm) = tape(|t| (t.status != Status::Off, t.bpm));
-    let _ = std::fs::write(
-        file,
-        format!(
-            "{} {bpm} {}\n",
-            if on { "on" } else { "off" },
-            g as f32 / 1000.0
-        ),
-    );
+    let _ = std::fs::write(file, kept_line(g as f32 / 1000.0));
 }
 
 /// What the setting multiplies by: a sixteenth at the bottom, sixteen at the top.
@@ -81,6 +85,7 @@ pub fn with_tape<T>(f: impl FnOnce(&Tape) -> T) -> T {
 static KEPT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 /// Take up the setting of the last run, and keep it in `file` from now on.
+/// An old file (`on bpm gain`) reads as MIC with the defaults for the rest.
 pub fn restore(file: std::path::PathBuf) {
     let kept = std::fs::read_to_string(&file).unwrap_or_default();
     let _ = KEPT.set(file);
@@ -90,23 +95,132 @@ pub fn restore(file: std::path::PathBuf) {
         tape(|t| t.bpm = bpm.clamp(60.0, 200.0));
     }
     if let Some(gain) = words.next().and_then(|w| w.parse::<f32>().ok()) {
-        GAIN.store(
-            (gain.clamp(0.0, 1.0) * 1000.0) as u32,
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        GAIN.store((gain.clamp(0.0, 1.0) * 1000.0) as u32, Ordering::Relaxed);
+    }
+    if let Some(source) = words.next().and_then(Source::parse) {
+        *SOURCE.lock().unwrap() = source;
+    }
+    if let Some(g) = words.next().and_then(Generator::parse) {
+        *GENERATOR.lock().unwrap() = g;
+    }
+    if let Some(curve) = words.next().and_then(Curve::parse) {
+        *CURVE.lock().unwrap() = curve;
+    }
+    if let Some(drive) = words.next().and_then(|w| w.parse::<f32>().ok()) {
+        DRIVE.store((drive.clamp(0.0, 1.0) * 1000.0) as u32, Ordering::Relaxed);
     }
     if on {
         want(true);
     }
 }
 
+/// One line of the kept file: `on bpm gain source generator curve drive`.
+fn kept_line(gain: f32) -> String {
+    let (on, bpm) = tape(|t| (t.status != Status::Off, t.bpm));
+    format!(
+        "{} {bpm} {gain} {} {} {} {}\n",
+        if on { "on" } else { "off" },
+        source().id(),
+        generator().id(),
+        curve().id(),
+        drive(),
+    )
+}
+
 fn keep() {
     let Some(file) = KEPT.get() else { return };
-    let (on, bpm) = tape(|t| (t.status != Status::Off, t.bpm));
-    let _ = std::fs::write(
-        file,
-        format!("{} {bpm} {}\n", if on { "on" } else { "off" }, gain()),
+    let _ = std::fs::write(file, kept_line(gain()));
+}
+
+/// The DEVICE deck's source: CLOCK (a generator) or MIC (the tape).
+pub fn source() -> Source {
+    *SOURCE.lock().unwrap()
+}
+
+pub fn set_source(source: Source) {
+    *SOURCE.lock().unwrap() = source;
+    keep();
+}
+
+/// The CLOCK source's generator.
+pub fn generator() -> Generator {
+    *GENERATOR.lock().unwrap()
+}
+
+pub fn set_generator(g: Generator) {
+    *GENERATOR.lock().unwrap() = g;
+    keep();
+}
+
+/// The CLOCK source's curve shape.
+pub fn curve() -> Curve {
+    *CURVE.lock().unwrap()
+}
+
+pub fn set_curve(curve: Curve) {
+    *CURVE.lock().unwrap() = curve;
+    keep();
+}
+
+/// How hard the CLOCK source drives, 0..1.
+pub fn drive() -> f32 {
+    DRIVE.load(Ordering::Relaxed) as f32 / 1000.0
+}
+
+pub fn set_drive(v: f32) {
+    DRIVE.store((v.clamp(0.0, 1.0) * 1000.0) as u32, Ordering::Relaxed);
+    keep();
+}
+
+/// The generator's seed, set once a launch: a night is deterministic, and
+/// every frame in it reads the same seed.
+fn seed() -> u64 {
+    *SEED.get_or_init(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(1, |d| d.as_nanos() as u64)
+    })
+}
+
+/// The generator's reading when the device is on CLOCK; `None` on MIC (the
+/// microphone's real sound is used instead).
+pub fn generated() -> Option<droid::device::Reading> {
+    if source() != Source::Clock {
+        return None;
+    }
+    let live = live();
+    Some(droid::device::reading(
+        generator(),
+        curve(),
+        seed(),
+        now_ms(),
+        live.bpm,
+        live.anchor,
+        drive(),
+    ))
+}
+
+/// The generator as MilkDrop hears it when the device is on CLOCK: the same
+/// reading sonified, so MilkDrop's presets and levels move with it. `None` on
+/// MIC (or when the device is not the source of the silence).
+pub fn clock_window(frames: usize) -> Option<(Vec<u8>, Vec<u8>)> {
+    if source() != Source::Clock {
+        return None;
+    }
+    let live = live();
+    let samples = droid::device::window(
+        generator(),
+        curve(),
+        seed(),
+        now_ms(),
+        live.bpm,
+        live.anchor,
+        drive(),
+        frames,
     );
+    let byte = |s: &i16| ((f32::from(*s) / 256.0).clamp(-128.0, 127.0) as i8) as u8;
+    let out: Vec<u8> = samples.iter().map(byte).collect();
+    Some((out.clone(), out))
 }
 
 /// Turn the microphone on or off.

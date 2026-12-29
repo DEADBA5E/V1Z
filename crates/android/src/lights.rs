@@ -304,10 +304,12 @@ fn music(hub: &Hub, now: Instant) -> Option<dmx::Music> {
         playing: l.playing,
     });
     let mic = Some(crate::mic::live()).map(|live| {
+        // on CLOCK the generator's low band drives the lights, not the mic
+        let low = crate::mic::generated().map_or_else(|| crate::mic::low(), |g| g.low);
         droid::lights::mic_music(
             droid::mic::beats(live.bpm, live.anchor, f64::from(live.position_ms)),
             live.bpm,
-            crate::mic::low(),
+            low,
         )
     });
     droid::lights::music(lead, mic).map(|m| dmx::Music {

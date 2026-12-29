@@ -98,8 +98,10 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
             Setting::On(crate::webcuts::TINT.load(std::sync::atomic::Ordering::Relaxed)),
         ),
         control("art.follow", "COVER", Setting::On(s.art_follow)),
-        control("auto", "AUTO", Setting::On(s.auto_switch)),
+        // AUTOPILOT is the one switch: it folds V1Z's old AUTO timer into the
+        // droid's own pilot. There is no separate AUTO control.
         control("autopilot", "AUTOPILOT", Setting::On(s.autopilot)),
+        control("copilot", "CO-PILOT", Setting::On(crate::copilot::on())),
         control("pilot.forget", "PILOT FORGET", Setting::Press),
         control(
             "skipped.clear",
@@ -311,13 +313,61 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         });
     }
     list.push(control("stream.reset", "BACK TO DEFAULTS", Setting::Press));
-    // the microphone's own page, opened from its deck
-    list.extend([
-        control(
+    // the DEVICE deck's own page, opened from its deck: the source (CLOCK or
+    // MIC), the tempo, and either the microphone's LISTEN/GAIN or the CLOCK
+    // source's generator, curve and drive.
+    list.push(Control {
+        options: droid::device::Source::OPTIONS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
+        ..control(
+            "device.source",
+            "DEVICE SOURCE",
+            Setting::Pick(crate::mic::source().id().into()),
+        )
+    });
+    if crate::mic::source() == droid::device::Source::Mic {
+        list.push(control(
             "mic.on",
             "LISTEN",
             Setting::On(crate::mic::status() != crate::mic::Status::Off),
-        ),
+        ));
+        list.push(control(
+            "mic.gain",
+            "GAIN",
+            Setting::Level(crate::mic::gain()),
+        ));
+    } else {
+        list.push(Control {
+            options: droid::device::Generator::OPTIONS
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            ..control(
+                "device.generator",
+                "GENERATOR",
+                Setting::Pick(crate::mic::generator().id().into()),
+            )
+        });
+        list.push(Control {
+            options: droid::device::Curve::OPTIONS
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            ..control(
+                "device.curve",
+                "CURVE",
+                Setting::Pick(crate::mic::curve().id().into()),
+            )
+        });
+        list.push(control(
+            "device.drive",
+            "DRIVE",
+            Setting::Level(crate::mic::drive()),
+        ));
+    }
+    list.extend([
         control(
             "live.bpm",
             &format!("BPM {:.1}", crate::mic::bpm()),
@@ -326,7 +376,6 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         control("live.slower", "BPM -", Setting::Press),
         control("live.faster", "BPM +", Setting::Press),
         control("live.tap", "TAP", Setting::Press),
-        control("mic.gain", "GAIN", Setting::Level(crate::mic::gain())),
     ]);
     list
 }
@@ -365,9 +414,6 @@ pub fn apply(show: &mut Show, key: &str, value: Setting) {
     if crate::hotspot::apply(key, &value) {
         return;
     }
-    if let ("auto", Setting::On(on)) = (key, &value) {
-        return show.act(hud::Action::PresetAuto(*on));
-    }
     // these need `&mut show`, so they leave before the hub borrow below
     if key == "lights.ask" {
         return show.act(hud::Action::LightsAccess);
@@ -381,12 +427,39 @@ pub fn apply(show: &mut Show, key: &str, value: Setting) {
     if let ("autopilot", Setting::On(on)) = (key, &value) {
         return show.set_autopilot(*on);
     }
+    if let ("copilot", Setting::On(on)) = (key, &value) {
+        return crate::copilot::set(*on);
+    }
     let hub = show.hub();
     match (key, value) {
         ("art", Setting::On(on)) => hub.update(|s| s.art = on),
-        ("mic", Setting::On(on)) => crate::mic::want(on),
-        ("mic.on", Setting::On(on)) => crate::mic::want(on),
+        ("mic", Setting::On(on)) => {
+            if crate::mic::source() == droid::device::Source::Mic {
+                crate::mic::want(on);
+            }
+        }
+        ("mic.on", Setting::On(on)) => {
+            if crate::mic::source() == droid::device::Source::Mic {
+                crate::mic::want(on);
+            }
+        }
         ("mic.gain", Setting::Level(v)) => crate::mic::set_gain(v),
+        ("device.source", Setting::Pick(name)) => {
+            if let Some(source) = droid::device::Source::parse(&name) {
+                crate::mic::set_source(source);
+            }
+        }
+        ("device.generator", Setting::Pick(name)) => {
+            if let Some(g) = droid::device::Generator::parse(&name) {
+                crate::mic::set_generator(g);
+            }
+        }
+        ("device.curve", Setting::Pick(name)) => {
+            if let Some(curve) = droid::device::Curve::parse(&name) {
+                crate::mic::set_curve(curve);
+            }
+        }
+        ("device.drive", Setting::Level(v)) => crate::mic::set_drive(v),
         ("live.bpm", Setting::Level(v)) => crate::mic::set_bpm(60.0 + v * 140.0),
         ("live.slower", _) => crate::mic::nudge(-0.5),
         ("live.faster", _) => crate::mic::nudge(0.5),

@@ -9,6 +9,7 @@
 //! the deck on air fires cues.
 
 pub mod air;
+pub mod device;
 pub mod library;
 pub mod lights;
 pub mod looks;

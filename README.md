@@ -277,6 +277,15 @@ adb install -r target/android/V1Z.apk
 sh android/presets.sh                     # the whole preset library, onto the device
 ```
 
+The tracker's decks end with DEVICE, the droid's own source for when no deck
+is playing: CLOCK (a tempo, with a generator, curve and drive so cuts and
+lights still move) or MIC (the microphone as a live tape under a grid). Tap it
+for its page. AUTOPILOT in the mix drawer changes scenes and cuts on its own,
+on phrases when there is a beat and on a timer when there is none, from a
+small taste model it keeps (`crates/droid/src/pilot.rs`). CO-PILOT changes
+nothing on air: it writes cues ahead of the playhead, drawn with their own
+outline, to move, edit or delete like any cue.
+
 On a remote, left and right change the scene, up and down change the HUD, and
 OK holds the current scene. The QR code opens the tracker on a phone.
 ID in the controls replaces the code with the cover, artist and title of each track on air.
