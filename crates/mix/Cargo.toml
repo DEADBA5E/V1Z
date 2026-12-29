@@ -1,0 +1,5 @@
+[package]
+name = "mix"
+version = "0.1.0"
+edition = "2021"
+description = "The MIX drawer's pure logic: blackout/level arithmetic and the audio source choice, shared by the droid and its host tests."

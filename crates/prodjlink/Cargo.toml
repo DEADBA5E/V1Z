@@ -1,0 +1,5 @@
+[package]
+name = "prodjlink"
+version = "0.1.0"
+edition = "2021"
+description = "The Pro DJ Link wire: packet parsers a deck sends, the write commands a virtual player may send, and a live client that reads (and, asked to, writes)."

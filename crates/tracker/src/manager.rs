@@ -1,0 +1,1379 @@
+//! The scene and cut browser and manager: the afternoon-before screen where
+//! every scene, preset and cut is walked by picture, judged on the output,
+//! and marked keep or hide. It is an egui page in the same wasm app as the
+//! tracker, so it has the tracker's look and code.
+//!
+//! The manager speaks the library contract (`/api/v1z/…`) for the library
+//! itself — pieces, thumbs, states, tags, looks — and hands back what the
+//! host does through [`Intent`]: fire a piece on the output, patch a piece,
+//! save or delete a look, and ask for a picture it lacks.
+
+use crate::{Control, Setting};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+// The tracker's look (mirrors `ui.rs`'s palette so the two pages match).
+const BG: egui::Color32 = egui::Color32::from_rgb(0x07, 0x09, 0x0c);
+const PANEL: egui::Color32 = egui::Color32::from_rgb(0x0d, 0x11, 0x17);
+const RAISED: egui::Color32 = egui::Color32::from_rgb(0x16, 0x1c, 0x25);
+const LINE: egui::Color32 = egui::Color32::from_rgb(0x24, 0x2d, 0x39);
+const TEXT: egui::Color32 = egui::Color32::from_rgb(0xc8, 0xd3, 0xe0);
+const DIM: egui::Color32 = egui::Color32::from_rgb(0x6f, 0x7c, 0x8c);
+const TEAL: egui::Color32 = egui::Color32::from_rgb(0x2a, 0xa1, 0x98);
+const ORANGE: egui::Color32 = egui::Color32::from_rgb(0xcb, 0x4b, 0x16);
+const RED: egui::Color32 = egui::Color32::from_rgb(0xff, 0x45, 0x3a);
+const GREEN: egui::Color32 = egui::Color32::from_rgb(0x30, 0xd1, 0x58);
+const MAGENTA: egui::Color32 = egui::Color32::from_rgb(0xff, 0x5c, 0x9e);
+
+/// Minimum touch target, in points (dp), as the tracker uses.
+const TOUCH: f32 = 48.0;
+const GAP: f32 = 6.0;
+/// How big a picture is before it is too small to judge.
+const TILE: f32 = 150.0;
+
+/// The decision made about a piece. `new` is the default: never decided.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PieceState {
+    #[default]
+    New,
+    Keep,
+    Hide,
+}
+
+impl PieceState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Keep => "keep",
+            Self::Hide => "hide",
+        }
+    }
+}
+
+/// The kinds a piece can be: a native WGSL scene, a MilkDrop preset, or a cut.
+pub const KINDS: [&str; 3] = ["scene", "preset", "cut"];
+
+/// The manager's two shelves. A scene is what fills the frame (a native scene
+/// or a MilkDrop preset); a cut is light laid over it. They are never browsed
+/// together: their folders mean different things.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Scenes,
+    Cuts,
+}
+
+impl Tab {
+    pub fn label(self) -> &'static str {
+        match self {
+            Tab::Scenes => "SCENES",
+            Tab::Cuts => "CUTS",
+        }
+    }
+
+    /// Whether a piece of this kind is on this shelf.
+    pub fn holds(self, kind: &str) -> bool {
+        match self {
+            Tab::Scenes => kind == "scene" || kind == "preset",
+            Tab::Cuts => kind == "cut",
+        }
+    }
+}
+
+/// One scene, preset or cut, as the library lists it. A name may hold
+/// slashes, so it is always carried whole, never as a path segment.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Piece {
+    pub kind: String,
+    pub name: String,
+    #[serde(default)]
+    pub rev: String,
+    #[serde(default)]
+    pub folder: String,
+    pub state: PieceState,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub checked: Option<bool>,
+    pub thumb: bool,
+    pub source: bool,
+}
+
+/// The scene half of a look: a native scene or a preset, by kind and name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SceneRef {
+    pub kind: String,
+    pub name: String,
+}
+
+/// csquared's "preset": the scene on air, the cut on air, the cut text and
+/// the drawer's settings, saved under a name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Look {
+    pub name: String,
+    pub scene: SceneRef,
+    #[serde(default)]
+    pub cut: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub settings: BTreeMap<String, serde_json::Value>,
+    pub updated: String,
+}
+
+/// The whole library: every piece and every look.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Library {
+    pub pieces: Vec<Piece>,
+    pub looks: Vec<Look>,
+}
+
+/// A piece patch, as the contract's PATCH body carries it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Patch {
+    pub state: Option<PieceState>,
+    pub tags: Option<Vec<String>>,
+    pub checked: Option<bool>,
+}
+
+/// What is on air now, for SAVE LOOK: the scene, the cut, the cut text and
+/// the drawer's controls (from which the settings are taken).
+#[derive(Clone, Debug, Default)]
+pub struct OnAir {
+    pub scene: String,
+    pub cut: String,
+    pub text: String,
+    pub controls: Vec<Control>,
+}
+
+/// What the manager asked the host to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Intent {
+    /// Fire this piece on the output (a scene or preset by `Preset`, a cut by `Cut`).
+    Fire { kind: String, name: String },
+    /// Fire a whole look: its scene, cut, text and settings.
+    FireLook(String),
+    /// Change a piece's state, tags or checked verdict.
+    Patch {
+        kind: String,
+        name: String,
+        patch: Patch,
+    },
+    /// Save (create or overwrite) a look.
+    SaveLook(Look),
+    /// Delete a look by name.
+    DeleteLook(String),
+    /// Ask the host for a piece's picture.
+    Thumb { kind: String, name: String },
+}
+
+/// The settings half of a look, from the drawer's controls: a switch is a
+/// bool, a level or stepper is a number, a pick is a string. A `Press` or
+/// `Text` control is not a setting and is left out.
+pub fn settings_from_controls(controls: &[Control]) -> BTreeMap<String, serde_json::Value> {
+    use serde_json::{json, Value};
+    let mut out = BTreeMap::new();
+    for c in controls {
+        let v = match &c.value {
+            Setting::On(on) => Value::Bool(*on),
+            Setting::Level(v) => json!(v),
+            Setting::Pick(s) => Value::String(s.clone()),
+            Setting::Stepper { value, .. } => json!(value),
+            Setting::Press | Setting::Text(_) | Setting::Code { .. } => continue,
+        };
+        out.insert(c.key.clone(), v);
+    }
+    out
+}
+
+/// The setting value a look holds back into the control it came from, using
+/// the control's shape to know which kind it is. `None` for a control a look
+/// does not carry (a press or a text) or a value that does not fit it.
+pub fn setting_for(control: &Control, value: &serde_json::Value) -> Option<Setting> {
+    match &control.value {
+        Setting::On(_) => value.as_bool().map(Setting::On),
+        Setting::Level(_) => value.as_f64().map(|v| Setting::Level(v as f32)),
+        Setting::Pick(_) => value.as_str().map(|s| Setting::Pick(s.to_owned())),
+        Setting::Stepper { min, max, step, .. } => value.as_u64().map(|v| Setting::Stepper {
+            value: v.clamp(u64::from(*min), u64::from(*max)) as u16,
+            min: *min,
+            max: *max,
+            step: *step,
+        }),
+        Setting::Press | Setting::Text(_) | Setting::Code { .. } => None,
+    }
+}
+
+/// Where a piece lives for the folder list: the directory of a preset's path,
+/// `native` for a native scene, and the family prefix of a cut.
+pub fn folder_of(kind: &str, name: &str) -> String {
+    match kind {
+        "preset" => name.rsplit_once('/').map_or("", |(d, _)| d).to_owned(),
+        "cut" => name
+            .split_once('-')
+            .map_or("", |(family, _)| family)
+            .to_owned(),
+        _ => name.rsplit_once('/').map_or("", |(d, _)| d).to_owned(),
+    }
+}
+
+/// A piece's short label: the last path segment, without its extension.
+pub fn short_name(name: &str) -> &str {
+    let last = name.rsplit('/').next().unwrap_or(name);
+    let stem = last
+        .strip_suffix(".milk")
+        .or_else(|| last.strip_suffix(".wgsl"))
+        .or_else(|| last.strip_suffix(".js"))
+        .unwrap_or(last);
+    if stem.is_empty() {
+        name
+    } else {
+        stem
+    }
+}
+
+/// The manager's own state: the thumb cache, the filters and the cursor.
+pub struct Manager {
+    /// Pictures, keyed `kind/name`, as egui holds them.
+    thumbs: std::collections::HashMap<String, egui::TextureHandle>,
+    /// Pictures that have arrived but are not uploaded yet.
+    pending: Vec<(String, [usize; 2], Vec<u8>)>,
+    /// The folder filter: "" is all.
+    folder: String,
+    /// The shelf being browsed.
+    tab: Tab,
+    /// The state filter: `None` is all.
+    state: Option<PieceState>,
+    /// The tag filter: `None` is all.
+    tag: Option<String>,
+    /// The search box.
+    search: String,
+    /// The piece under the arrow-key cursor, as `kind/name`.
+    cursor: Option<String>,
+    /// SAVE LOOK: the name being typed, and whether the box is open.
+    save_name: String,
+    save_open: bool,
+    /// A look being renamed: its old name and the new name being typed.
+    rename: Option<(String, String)>,
+}
+
+impl Default for Manager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Manager {
+    pub fn new() -> Self {
+        Self {
+            thumbs: Default::default(),
+            pending: Vec::new(),
+            folder: String::new(),
+            tab: Tab::Scenes,
+            state: None,
+            tag: None,
+            search: String::new(),
+            cursor: None,
+            save_name: String::new(),
+            save_open: false,
+            rename: None,
+        }
+    }
+
+    /// A picture has arrived from the host: keep it to upload.
+    pub fn push_thumb(&mut self, kind: &str, name: &str, size: [usize; 2], rgba: Vec<u8>) {
+        self.pending.push((thumb_key(kind, name), size, rgba));
+    }
+
+    /// Draw the manager and hand back what was asked for.
+    pub fn ui(
+        &mut self,
+        ctx: &egui::Context,
+        library: &Library,
+        on_air: Option<&OnAir>,
+    ) -> Vec<Intent> {
+        for (key, size, rgba) in std::mem::take(&mut self.pending) {
+            if rgba.len() == size[0] * size[1] * 4 && !self.thumbs.contains_key(&key) {
+                let image = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
+                let tex = ctx.load_texture(key.clone(), image, egui::TextureOptions::LINEAR);
+                self.thumbs.insert(key, tex);
+            }
+        }
+
+        let screen = ctx.content_rect();
+        let landscape = screen.width() > screen.height();
+        let mut out = Vec::new();
+        egui::Area::new(egui::Id::unique("deadsh0w-manager"))
+            .order(egui::Order::Background)
+            .fixed_pos(screen.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                ui.set_clip_rect(screen);
+                ui.allocate_rect(screen, egui::Sense::hover());
+                let p = ui.painter_at(screen);
+                p.rect_filled(screen, 0.0, BG);
+                self.frame(ui, screen, landscape, library, on_air, &mut out);
+            });
+        out
+    }
+
+    fn frame(
+        &mut self,
+        ui: &mut egui::Ui,
+        screen: egui::Rect,
+        landscape: bool,
+        library: &Library,
+        on_air: Option<&OnAir>,
+        out: &mut Vec<Intent>,
+    ) {
+        let (new_c, keep_c, hide_c) = counts(&library.pieces);
+        let visible: Vec<usize> = self.filter(library);
+
+        // the header: title, counts, search, SAVE LOOK, and what is on air
+        let header_h: f32 = if landscape { 104.0 } else { 176.0 };
+        let header = egui::Rect::from_min_size(
+            screen.min,
+            egui::vec2(screen.width(), header_h.min(screen.height())),
+        );
+        self.header(
+            ui, header, landscape, new_c, keep_c, hide_c, library, on_air, out,
+        );
+
+        // the folder list: a side list on a desk, a top strip on a phone
+        let folders: Vec<String> = self.folders(library);
+        let nav_w = if landscape { 176.0 } else { 0.0 };
+        let nav = if landscape {
+            egui::Rect::from_min_max(
+                egui::pos2(screen.left(), header.bottom()),
+                egui::pos2(screen.left() + nav_w, screen.bottom()),
+            )
+        } else {
+            egui::Rect::from_min_size(
+                egui::pos2(screen.left(), header.bottom()),
+                egui::vec2(screen.width(), 40.0),
+            )
+        };
+        self.folders_ui(ui, nav, landscape, &folders);
+
+        // the filters: kind, state, tag, as one row of chips
+        let filters = if landscape {
+            egui::Rect::from_min_max(
+                egui::pos2(nav.right() + GAP, header.bottom()),
+                egui::pos2(screen.right(), header.bottom() + 40.0),
+            )
+        } else {
+            egui::Rect::from_min_max(
+                egui::pos2(screen.left(), nav.bottom() + GAP),
+                egui::pos2(screen.right(), nav.bottom() + GAP + 40.0),
+            )
+        };
+        self.filters_ui(ui, filters, library);
+
+        // the grid of pictures, and the looks below it
+        let grid = if landscape {
+            egui::Rect::from_min_max(
+                egui::pos2(nav.right() + GAP, filters.bottom() + GAP),
+                egui::pos2(screen.right(), screen.bottom()),
+            )
+        } else {
+            egui::Rect::from_min_max(
+                egui::pos2(screen.left(), filters.bottom() + GAP),
+                egui::pos2(screen.right(), screen.bottom()),
+            )
+        };
+        self.arrow_keys(ui.ctx(), &visible, library, out);
+        self.grid(ui, grid, library, &visible, on_air, out);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn header(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        landscape: bool,
+        new_c: usize,
+        keep_c: usize,
+        hide_c: usize,
+        library: &Library,
+        on_air: Option<&OnAir>,
+        out: &mut Vec<Intent>,
+    ) {
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 0.0, PANEL);
+        let inner = rect.shrink(GAP);
+
+        // title and the counts, one line
+        let title = egui::Rect::from_min_size(inner.min, egui::vec2(inner.width(), 30.0));
+        p.text(
+            title.left_center(),
+            egui::Align2::LEFT_CENTER,
+            "DIG",
+            egui::FontId::proportional(16.0),
+            TEAL,
+        );
+        let counts = format!("{new_c} new · {keep_c} kept · {hide_c} hidden");
+        p.text(
+            title.right_center(),
+            egui::Align2::RIGHT_CENTER,
+            counts,
+            egui::FontId::monospace(12.0),
+            DIM,
+        );
+
+        // the second row: search box, SAVE LOOK, and what is on air
+        let row =
+            egui::Rect::from_min_max(egui::pos2(inner.left(), title.bottom() + 4.0), inner.max);
+        let save_w = 96.0;
+        let search_w = (row.width() - save_w - GAP).min(if landscape {
+            320.0
+        } else {
+            row.width() - save_w - GAP
+        });
+        let search = egui::Rect::from_min_size(row.min, egui::vec2(search_w, TOUCH));
+        let save = egui::Rect::from_min_size(
+            egui::pos2(row.right() - save_w, row.top()),
+            egui::vec2(save_w, TOUCH),
+        );
+
+        ui.put(
+            search,
+            egui::TextEdit::singleline(&mut self.search)
+                .hint_text("search")
+                .font(egui::FontId::proportional(15.0)),
+        );
+        if button(
+            ui,
+            save,
+            ("manager", "save-look"),
+            "SAVE LOOK",
+            BtnLook::Call,
+            12.0,
+        ) {
+            self.save_open = !self.save_open;
+            if self.save_open {
+                self.save_name.clear();
+            }
+        }
+
+        // SAVE LOOK's name box, and the rename box, take the header's third line
+        let mut y = row.bottom() + GAP;
+        if self.save_open {
+            let line = egui::Rect::from_min_size(
+                egui::pos2(inner.left(), y),
+                egui::vec2(inner.width(), TOUCH),
+            );
+            let field =
+                egui::Rect::from_min_size(line.min, egui::vec2(line.width() - TOUCH - GAP, TOUCH));
+            let ok = egui::Rect::from_min_size(
+                egui::pos2(line.right() - TOUCH, line.top()),
+                egui::vec2(TOUCH, TOUCH),
+            );
+            ui.put(
+                field,
+                egui::TextEdit::singleline(&mut self.save_name)
+                    .hint_text("look name")
+                    .font(egui::FontId::proportional(15.0)),
+            );
+            let entered = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if button(ui, ok, ("manager", "save-look-ok"), "✓", BtnLook::On, 16.0) || entered {
+                if let Some(look) = self.make_look(on_air) {
+                    out.push(Intent::SaveLook(look));
+                }
+                self.save_open = false;
+            }
+            y += TOUCH + GAP;
+        }
+        if self.rename.is_some() {
+            let line = egui::Rect::from_min_size(
+                egui::pos2(inner.left(), y),
+                egui::vec2(inner.width(), TOUCH),
+            );
+            let field =
+                egui::Rect::from_min_size(line.min, egui::vec2(line.width() - TOUCH - GAP, TOUCH));
+            let ok = egui::Rect::from_min_size(
+                egui::pos2(line.right() - TOUCH, line.top()),
+                egui::vec2(TOUCH, TOUCH),
+            );
+            ui.put(
+                field,
+                egui::TextEdit::singleline(&mut self.rename.as_mut().unwrap().1)
+                    .hint_text("rename")
+                    .font(egui::FontId::proportional(15.0)),
+            );
+            let entered = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if button(ui, ok, ("manager", "rename-ok"), "✓", BtnLook::On, 16.0) || entered {
+                let (from, to) = self.rename.take().unwrap();
+                if !to.is_empty() && to != from {
+                    out.push(Intent::SaveLook(renamed(library, &from, &to)));
+                    out.push(Intent::DeleteLook(from));
+                }
+            }
+            y += TOUCH + GAP;
+        }
+
+        // what is on air now
+        if y < rect.bottom() - 20.0 {
+            if let Some(air) = on_air {
+                let text = format!(
+                    "ON AIR · {} · {}",
+                    short_name(&air.scene),
+                    if air.cut.is_empty() {
+                        "cut off"
+                    } else {
+                        short_name(&air.cut)
+                    }
+                );
+                p.text(
+                    egui::pos2(inner.left(), rect.bottom() - 8.0),
+                    egui::Align2::LEFT_BOTTOM,
+                    fit(&p, &text, &egui::FontId::monospace(11.0), inner.width()),
+                    egui::FontId::monospace(11.0),
+                    MAGENTA,
+                );
+            }
+        }
+    }
+
+    /// The look SAVE LOOK takes: what is on air, under the typed name.
+    fn make_look(&self, on_air: Option<&OnAir>) -> Option<Look> {
+        let name = self.save_name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let air = on_air?;
+        // the scene's kind: a native scene, else a preset
+        let kind = if air.scene.starts_with("native/") {
+            "scene"
+        } else {
+            "preset"
+        };
+        Some(Look {
+            name: name.to_owned(),
+            scene: SceneRef {
+                kind: kind.to_owned(),
+                name: air.scene.clone(),
+            },
+            cut: air.cut.clone(),
+            text: air.text.clone(),
+            settings: settings_from_controls(&air.controls),
+            updated: String::new(),
+        })
+    }
+
+    /// Change shelf. The folder chosen belonged to the old one, so it is let go.
+    pub fn set_tab(&mut self, tab: Tab) {
+        if self.tab != tab {
+            self.tab = tab;
+            self.folder.clear();
+            self.cursor = None;
+        }
+    }
+
+    /// Choose a folder of this shelf ("" is all of it).
+    pub fn set_folder(&mut self, folder: &str) {
+        self.folder = folder.to_owned();
+    }
+
+    /// The folders of the shelf being browsed, each holding at least one piece.
+    pub fn folders(&self, library: &Library) -> Vec<String> {
+        let mut dirs: Vec<String> = library
+            .pieces
+            .iter()
+            .filter(|p| self.tab.holds(&p.kind) && !p.folder.is_empty())
+            .map(|p| p.folder.clone())
+            .collect();
+        dirs.sort();
+        dirs.dedup();
+        dirs
+    }
+
+    fn folders_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        landscape: bool,
+        folders: &[String],
+    ) {
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 0.0, PANEL);
+        let chip = |ui: &mut egui::Ui, at: egui::Rect, label: &str, on: bool| -> bool {
+            button(
+                ui,
+                at,
+                ("manager", "folder", label),
+                label,
+                if on { BtnLook::On } else { BtnLook::Plain },
+                12.0,
+            )
+        };
+        // the "all" folder
+        let all = egui::Rect::from_min_size(
+            rect.min,
+            egui::vec2(if landscape { rect.width() } else { 64.0 }, 40.0),
+        );
+        if chip(ui, all, "all", self.folder.is_empty()) {
+            self.set_folder("");
+        }
+        let names: Vec<String> = std::iter::once("".to_owned())
+            .chain(folders.iter().cloned())
+            .collect();
+        if landscape {
+            // the list is longer than the desk is tall: it scrolls
+            let list =
+                egui::Rect::from_min_max(egui::pos2(rect.left(), all.bottom() + GAP), rect.max);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
+                ui.set_clip_rect(list);
+                egui::ScrollArea::vertical()
+                    .id_salt("manager-folders-side")
+                    .show(ui, |ui| {
+                        let top = ui.cursor().top();
+                        for (i, name) in names.iter().skip(1).enumerate() {
+                            let at = egui::Rect::from_min_size(
+                                egui::pos2(list.left(), top + i as f32 * (34.0 + GAP)),
+                                egui::vec2(list.width(), 34.0),
+                            );
+                            if chip(ui, at, name, self.folder == *name) {
+                                self.folder = name.clone();
+                            }
+                        }
+                        let rows = names.len().saturating_sub(1) as f32;
+                        ui.allocate_space(egui::vec2(list.width(), rows * (34.0 + GAP)));
+                    });
+            });
+        } else {
+            // a top strip: one horizontal scroll of folder chips
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.set_clip_rect(rect);
+                egui::ScrollArea::horizontal()
+                    .id_salt("manager-folders")
+                    .show(ui, |ui| {
+                        let mut x = all.right() + GAP;
+                        for name in folders {
+                            let w = (name.len() as f32 * 8.0 + 24.0).clamp(56.0, 140.0);
+                            let at = egui::Rect::from_min_size(
+                                egui::pos2(x, rect.top()),
+                                egui::vec2(w, 40.0),
+                            );
+                            if chip(ui, at, name, self.folder == *name) {
+                                self.folder = name.clone();
+                            }
+                            x += w + GAP;
+                        }
+                    });
+            });
+        }
+    }
+
+    fn filters_ui(&mut self, ui: &mut egui::Ui, rect: egui::Rect, library: &Library) {
+        // a tag is never created here; the tags on pieces are the choices
+        let mut tags: Vec<String> = library
+            .pieces
+            .iter()
+            .flat_map(|p| p.tags.iter().cloned())
+            .collect();
+        tags.sort();
+        tags.dedup();
+
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.set_clip_rect(rect);
+            egui::ScrollArea::horizontal()
+                .id_salt("manager-filters")
+                .show(ui, |ui| {
+                    let mut x = rect.left();
+                    let mut chip = |ui: &mut egui::Ui, label: &str, on: bool| {
+                        let w = (label.len() as f32 * 7.0 + 22.0).clamp(48.0, 120.0);
+                        let at = egui::Rect::from_min_size(
+                            egui::pos2(x, rect.top()),
+                            egui::vec2(w, 34.0),
+                        );
+                        let pressed = button(
+                            ui,
+                            at,
+                            ("manager", "filter", label),
+                            label,
+                            if on { BtnLook::On } else { BtnLook::Plain },
+                            11.0,
+                        );
+                        x += w + GAP;
+                        pressed
+                    };
+                    // the two shelves: one is always chosen
+                    let mut go = None;
+                    for tab in [Tab::Scenes, Tab::Cuts] {
+                        if chip(ui, tab.label(), self.tab == tab) {
+                            go = Some(tab);
+                        }
+                    }
+                    // state chips
+                    for state in [PieceState::New, PieceState::Keep, PieceState::Hide] {
+                        if chip(ui, state.as_str(), self.state == Some(state)) {
+                            self.state = if self.state == Some(state) {
+                                None
+                            } else {
+                                Some(state)
+                            };
+                        }
+                    }
+                    for tag in &tags {
+                        if chip(ui, &format!("#{tag}"), self.tag.as_deref() == Some(tag)) {
+                            self.tag = if self.tag.as_deref() == Some(tag.as_str()) {
+                                None
+                            } else {
+                                Some(tag.clone())
+                            };
+                        }
+                    }
+                    if let Some(tab) = go {
+                        self.set_tab(tab);
+                    }
+                });
+        });
+    }
+
+    /// The pieces shown now, as indices into the library, in their order.
+    pub fn filter(&self, library: &Library) -> Vec<usize> {
+        let search = self.search.to_lowercase();
+        library
+            .pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| self.tab.holds(&p.kind))
+            .filter(|(_, p)| self.folder.is_empty() || p.folder == self.folder)
+            .filter(|(_, p)| self.state.is_none() || p.state == self.state.unwrap())
+            .filter(|(_, p)| {
+                self.tag
+                    .as_ref()
+                    .is_none_or(|t| p.tags.iter().any(|tag| tag == t))
+            })
+            .filter(|(_, p)| search.is_empty() || p.name.to_lowercase().contains(&search))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Arrow keys walk the grid and fire each piece reached.
+    fn arrow_keys(
+        &mut self,
+        ctx: &egui::Context,
+        visible: &[usize],
+        library: &Library,
+        out: &mut Vec<Intent>,
+    ) {
+        if visible.is_empty() {
+            self.cursor = None;
+            return;
+        }
+        let (right, left, down, up) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowRight),
+                i.key_pressed(egui::Key::ArrowLeft),
+                i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::ArrowUp),
+            )
+        });
+        if !(right || left || down || up) {
+            return;
+        }
+        let here = self.cursor.as_ref().and_then(|k| {
+            visible
+                .iter()
+                .position(|i| piece_key(&library.pieces[*i]) == *k)
+        });
+        let next = match (here, right || down, left || up) {
+            (Some(i), true, _) => (i + 1).min(visible.len() - 1),
+            (Some(i), _, true) => i.saturating_sub(1),
+            (Some(_), false, false) | (None, _, _) => {
+                return;
+            }
+        };
+        let piece = &library.pieces[visible[next]];
+        self.cursor = Some(piece_key(piece));
+        out.push(Intent::Fire {
+            kind: piece.kind.clone(),
+            name: piece.name.clone(),
+        });
+    }
+
+    fn grid(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        library: &Library,
+        visible: &[usize],
+        on_air: Option<&OnAir>,
+        out: &mut Vec<Intent>,
+    ) {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.set_clip_rect(rect);
+            egui::ScrollArea::vertical()
+                .id_salt("manager-grid")
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    let w = ui.available_width();
+                    let per = ((w + GAP) / (TILE + GAP)).floor().max(1.0) as usize;
+                    let tile = (w - GAP * (per as f32 - 1.0)) / per as f32;
+                    let tall = tile * 9.0 / 16.0 + 34.0;
+
+                    // the looks first: they are the saved scenes, fired with one tap
+                    if !library.looks.is_empty() {
+                        ui.label(egui::RichText::new("LOOKS").color(TEAL).size(12.0));
+                        ui.add_space(GAP);
+                        self.looks(ui, w, per, tile, library, on_air, out);
+                        ui.add_space(GAP);
+                    }
+                    ui.label(egui::RichText::new("PIECES").color(DIM).size(12.0));
+                    ui.add_space(GAP);
+
+                    for row in visible.chunks(per) {
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(w, tall + GAP), egui::Sense::hover());
+                        if !ui.is_rect_visible(r) {
+                            continue;
+                        }
+                        for (j, idx) in row.iter().enumerate() {
+                            let piece = &library.pieces[*idx];
+                            let at = egui::Rect::from_min_size(
+                                egui::pos2(r.left() + j as f32 * (tile + GAP), r.top()),
+                                egui::vec2(tile, tall),
+                            );
+                            self.tile(ui, at, piece, out);
+                        }
+                    }
+                });
+        });
+    }
+
+    /// The saved looks: a tile each, with the scene's picture, fired with one
+    /// tap, renamed and deleted.
+    #[allow(clippy::too_many_arguments)]
+    fn looks(
+        &mut self,
+        ui: &mut egui::Ui,
+        w: f32,
+        per: usize,
+        tile: f32,
+        library: &Library,
+        _on_air: Option<&OnAir>,
+        out: &mut Vec<Intent>,
+    ) {
+        let tall = tile * 9.0 / 16.0 + 34.0;
+        for row in library.looks.chunks(per) {
+            let (r, _) = ui.allocate_exact_size(egui::vec2(w, tall + GAP), egui::Sense::hover());
+            for (j, look) in row.iter().enumerate() {
+                let at = egui::Rect::from_min_size(
+                    egui::pos2(r.left() + j as f32 * (tile + GAP), r.top()),
+                    egui::vec2(tile, tall),
+                );
+                let hit = ui.interact(
+                    at,
+                    egui::Id::unique(("manager-look", &look.name)),
+                    egui::Sense::click(),
+                );
+                if hit.clicked() {
+                    out.push(Intent::FireLook(look.name.clone()));
+                }
+                let p = ui.painter();
+                p.rect_filled(at, 2.0, egui::Color32::from_rgb(2, 3, 4));
+                let pic = egui::Rect::from_min_size(at.min, egui::vec2(tile, tile * 9.0 / 16.0));
+                let key = thumb_key(&look.scene.kind, &look.scene.name);
+                if let Some(tex) = self.thumbs.get(&key) {
+                    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                    p.image(tex.id(), pic, uv, egui::Color32::WHITE);
+                } else {
+                    out.push(Intent::Thumb {
+                        kind: look.scene.kind.clone(),
+                        name: look.scene.name.clone(),
+                    });
+                }
+                let font = egui::FontId::proportional(10.0);
+                p.text(
+                    egui::pos2(at.left() + 3.0, at.bottom() - 24.0),
+                    egui::Align2::LEFT_CENTER,
+                    fit(p, &look.name, &font, tile - 6.0),
+                    font,
+                    egui::Color32::WHITE,
+                );
+                p.rect_stroke(
+                    at,
+                    2.0,
+                    egui::Stroke::new(2.0, MAGENTA),
+                    egui::StrokeKind::Inside,
+                );
+                // rename and delete
+                let half = (tile - GAP) / 2.0;
+                let ren = egui::Rect::from_min_size(
+                    egui::pos2(at.left() + 2.0, at.bottom() - 20.0),
+                    egui::vec2(half, 16.0),
+                );
+                let del = egui::Rect::from_min_size(
+                    egui::pos2(ren.right() + GAP, at.bottom() - 20.0),
+                    egui::vec2(half, 16.0),
+                );
+                if button(
+                    ui,
+                    ren,
+                    ("manager", "look-rename", &look.name),
+                    "RENAME",
+                    BtnLook::Plain,
+                    9.0,
+                ) {
+                    self.rename = Some((look.name.clone(), look.name.clone()));
+                }
+                if button(
+                    ui,
+                    del,
+                    ("manager", "look-delete", &look.name),
+                    "DELETE",
+                    BtnLook::Danger,
+                    9.0,
+                ) {
+                    out.push(Intent::DeleteLook(look.name.clone()));
+                }
+            }
+        }
+    }
+
+    /// One piece: its picture (tap to fire), its name, and its state badge.
+    fn tile(&mut self, ui: &mut egui::Ui, at: egui::Rect, piece: &Piece, out: &mut Vec<Intent>) {
+        let hit = ui.interact(
+            at,
+            egui::Id::unique(("manager-piece", &piece.kind, &piece.name)),
+            egui::Sense::click(),
+        );
+        if hit.clicked() {
+            out.push(Intent::Fire {
+                kind: piece.kind.clone(),
+                name: piece.name.clone(),
+            });
+        }
+        let p = ui.painter();
+        p.rect_filled(at, 2.0, egui::Color32::from_rgb(2, 3, 4));
+        let pic =
+            egui::Rect::from_min_size(at.min, egui::vec2(at.width(), at.width() * 9.0 / 16.0));
+        let key = thumb_key(&piece.kind, &piece.name);
+        if let Some(tex) = self.thumbs.get(&key) {
+            let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            p.image(tex.id(), pic, uv, egui::Color32::WHITE);
+        } else if piece.thumb {
+            out.push(Intent::Thumb {
+                kind: piece.kind.clone(),
+                name: piece.name.clone(),
+            });
+            p.rect_filled(pic, 0.0, RAISED);
+            p.text(
+                pic.center(),
+                egui::Align2::CENTER_CENTER,
+                short_name(&piece.name),
+                egui::FontId::proportional(11.0),
+                DIM,
+            );
+        } else {
+            p.rect_filled(pic, 0.0, RAISED);
+            p.text(
+                pic.center(),
+                egui::Align2::CENTER_CENTER,
+                "no picture",
+                egui::FontId::proportional(11.0),
+                DIM,
+            );
+        }
+
+        // the name, and the state badge it cycles through
+        let font = egui::FontId::proportional(10.0);
+        p.text(
+            egui::pos2(at.left() + 3.0, pic.bottom() + 10.0),
+            egui::Align2::LEFT_CENTER,
+            fit(p, short_name(&piece.name), &font, at.width() - 34.0),
+            font,
+            egui::Color32::WHITE,
+        );
+        // the folder, dimmer, under the name
+        if !piece.folder.is_empty() {
+            p.text(
+                egui::pos2(at.left() + 3.0, pic.bottom() + 22.0),
+                egui::Align2::LEFT_CENTER,
+                fit(
+                    p,
+                    &piece.folder,
+                    &egui::FontId::proportional(9.0),
+                    at.width() - 34.0,
+                ),
+                egui::FontId::proportional(9.0),
+                DIM,
+            );
+        }
+
+        let badge = egui::Rect::from_min_size(
+            egui::pos2(at.right() - 30.0, pic.bottom() + 2.0),
+            egui::vec2(26.0, 26.0),
+        );
+        let (color, mark) = match piece.state {
+            PieceState::New => (LINE, "·"),
+            PieceState::Keep => (GREEN, "✓"),
+            PieceState::Hide => (RED, "✕"),
+        };
+        let resp = ui.interact(
+            badge,
+            egui::Id::unique(("manager-state", &piece.kind, &piece.name)),
+            egui::Sense::click(),
+        );
+        let p = ui.painter();
+        p.rect_filled(badge, 4.0, color);
+        p.text(
+            badge.center(),
+            egui::Align2::CENTER_CENTER,
+            mark,
+            egui::FontId::proportional(14.0),
+            egui::Color32::WHITE,
+        );
+        if resp.clicked() {
+            // one tap keeps, the next hides, the next is new again
+            let next = match piece.state {
+                PieceState::New => PieceState::Keep,
+                PieceState::Keep => PieceState::Hide,
+                PieceState::Hide => PieceState::New,
+            };
+            out.push(Intent::Patch {
+                kind: piece.kind.clone(),
+                name: piece.name.clone(),
+                patch: Patch {
+                    state: Some(next),
+                    tags: None,
+                    checked: None,
+                },
+            });
+        }
+    }
+}
+
+/// The pieces' counts by state.
+fn counts(pieces: &[Piece]) -> (usize, usize, usize) {
+    let mut new_c = 0;
+    let mut keep_c = 0;
+    let mut hide_c = 0;
+    for p in pieces {
+        match p.state {
+            PieceState::New => new_c += 1,
+            PieceState::Keep => keep_c += 1,
+            PieceState::Hide => hide_c += 1,
+        }
+    }
+    (new_c, keep_c, hide_c)
+}
+
+fn thumb_key(kind: &str, name: &str) -> String {
+    format!("{kind}/{name}")
+}
+
+fn piece_key(piece: &Piece) -> String {
+    thumb_key(&piece.kind, &piece.name)
+}
+
+/// A look under a new name (the rename half before the old name is deleted).
+fn renamed(library: &Library, from: &str, to: &str) -> Look {
+    let mut look = library
+        .looks
+        .iter()
+        .find(|l| l.name == from)
+        .cloned()
+        .unwrap_or_else(|| Look {
+            name: to.to_owned(),
+            scene: SceneRef {
+                kind: String::new(),
+                name: String::new(),
+            },
+            cut: String::new(),
+            text: String::new(),
+            settings: Default::default(),
+            updated: String::new(),
+        });
+    look.name = to.to_owned();
+    look
+}
+
+// ----------------------------------------------------------------- helpers
+// The tracker's button and fit, mirrored so the two pages draw the same.
+
+enum BtnLook {
+    Plain,
+    On,
+    Call,
+    Danger,
+}
+
+fn button(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    label: &str,
+    look: BtnLook,
+    size: f32,
+) -> bool {
+    let resp = ui.interact(rect, egui::Id::unique(id), egui::Sense::click());
+    let down = resp.is_pointer_button_down_on();
+    let (fill, line, ink) = match look {
+        BtnLook::Plain => (RAISED, LINE, TEXT),
+        BtnLook::On => (TEAL, TEAL, egui::Color32::WHITE),
+        BtnLook::Call => (scale(ORANGE, 0.35), ORANGE, egui::Color32::WHITE),
+        BtnLook::Danger => (scale(RED, 0.22), scale(RED, 0.7), TEXT),
+    };
+    let fill = if down { lighten(fill) } else { fill };
+    let p = ui.painter();
+    p.rect_filled(rect, 4.0, fill);
+    p.rect_stroke(
+        rect,
+        4.0,
+        egui::Stroke::new(1.0, line),
+        egui::StrokeKind::Inside,
+    );
+    let font = egui::FontId::proportional(size);
+    p.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        fit(p, label, &font, rect.width() - 6.0),
+        font,
+        ink,
+    );
+    resp.clicked()
+}
+
+fn fit(p: &egui::Painter, text: &str, font: &egui::FontId, max_w: f32) -> String {
+    let width = |s: String| {
+        p.layout_no_wrap(s, font.clone(), egui::Color32::WHITE)
+            .size()
+            .x
+    };
+    if width(text.to_owned()) <= max_w {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let cut = |n: usize| -> String {
+        let mut s: String = chars[..n].iter().collect();
+        s.truncate(s.trim_end().len());
+        s.push('…');
+        s
+    };
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if width(cut(mid)) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    if lo == 0 {
+        String::new()
+    } else {
+        cut(lo)
+    }
+}
+
+fn scale(c: egui::Color32, f: f32) -> egui::Color32 {
+    let s = |v: u8| (f32::from(v) * f).round().clamp(0.0, 255.0) as u8;
+    egui::Color32::from_rgb(s(c.r()), s(c.g()), s(c.b()))
+}
+
+fn lighten(c: egui::Color32) -> egui::Color32 {
+    let s = |v: u8| v.saturating_add(38);
+    egui::Color32::from_rgba_premultiplied(s(c.r()), s(c.g()), s(c.b()), c.a())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_are_derived_by_kind() {
+        assert_eq!(folder_of("preset", "Geiss/Geiss - X.milk"), "Geiss");
+        assert_eq!(folder_of("preset", "plain.milk"), "");
+        assert_eq!(folder_of("scene", "native/bz"), "native");
+        assert_eq!(folder_of("cut", "dead-bz"), "dead");
+        assert_eq!(folder_of("cut", "gasket-1"), "gasket");
+        assert_eq!(folder_of("cut", "plain"), "");
+    }
+
+    #[test]
+    fn short_names_lose_the_path_and_extension() {
+        assert_eq!(short_name("Geiss/Geiss - X.milk"), "Geiss - X");
+        assert_eq!(short_name("native/bz"), "bz");
+        assert_eq!(short_name("dead-bz"), "dead-bz");
+    }
+
+    #[test]
+    fn settings_take_the_drawer_and_leave_the_rest() {
+        use serde_json::{json, Value};
+        let controls = vec![
+            Control {
+                key: "art".into(),
+                label: "ART".into(),
+                value: Setting::On(true),
+                options: vec![],
+            },
+            Control {
+                key: "viz.opacity".into(),
+                label: "V1Z".into(),
+                value: Setting::Level(0.8),
+                options: vec![],
+            },
+            Control {
+                key: "cut".into(),
+                label: "CUT".into(),
+                value: Setting::Pick("strobe".into()),
+                options: vec![],
+            },
+            Control {
+                key: "lights.address".into(),
+                label: "ADDRESS".into(),
+                value: Setting::Stepper {
+                    value: 47,
+                    min: 1,
+                    max: 512,
+                    step: 1,
+                },
+                options: vec![],
+            },
+            Control {
+                key: "v1z.next".into(),
+                label: "NEXT".into(),
+                value: Setting::Press,
+                options: vec![],
+            },
+        ];
+        let settings = settings_from_controls(&controls);
+        assert_eq!(settings["art"], Value::Bool(true));
+        assert_eq!(settings["viz.opacity"].as_f64().unwrap() as f32, 0.8);
+        assert_eq!(settings["cut"], Value::String("strobe".into()));
+        assert_eq!(settings["lights.address"], json!(47));
+        assert!(!settings.contains_key("v1z.next"));
+        // and back, through the control's shape
+        for c in &controls {
+            if let Some(v) = settings.get(&c.key) {
+                assert_eq!(setting_for(c, v), Some(c.value.clone()));
+            }
+        }
+    }
+
+    #[test]
+    fn state_round_trips_the_contract() {
+        for (state, word) in [
+            (PieceState::New, "new"),
+            (PieceState::Keep, "keep"),
+            (PieceState::Hide, "hide"),
+        ] {
+            assert_eq!(
+                serde_json::to_string(&state).unwrap(),
+                format!("\"{word}\"")
+            );
+            let back: PieceState = serde_json::from_str(&format!("\"{word}\"")).unwrap();
+            assert_eq!(back, state);
+        }
+    }
+    fn piece(kind: &str, name: &str) -> Piece {
+        Piece {
+            kind: kind.to_owned(),
+            name: name.to_owned(),
+            rev: String::new(),
+            folder: folder_of(kind, name),
+            state: PieceState::New,
+            tags: Vec::new(),
+            checked: None,
+            thumb: false,
+            source: false,
+        }
+    }
+
+    fn shelf() -> Library {
+        Library {
+            pieces: vec![
+                piece("scene", "native/bz"),
+                piece("scene", "native/mandelbrot"),
+                piece("preset", "Dancer/Aurora/a.milk"),
+                piece("preset", "Dancer/Aurora/b.milk"),
+                piece("preset", "Fractal/c.milk"),
+                piece("preset", "loose.milk"),
+                piece("cut", "dead-bz"),
+                piece("cut", "dead-helix"),
+                piece("cut", "gasket-1"),
+                piece("cut", "plain"),
+            ],
+            looks: Vec::new(),
+        }
+    }
+
+    fn names(m: &Manager, l: &Library) -> Vec<String> {
+        m.filter(l)
+            .into_iter()
+            .map(|i| l.pieces[i].name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_shelf_shows_only_its_own_kinds() {
+        let (l, mut m) = (shelf(), Manager::new());
+        // it opens on the scenes: native scenes and presets, never a cut
+        assert_eq!(names(&m, &l).len(), 6);
+        assert!(m.filter(&l).iter().all(|i| l.pieces[*i].kind != "cut"));
+        m.set_tab(Tab::Cuts);
+        assert_eq!(
+            names(&m, &l),
+            ["dead-bz", "dead-helix", "gasket-1", "plain"]
+        );
+    }
+
+    #[test]
+    fn folders_belong_to_the_shelf() {
+        let (l, mut m) = (shelf(), Manager::new());
+        assert_eq!(m.folders(&l), ["Dancer/Aurora", "Fractal", "native"]);
+        m.set_tab(Tab::Cuts);
+        assert_eq!(m.folders(&l), ["dead", "gasket"]);
+    }
+
+    #[test]
+    fn every_folder_listed_opens_on_something() {
+        let l = shelf();
+        for tab in [Tab::Scenes, Tab::Cuts] {
+            let mut m = Manager::new();
+            m.set_tab(tab);
+            for folder in m.folders(&l) {
+                m.set_folder(&folder);
+                let shown = names(&m, &l);
+                assert!(!shown.is_empty(), "{folder} is empty on {tab:?}");
+                assert!(m
+                    .filter(&l)
+                    .iter()
+                    .all(|i| l.pieces[*i].folder == folder && tab.holds(&l.pieces[*i].kind)));
+            }
+            // and "all" is the whole shelf again, loose pieces included
+            m.set_folder("");
+            assert_eq!(names(&m, &l).len(), if tab == Tab::Scenes { 6 } else { 4 });
+        }
+    }
+
+    #[test]
+    fn changing_shelf_lets_the_folder_go() {
+        let (l, mut m) = (shelf(), Manager::new());
+        m.set_folder("Fractal");
+        assert_eq!(names(&m, &l), ["Fractal/c.milk"]);
+        // the cuts have no Fractal folder: staying in it would show nothing
+        m.set_tab(Tab::Cuts);
+        assert_eq!(names(&m, &l).len(), 4);
+        // choosing the shelf already open keeps the folder
+        m.set_folder("dead");
+        m.set_tab(Tab::Cuts);
+        assert_eq!(names(&m, &l), ["dead-bz", "dead-helix"]);
+    }
+
+    #[test]
+    fn search_and_state_narrow_within_the_shelf() {
+        let (mut l, mut m) = (shelf(), Manager::new());
+        l.pieces[2].state = PieceState::Keep;
+        m.state = Some(PieceState::Keep);
+        assert_eq!(names(&m, &l), ["Dancer/Aurora/a.milk"]);
+        m.state = None;
+        m.search = "BZ".into();
+        assert_eq!(names(&m, &l), ["native/bz"]);
+        m.set_tab(Tab::Cuts);
+        assert_eq!(names(&m, &l), ["dead-bz"]);
+    }
+}

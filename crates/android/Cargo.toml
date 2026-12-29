@@ -1,8 +1,9 @@
 [package]
 name = "android"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "DEADSH0W on Android: the tracker on the droid screen, the renderer (V1Z's MilkDrop) on the external display and the WebRTC stream, the decks read by prodjlink."
 
 [lib]
 name = "v1z"
@@ -10,14 +11,34 @@ crate-type = ["cdylib"]
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6", features = ["native-activity"] }
-anyhow.workspace = true
+anyhow = "1"
+base64 = "0.23"
+bytemuck = { version = "1", features = ["derive"] }
+droid = { path = "../droid" }
+egui = { version = "0.38", default-features = false, features = ["default_fonts", "bytemuck"] }
+axum = "0.8"
 dmx = { path = "../dmx" }
+qrcode = { version = "0.14", default-features = false }
 hud = { path = "../hud" }
-libc.workspace = true
+hudlayer = { path = "../hudlayer" }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+jni-sys = "0.3"
+libc = "0.2"
 milkdrop = { path = "../milkdrop" }
+mix = { path = "../mix" }
+ndk = { version = "0.9", features = ["media", "api-level-28"] }
+pollster = "0.4"
+prodjlink = { path = "../prodjlink" }
 raw-window-handle = "0.6"
 render = { path = "../render" }
-serde.workspace = true
-serde_json.workspace = true
+rustls = "0.23"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+scene = { path = "../scene" }
+scenes = { path = "../scenes" }
 tar = { version = "0.4", default-features = false }
-wgpu.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+tracker = { path = "../tracker" }
+webpki-roots = "1"
+wgpu = "31"
+whep = { path = "../whep" }

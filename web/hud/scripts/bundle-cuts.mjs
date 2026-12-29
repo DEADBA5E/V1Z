@@ -17,7 +17,7 @@ const INKS = /const INKS? = \{[^}]*\}/g;
 const require = createRequire(import.meta.url);
 const { rolldown } = await import(pathToFileURL(createRequire(require.resolve("vite")).resolve("rolldown")).href);
 const font = fs.readFileSync(require.resolve("@fontsource/saira-stencil-one/files/saira-stencil-one-latin-400-normal.woff2"));
-const out = path.resolve(import.meta.dirname, "../../ui/cuts");
+const out = path.resolve(import.meta.dirname, "../../../ui/cuts");
 
 const chassis = JSON.stringify(path.resolve(source, "kit/chassis.js"));
 const live = (inks) => inks.replace(/(\w+): ((?:TH|hues)\.\w+)/g, "get $1() { return $2; }");

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>live</title>
+<style>
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+#video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; object-fit: contain; }
+</style>
+</head>
+<body>
+<video id="video" playsinline></video>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search);
+  const flag = (name, dflt) => q.has(name) ? !/^(false|0|no)$/i.test(q.get(name)) : dflt;
+  const video = document.getElementById('video');
+  video.controls = flag('controls', true);
+  video.muted = flag('muted', true);
+  video.autoplay = flag('autoplay', true);
+
+  const base = location.pathname.replace(/\/+$/, '');
+  const endpoint = location.origin + (base === '/sh0w' ? '/rtc' : base + '/whep');
+  const MIN_DELAY = 500, MAX_DELAY = 5000, STALL_MS = 5000;
+  let delay = MIN_DELAY, pc = null, session = null, timer = null, watchdog = null, generation = 0;
+
+  const gathered = (peer) => new Promise((resolve) => {
+    if (peer.iceGatheringState === 'complete') return resolve();
+    const done = () => { peer.removeEventListener('icegatheringstatechange', check); resolve(); };
+    const check = () => { if (peer.iceGatheringState === 'complete') done(); };
+    peer.addEventListener('icegatheringstatechange', check);
+    setTimeout(done, 1500);
+  });
+
+  const teardown = () => {
+    clearInterval(watchdog); watchdog = null;
+    if (session) { fetch(session, { method: 'DELETE', keepalive: true }).catch(() => {}); session = null; }
+    if (pc) { pc.close(); pc = null; }
+  };
+
+  const retry = () => {
+    generation++;
+    teardown();
+    clearTimeout(timer);
+    timer = setTimeout(connect, delay);
+    delay = Math.min(delay * 2, MAX_DELAY);
+  };
+
+  // The stream is up when frames keep arriving: reset the backoff then, and
+  // reconnect when they stop.
+  const watch = (peer, mine) => {
+    let last = -1, since = Date.now();
+    watchdog = setInterval(async () => {
+      if (mine !== generation) return;
+      let frames = 0;
+      try {
+        (await peer.getStats()).forEach((r) => {
+          if (r.type === 'inbound-rtp' && r.kind === 'video') frames = r.framesReceived || r.packetsReceived || 0;
+        });
+      } catch (e) { return; }
+      if (mine !== generation) return;
+      if (frames > last) {
+        if (last >= 0) delay = MIN_DELAY;
+        last = frames; since = Date.now();
+      } else if (Date.now() - since > STALL_MS) {
+        retry();
+      }
+    }, 1000);
+  };
+
+  const connect = async () => {
+    const mine = ++generation;
+    teardown();
+    try {
+      const peer = pc = new RTCPeerConnection({ iceServers: [] });
+      peer.addTransceiver('video', { direction: 'recvonly' });
+      peer.ontrack = (ev) => {
+        if (mine !== generation) return;
+        video.srcObject = ev.streams[0] || new MediaStream([ev.track]);
+        if (video.autoplay) video.play().catch(() => {});
+      };
+      peer.onconnectionstatechange = () => {
+        if (mine !== generation) return;
+        const s = peer.connectionState;
+        if (s === 'failed' || s === 'closed' || s === 'disconnected') retry();
+      };
+      await peer.setLocalDescription(await peer.createOffer());
+      await gathered(peer);
+      if (mine !== generation) return;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/sdp' },
+        body: peer.localDescription.sdp,
+      });
+      if (res.status === 406) {
+        // Nothing this browser decodes: say so, don't spin.
+        const note = document.createElement('p');
+        note.style.cssText = 'position:fixed;inset:0;margin:auto;height:4em;text-align:center;color:#ccc;font:16px system-ui';
+        note.textContent = 'This browser offers neither H.264 nor VP8 for WebRTC. Open this page in Chrome, Safari or Firefox.';
+        document.body.append(note);
+        return;
+      }
+      if (res.status !== 201) throw new Error('whep ' + res.status);
+      const loc = res.headers.get('Location');
+      const answer = await res.text();
+      if (mine !== generation) {
+        if (loc) fetch(new URL(loc, endpoint), { method: 'DELETE', keepalive: true }).catch(() => {});
+        return;
+      }
+      session = loc ? new URL(loc, endpoint).toString() : null;
+      await peer.setRemoteDescription({ type: 'answer', sdp: answer });
+      watch(peer, mine);
+    } catch (e) {
+      if (mine === generation) retry();
+    }
+  };
+
+  addEventListener('pagehide', () => { generation++; clearTimeout(timer); teardown(); });
+  addEventListener('pageshow', (ev) => { if (ev.persisted) { delay = MIN_DELAY; connect(); } });
+  connect();
+})();
+</script>
+</body>
+</html>

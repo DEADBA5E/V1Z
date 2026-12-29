@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>deadsh0w cuts harness</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    /* a busy backdrop so a cut's transparency reads in the screenshots */
+    background:
+      radial-gradient(circle at 20% 30%, #ff5e00cc, transparent 40%),
+      radial-gradient(circle at 80% 70%, #00c2ffcc, transparent 45%),
+      radial-gradient(circle at 60% 20%, #ff00aacc, transparent 35%),
+      repeating-linear-gradient(45deg, #2a2a2a 0 8px, #171717 8px 16px),
+      linear-gradient(160deg, #3a0d4a, #0b1a2e 60%, #06230d);
+  }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  #stage canvas { position: absolute; inset: 0; }
+  #results { display: none; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<pre id="results"></pre>
+<script type="module" src="/harness.js"></script>
+</body>
+</html>

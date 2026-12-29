@@ -1,0 +1,11 @@
+[package]
+name = "scene"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "deadsh0w's native WGSL scenes: the uniform block, the name-to-file mapping, and the endless zoom. Pure, no dependencies, tested by the offline gate."
+
+[dependencies]
+
+[dev-dependencies]
+naga = { version = "24", default-features = false, features = ["wgsl-in"] }

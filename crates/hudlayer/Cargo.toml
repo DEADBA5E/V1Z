@@ -1,0 +1,15 @@
+[package]
+name = "hudlayer"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "V1Z's on-screen HUD drawn into a premultiplied RGBA buffer: no GPU, no platform."
+
+[lib]
+name = "hudlayer"
+
+[dependencies]
+ab_glyph = "0.2"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
