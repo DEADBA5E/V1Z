@@ -10,11 +10,13 @@
 //! gate sees a rename or a changed return type in `crates/droid` before the
 //! phone does.
 
+mod battery;
 mod bundle;
 mod controls;
 mod copilot;
 mod cores;
 mod cuts;
+mod display;
 mod hotspot;
 mod huddraw;
 mod input;
@@ -37,6 +39,7 @@ mod stream;
 mod sync;
 mod transition;
 mod webcuts;
+mod wire;
 mod words;
 
 use android_activity::input::InputEvent;
@@ -75,14 +78,13 @@ fn android_main(app: AndroidApp) {
 /// The newest warning or error from the hub, one line: what the tracker's
 /// header shows, so a fault reaches the operator at the phone.
 fn newest_warning(logs: &[hud::protocol::LogLine]) -> Option<String> {
-    // a fault belongs to the scene it happened in: once another has loaded, it is history
-    logs.iter()
-        .rev()
-        .take_while(|l| {
-            !(l.level == hud::Level::Info && matches!(l.source.as_str(), "scene" | "milkdrop"))
-        })
-        .find(|l| l.level != hud::Level::Info)
-        .map(|l| format!("{}: {}", l.source, l.text))
+    // which line that is (a fault is history once another scene has loaded,
+    // the output's once the display is back) is `droid::display::warning`
+    let lines: Vec<(&str, bool)> = logs
+        .iter()
+        .map(|l| (l.source.as_str(), l.level == hud::Level::Info))
+        .collect();
+    droid::display::warning(&lines).map(|i| format!("{}: {}", logs[i].source, logs[i].text))
 }
 
 /// An Android system property (a debug knob like `debug.deadsh0w.output`).
@@ -278,6 +280,7 @@ impl Stage {
             words::restore(dir.join("cut-text"));
             qr::restore(dir.join("qr"));
             stream::restore(dir.join("stream"));
+            display::restore(dir.join("output"));
             transition::restore(dir.join("cut-transition"));
             lights::restore(dir.join("lights"));
             lights::start_artnet(show.hub_arc(), dir.join("artnet"));
@@ -414,6 +417,8 @@ struct Host {
     pressed: Vec<Remote>,
     display: Option<Screen>,
     display_seen: u64,
+    /// The warning that there is no display has been said.
+    display_lost: bool,
     egui: egui::Context,
     events: Vec<egui::Event>,
     finger: Option<i32>,
@@ -503,13 +508,20 @@ impl Host {
                         format!("external display: {e:#}"),
                     ),
                 }
-            } else {
-                stage
-                    .show
-                    .hub()
-                    .log("output", hud::Level::Info, "external display gone");
             }
         }
+        // With no display the picture goes nowhere: said once each time it
+        // is so, as a warning, so the tracker's header shows it. A device
+        // whose own screen is the picture has nothing to miss.
+        let lost = !self.solo && !display::there();
+        if lost && !self.display_lost {
+            stage.show.hub().log(
+                "output",
+                hud::Level::Warn,
+                "no display to send the picture to",
+            );
+        }
+        self.display_lost = lost;
     }
 
     fn input(&mut self) {
@@ -889,6 +901,7 @@ fn run(app: &AndroidApp) -> anyhow::Result<()> {
         WindowManagerFlags::KEEP_SCREEN_ON | WindowManagerFlags::FULLSCREEN,
         WindowManagerFlags::empty(),
     );
+    display::set_solo(solo(app));
     let unpacker = app.clone();
     let mut host = Host {
         app: app.clone(),
@@ -899,6 +912,7 @@ fn run(app: &AndroidApp) -> anyhow::Result<()> {
             std::fs::read_to_string(dir.join("solo")).is_ok_and(|s| s.trim() == "always")
         }),
         display_seen: 0,
+        display_lost: false,
         egui: egui::Context::default(),
         events: vec![],
         finger: None,

@@ -8,7 +8,7 @@
 use crate::device;
 use crate::mic::{self, Live, Status};
 use std::sync::Arc;
-use tracker::{Control, Deck, HotCue, Model, Thumb, SCENE_THUMBS};
+use tracker::{Battery, Control, Deck, HotCue, Model, Thumb, SCENE_THUMBS};
 
 /// The DEVICE deck's contribution to a frame: its clock (the tape, shared by
 /// CLOCK and MIC), the microphone's status, its source, and the columns the
@@ -23,6 +23,8 @@ pub struct Mic<'a> {
 pub struct Builder {
     /// The deck on air, for the cuts: its track, position (ms), playing, tempo.
     pub air: Option<(Arc<prodjlink::Track>, u32, bool, f32)>,
+    /// The host's battery as last read, for the header.
+    battery: Option<Battery>,
     focus: Option<u8>,
     model: Arc<Model>,
     track: usize,
@@ -40,6 +42,7 @@ impl Builder {
     pub fn new(presets: Vec<String>, cuts: Vec<String>) -> Self {
         Self {
             air: None,
+            battery: None,
             focus: None,
             model: Arc::new(Model {
                 presets,
@@ -105,6 +108,12 @@ impl Builder {
     /// the CUTS page without a restart.
     pub fn set_cuts(&mut self, cuts: Vec<String>) {
         Arc::make_mut(&mut self.model).cuts = cuts;
+    }
+
+    /// The host's battery as just read (`None` when it has none, or has not
+    /// said): the next model carries it.
+    pub fn set_battery(&mut self, battery: Option<Battery>) {
+        self.battery = battery;
     }
 
     /// The model the tracker draws, from the decks' snapshot and the tape.
@@ -303,6 +312,9 @@ impl Builder {
         if m.lights != lights {
             m.lights = lights;
         }
+        if m.battery != self.battery {
+            m.battery = self.battery;
+        }
         self.model.clone()
     }
 }
@@ -374,6 +386,30 @@ mod tests {
             source: device::Source::Mic,
             columns: &[],
         }
+    }
+
+    #[test]
+    fn the_model_carries_the_battery_as_last_read() {
+        let mut b = Builder::new(vec![], vec![]);
+        let build = |b: &mut Builder| {
+            b.build(
+                &snapshot(vec![], 0),
+                mic(false, Status::Off),
+                "",
+                "",
+                vec![],
+                false,
+            )
+        };
+        assert_eq!(build(&mut b).battery, None);
+        let read = Some(Battery {
+            percent: 72,
+            charging: false,
+        });
+        b.set_battery(read);
+        assert_eq!(build(&mut b).battery, read);
+        b.set_battery(None);
+        assert_eq!(build(&mut b).battery, None);
     }
 
     #[test]

@@ -109,18 +109,20 @@ pub fn controls() -> Vec<Control> {
             dark: Vec::new(),
         },
     )];
+    // ! A hotspot Android has refused has no button: nothing it could do.
     let label = match &s.status {
-        Status::Off => "HOTSPOT",
-        Status::Asked => "HOTSPOT (STARTING)",
-        Status::Up { .. } => "HOTSPOT",
-        Status::Blocked => "HOTSPOT (NOT ALLOWED)",
-        Status::Failed(_) => "HOTSPOT (FAILED)",
+        Status::Off | Status::Up { .. } => Some("HOTSPOT"),
+        Status::Asked => Some("HOTSPOT (STARTING)"),
+        Status::Blocked => None,
+        Status::Failed(_) => Some("HOTSPOT (FAILED)"),
     };
-    list.push(control(
-        "net.hotspot",
-        label.into(),
-        Setting::On(matches!(s.status, Status::Asked | Status::Up { .. })),
-    ));
+    if let Some(label) = label {
+        list.push(control(
+            "net.hotspot",
+            label.into(),
+            Setting::On(matches!(s.status, Status::Asked | Status::Up { .. })),
+        ));
+    }
     list.push(control(
         "net.tether",
         "TETHER SETTINGS".into(),
@@ -167,7 +169,7 @@ extern "system" fn Java_com_deadv1z_tv_Hotspot_awaitWanted(
 }
 
 /// A Java string as a Rust one; empty when it is null.
-fn string(env: *mut jni_sys::JNIEnv, s: jni_sys::jstring) -> String {
+pub(crate) fn string(env: *mut jni_sys::JNIEnv, s: jni_sys::jstring) -> String {
     if s.is_null() {
         return String::new();
     }

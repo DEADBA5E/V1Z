@@ -57,10 +57,12 @@ final class Mic {
             stop();
             state(0);
         } else if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            state(-1);
+            // not allowed is only said once Android's prompt has been answered
             if (!asked) {
                 asked = true;
-                activity.requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST);
+                MainActivity.ask(activity, Manifest.permission.RECORD_AUDIO, REQUEST);
+            } else {
+                state(-1);
             }
         } else if (recorder == null) {
             recorder = new Thread(this::record, "mic");

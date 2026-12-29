@@ -4,8 +4,8 @@
 
 use crate::logic::{self, Grid};
 use crate::{
-    look_name, preset_name, Control, Cue, CueAction, Deck, Intent, Model, Scope, Setting, Tracker,
-    Transition, SCENE_THUMBS,
+    look_name, preset_name, Battery, Control, Cue, CueAction, Deck, Intent, Model, Scope, Setting,
+    Tracker, Transition, SCENE_THUMBS,
 };
 use egui::{
     pos2, vec2, Align2, Color32, FontId, Id, Mesh, Order, Painter, Pos2, Rect, Sense, Shape,
@@ -191,6 +191,17 @@ pub(crate) fn draw(
 
 // ---------------------------------------------------------------- header
 
+/// What the header says of the host's battery, and whether it is an alarm:
+/// quiet while it charges, loud while the show runs it down.
+fn battery_label(b: Battery) -> (String, bool) {
+    let percent = b.percent.min(100);
+    if b.charging {
+        (format!("{percent}%"), false)
+    } else {
+        (format!("BATTERY {percent}%"), true)
+    }
+}
+
 fn header_ui(
     t: &mut Tracker,
     ui: &Ui,
@@ -253,17 +264,47 @@ fn header_ui(
         );
     }
     let small = FontId::proportional(11.0);
-    if !model.preset.is_empty() {
+    if !model.preset.is_empty() || model.battery.is_some() {
         let strip = Rect::from_min_max(pos2(view.left(), view.bottom() - 17.0), view.max);
         p.rect_filled(strip, 0.0, Color32::from_black_alpha(190));
-        let label = fit(&p, preset_name(&model.preset), &small, strip.width() - 10.0);
-        p.text(
-            strip.left_center() + vec2(5.0, 0.0),
-            Align2::LEFT_CENTER,
-            label,
-            small.clone(),
-            TEXT,
-        );
+        // the battery has the strip's right end, and the name what is left
+        let mut room = strip.width() - 10.0;
+        if let Some(battery) = model.battery {
+            let (label, alarm) = battery_label(battery);
+            let size = p.layout_no_wrap(label.clone(), small.clone(), TEXT).size();
+            if alarm {
+                let tag =
+                    Rect::from_min_max(pos2(strip.right() - size.x - 10.0, strip.top()), strip.max);
+                p.rect_filled(tag, 0.0, RED);
+                p.text(
+                    tag.center(),
+                    Align2::CENTER_CENTER,
+                    label,
+                    small.clone(),
+                    Color32::WHITE,
+                );
+                room -= tag.width() + 5.0;
+            } else {
+                p.text(
+                    strip.right_center() - vec2(5.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    label,
+                    small.clone(),
+                    DIM,
+                );
+                room -= size.x + 10.0;
+            }
+        }
+        if !model.preset.is_empty() && room > 0.0 {
+            let label = fit(&p, preset_name(&model.preset), &small, room);
+            p.text(
+                strip.left_center() + vec2(5.0, 0.0),
+                Align2::LEFT_CENTER,
+                label,
+                small.clone(),
+                TEXT,
+            );
+        }
     }
     if !model.cut.is_empty() {
         let label = fit(
@@ -1128,6 +1169,8 @@ pub(crate) enum Tab {
     Qr,
     /// The stream: on or off, and what it is encoded as.
     Stream,
+    /// The display the picture goes to: what it is doing, and its mode.
+    Output,
 }
 
 /// A control of the CUTS page: the cut on air, the word the type cuts set,
@@ -1142,8 +1185,15 @@ fn cuts_control(c: &Control) -> bool {
 /// Whether a control is shown on a page of the drawer.
 fn on_tab(tab: Tab, c: &Control) -> bool {
     match tab {
-        Tab::Mix => !input_control(c) && !cuts_control(c) && !qr_control(c) && !stream_control(c),
+        Tab::Mix => {
+            !input_control(c)
+                && !cuts_control(c)
+                && !qr_control(c)
+                && !stream_control(c)
+                && !output_control(c)
+        }
         Tab::Stream => stream_control(c),
+        Tab::Output => output_control(c),
         Tab::Cuts => cuts_control(c),
         Tab::Input => input_control(c),
         Tab::Qr => qr_control(c),
@@ -1155,6 +1205,11 @@ fn on_tab(tab: Tab, c: &Control) -> bool {
 /// A control of the stream: what it is encoded as.
 fn stream_control(c: &Control) -> bool {
     c.key == "stream" || c.key.starts_with("stream.")
+}
+
+/// A control of the output: the display the picture goes to (`output.`).
+fn output_control(c: &Control) -> bool {
+    c.key.starts_with("output.")
 }
 
 fn qr_control(c: &Control) -> bool {
@@ -1203,7 +1258,8 @@ fn drawer_ui(
     p.rect_filled(edge, 0.0, TEAL);
     let inner = rect.shrink(8.0);
     let has_input = model.controls.iter().any(input_control);
-    if t.tab == Tab::Input && !has_input {
+    let has_output = model.controls.iter().any(output_control);
+    if (t.tab == Tab::Input && !has_input) || (t.tab == Tab::Output && !has_output) {
         t.tab = Tab::Mix;
     }
     let tabs = [
@@ -1213,10 +1269,18 @@ fn drawer_ui(
         (Tab::Input, "INPUT"),
         (Tab::Qr, "QR"),
         (Tab::Stream, "STREAM"),
+        (Tab::Output, "OUTPUT"),
     ];
-    let tab_w = ((inner.width() - GAP * 5.0) / 6.0).min(110.0);
+    let tab_w = ((inner.width() - GAP * 6.0) / 7.0).min(110.0);
+    // seven on a narrow phone: the widest name is 44 wide at 11, and is
+    // drawn smaller sooner than cut short
+    let tab_font = (11.0 * (tab_w - 6.0) / 44.0).clamp(8.0, 11.0);
     for (i, (tab, label)) in tabs.into_iter().enumerate() {
         if tab == Tab::Input && !has_input {
+            continue;
+        }
+        // the page is there when the host has an output to say something of
+        if tab == Tab::Output && !has_output {
             continue;
         }
         let at = Rect::from_min_size(
@@ -1224,7 +1288,7 @@ fn drawer_ui(
             vec2(tab_w, 34.0),
         );
         let look = if t.tab == tab { Look::On } else { Look::Plain };
-        if button(ui, at, ("tracker-tab", label), label, look, 11.0) {
+        if button(ui, at, ("tracker-tab", label), label, look, tab_font) {
             t.tab = tab;
         }
     }
@@ -2328,12 +2392,60 @@ mod tests {
         assert_eq!(across.along(vec2(3.0, 9.0)), 3.0);
     }
 
+    #[test]
+    fn the_battery_is_loud_only_off_the_charger() {
+        let b = |percent, charging| Battery { percent, charging };
+        assert_eq!(battery_label(b(72, true)), ("72%".into(), false));
+        assert_eq!(battery_label(b(72, false)), ("BATTERY 72%".into(), true));
+        assert_eq!(battery_label(b(0, false)), ("BATTERY 0%".into(), true));
+        assert_eq!(battery_label(b(250, true)), ("100%".into(), false));
+    }
+
+    #[test]
+    fn the_output_has_a_page_of_its_own() {
+        let c = |key: &str| Control {
+            key: key.into(),
+            label: String::new(),
+            value: Setting::Press,
+            options: vec![],
+        };
+        for key in ["output.where", "output.mode", "output.again"] {
+            assert!(on_tab(Tab::Output, &c(key)), "{key}");
+            for tab in [Tab::Mix, Tab::Stream, Tab::Input, Tab::Qr, Tab::Cuts] {
+                assert!(!on_tab(tab, &c(key)), "{key}");
+            }
+        }
+        for key in ["stream", "stream.codec", "art", "net.where", "qr"] {
+            assert!(!on_tab(Tab::Output, &c(key)), "{key}");
+        }
+    }
+
     /// The whole screen runs headless, both ways up, with the sheet open,
-    /// and with the lights lane on and off.
+    /// with the lights lane on and off, and with a battery on the charger,
+    /// off it, and none.
     #[test]
     fn draws_headless() {
-        for lights in [true, false] {
+        let battery = |charging| {
+            Some(Battery {
+                percent: 72,
+                charging,
+            })
+        };
+        let cases = [
+            (true, None, ""),
+            (false, None, ""),
+            (
+                true,
+                battery(false),
+                "pack/a preset with a name too long for the strip.milk",
+            ),
+            (false, battery(true), "pack/preset 1.milk"),
+            (true, battery(false), ""),
+        ];
+        for (lights, battery, preset) in cases {
             let model = Model {
+                battery,
+                preset: preset.into(),
                 decks: vec![Deck {
                     player: 1,
                     playing: true,
@@ -2370,7 +2482,8 @@ mod tests {
                     let mut full = ctx.run_ui(input, |ui| {
                         intents = t.ui(ui.ctx(), &model, None, f64::from(frame) / 60.0);
                     });
-                    assert!(intents.is_empty());
+                    // a preset with a name may have its picture asked for, no more
+                    assert!(intents.iter().all(|i| matches!(i, Intent::Thumbs(_))));
                     assert!(!full.shapes.is_empty());
                     full.textures_delta.clear();
                 }

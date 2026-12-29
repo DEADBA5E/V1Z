@@ -8,6 +8,7 @@ use crate::analysis::{
     self, on_grid, parse_reply_cues, parse_reply_grid, waveform, Analysis, DETAIL_RATE,
 };
 use crate::dbserver::{four_cc, msg, rmst, Client, Field, Message};
+use crate::link::{Tcp, Udp};
 use crate::store::{Key, Resolved, Track};
 use crate::tags::{self, Blocks, Source};
 use crate::{nfs, sha256};
@@ -183,22 +184,28 @@ type Mounts = BTreeMap<(Ipv4Addr, u8), Arc<Mutex<nfs::Client>>>;
 pub(crate) struct Resolver {
     pub(crate) art: Mutex<Art>,
     mounts: Mutex<Mounts>,
+    /// The host's way to make the dbserver's connections, when it has one.
+    tcp: Option<Tcp>,
     trace: Trace,
+    /// Told of each mount's socket.
+    udp: Option<Udp>,
 }
 
 impl Resolver {
-    pub(crate) fn new(trace: Trace) -> Resolver {
+    pub(crate) fn new(trace: Trace, udp: Option<Udp>, tcp: Option<Tcp>) -> Resolver {
         Resolver {
             art: Mutex::new(Art::default()),
             mounts: Mutex::new(BTreeMap::new()),
+            tcp,
             trace,
+            udp,
         }
     }
 
     pub(crate) fn resolve(&self, k: Key, addr: Ipv4Addr) -> io::Result<Resolved> {
         // CDJ-3000s answer a device that asks as the player itself.
         let device = k.source;
-        let mut c = Client::dial(addr, device, TIMEOUT)?;
+        let mut c = Client::dial_with(addr, device, TIMEOUT, self.tcp.as_ref())?;
         let menu = rmst(device, MENU_DATA, k.slot, TRACK_TYPE_AUDIO);
         let items = c.menu(msg::METADATA, &[menu, k.track])?;
         let Metadata { artwork, mut track } = metadata(&items);
@@ -251,7 +258,7 @@ impl Resolver {
     /// shown: it is a hundred times the size of the overview.
     pub(crate) fn detail(&self, k: Key, addr: Ipv4Addr) -> io::Result<(Vec<u8>, u32)> {
         let device = k.source;
-        let mut c = Client::dial(addr, device, TIMEOUT)?;
+        let mut c = Client::dial_with(addr, device, TIMEOUT, self.tcp.as_ref())?;
         c.set_deadline(Some(Instant::now() + DETAIL_TIMEOUT));
         let args = vec![
             Field::number(rmst(device, MENU_ANALYSIS, k.slot, TRACK_TYPE_AUDIO)),
@@ -295,7 +302,12 @@ impl Resolver {
         if let Some(m) = mounts.get(&(addr, slot)) {
             return Ok(m.clone());
         }
-        let m = Arc::new(Mutex::new(nfs::Client::mount(addr, port, dir)?));
+        let m = Arc::new(Mutex::new(nfs::Client::mount_with(
+            addr,
+            port,
+            dir,
+            self.udp.as_ref(),
+        )?));
         mounts.insert((addr, slot), m.clone());
         Ok(m)
     }
@@ -343,7 +355,7 @@ pub struct Lookup {
 /// of player `source`'s media: the same questions a [`crate::Link`] asks when
 /// a deck loads it. Read-only, and needs no place on the link.
 pub fn lookup(address: Ipv4Addr, source: u8, slot: u8, track: u32) -> io::Result<Lookup> {
-    let r = Resolver::new(Arc::new(|_| {}));
+    let r = Resolver::new(Arc::new(|_| {}), None, None);
     let key = Key {
         slot,
         source,

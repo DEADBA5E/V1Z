@@ -2,6 +2,7 @@
 //! (metadata, artwork, beat grid, cues, analysis tags). A port of L1NK's
 //! `dbserver` client. Framing is pure and tested; [`Client`] is the socket.
 
+use crate::link::Tcp;
 use std::io::{self, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
 use std::time::{Duration, Instant};
@@ -260,16 +261,27 @@ pub struct Client {
     deadline: Option<Instant>,
 }
 
-fn connect(host: Ipv4Addr, port: u16, timeout: Duration) -> io::Result<TcpStream> {
-    let c = TcpStream::connect_timeout(&SocketAddr::V4(SocketAddrV4::new(host, port)), timeout)?;
+/// Connect to `host:port`: the host's way when it gave one (it may have to
+/// say which network the connection leaves by), else the plain way.
+fn connect(
+    host: Ipv4Addr,
+    port: u16,
+    timeout: Duration,
+    tcp: Option<&Tcp>,
+) -> io::Result<TcpStream> {
+    let to = SocketAddrV4::new(host, port);
+    let c = match tcp {
+        Some(tcp) => tcp(to, timeout)?,
+        None => TcpStream::connect_timeout(&SocketAddr::V4(to), timeout)?,
+    };
     c.set_read_timeout(Some(timeout))?;
     c.set_write_timeout(Some(timeout))?;
     c.set_nodelay(true)?;
     Ok(c)
 }
 
-fn query_port(host: Ipv4Addr, timeout: Duration) -> io::Result<u16> {
-    let mut c = connect(host, PORT_QUERY_PORT, timeout)?;
+fn query_port(host: Ipv4Addr, timeout: Duration, tcp: Option<&Tcp>) -> io::Result<u16> {
+    let mut c = connect(host, PORT_QUERY_PORT, timeout, tcp)?;
     c.write_all(&port_query())?;
     let mut port = [0u8; 2];
     c.read_exact(&mut port)?;
@@ -280,9 +292,19 @@ impl Client {
     /// Ask `host` for its dbserver port, connect and introduce ourselves as
     /// `device`.
     pub fn dial(host: Ipv4Addr, device: u8, timeout: Duration) -> io::Result<Client> {
+        Client::dial_with(host, device, timeout, None)
+    }
+
+    /// [`Client::dial`], its connections made by `tcp` when there is one.
+    pub fn dial_with(
+        host: Ipv4Addr,
+        device: u8,
+        timeout: Duration,
+        tcp: Option<&Tcp>,
+    ) -> io::Result<Client> {
         let mut port = Err(io::Error::other("dbserver: port query"));
         for _ in 0..5 {
-            port = query_port(host, timeout);
+            port = query_port(host, timeout, tcp);
             if matches!(port, Ok(p) if p != 0xffff) {
                 break;
             }
@@ -292,7 +314,7 @@ impl Client {
         if port == 0xffff {
             return Err(io::Error::other("dbserver: server not ready"));
         }
-        let mut conn = connect(host, port, timeout)?;
+        let mut conn = connect(host, port, timeout, tcp)?;
         let mut hello = Vec::new();
         Field::number(1).append(&mut hello);
         conn.write_all(&hello)?;

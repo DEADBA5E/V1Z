@@ -48,7 +48,7 @@ pub mod tags;
 pub mod write;
 
 pub use analysis::Cue;
-pub use link::{Config, Joined, Link, WriteError};
+pub use link::{Config, Joined, Link, Tcp, Udp, WriteError};
 pub use load::TrackKey;
 pub use resolve::{lookup, Lookup};
 pub use store::{Deck, Snapshot, Track};

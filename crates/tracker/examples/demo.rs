@@ -144,6 +144,11 @@ fn model(at_ms: f64) -> Model {
         status: String::new(),
         cuts: vec!["strobe".into(), "logo".into(), "tunnel".into()],
         lights: true,
+        // off the charger: the header's alarm
+        battery: Some(tracker::Battery {
+            percent: 72,
+            charging: false,
+        }),
         thumbs: vec![],
         controls: vec![
             tracker::Control {

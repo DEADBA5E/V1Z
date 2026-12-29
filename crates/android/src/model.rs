@@ -55,6 +55,7 @@ impl Builder {
         let controls = crate::controls::list(state, &self.0.cuts(), blackout, skipped);
         let lights = crate::lights::lane_on(state);
         let now = crate::mic::now_ms();
+        self.0.set_battery(crate::battery::read());
         crate::mic::with_tape(|t| {
             self.0.build(
                 &snap,

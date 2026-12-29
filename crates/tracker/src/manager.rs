@@ -170,11 +170,15 @@ pub enum Intent {
 
 /// The settings half of a look, from the drawer's controls: a switch is a
 /// bool, a level or stepper is a number, a pick is a string. A `Press` or
-/// `Text` control is not a setting and is left out.
+/// `Text` control is not a setting and is left out, and so is the output's
+/// (`output.`): the display's mode is the room's, never a look's.
 pub fn settings_from_controls(controls: &[Control]) -> BTreeMap<String, serde_json::Value> {
     use serde_json::{json, Value};
     let mut out = BTreeMap::new();
     for c in controls {
+        if c.key.starts_with("output.") {
+            continue;
+        }
         let v = match &c.value {
             Setting::On(on) => Value::Bool(*on),
             Setting::Level(v) => json!(v),
@@ -1239,8 +1243,15 @@ mod tests {
                 value: Setting::Press,
                 options: vec![],
             },
+            Control {
+                key: "output.mode".into(),
+                label: "MODE".into(),
+                value: Setting::Pick("1280x720 60".into()),
+                options: vec![],
+            },
         ];
         let settings = settings_from_controls(&controls);
+        assert!(!settings.contains_key("output.mode"));
         assert_eq!(settings["art"], Value::Bool(true));
         assert_eq!(settings["viz.opacity"].as_f64().unwrap() as f32, 0.8);
         assert_eq!(settings["cut"], Value::String("strobe".into()));

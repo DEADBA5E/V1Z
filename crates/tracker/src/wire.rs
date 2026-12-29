@@ -62,6 +62,7 @@ impl Live {
                 controls: model.controls.clone(),
                 status: model.status.clone(),
                 lights: model.lights,
+                battery: model.battery,
                 ..Model::default()
             },
         }
@@ -100,6 +101,7 @@ impl Heavy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Battery;
 
     #[test]
     fn live_and_heavy_make_the_model_again() {
@@ -121,6 +123,25 @@ mod tests {
         let back: Live = serde_json::from_str(&text).unwrap();
         assert_eq!(back, live);
         assert!(!live.fits(&Heavy::default()));
+    }
+
+    #[test]
+    fn live_carries_the_battery_and_an_old_host_has_none() {
+        let model = Model {
+            battery: Some(Battery {
+                percent: 72,
+                charging: false,
+            }),
+            ..Model::default()
+        };
+        let live = Live::of(&model, 0);
+        let text = serde_json::to_string(&live).unwrap();
+        let back: Live = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.model.battery, model.battery);
+        // a host from before the battery line sends no such field
+        let old: Live = serde_json::from_str(r#"{"model":{"track":"t"},"stamp":1}"#).unwrap();
+        assert_eq!(old.model.battery, None);
+        assert_eq!(old.model.track, "t");
     }
 
     #[test]
