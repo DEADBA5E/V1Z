@@ -643,6 +643,7 @@ mod sync_check {
                 action: tracker::CueAction::PresetNext,
                 cut: None,
                 transition: None,
+                copilot: false,
             }],
             delay_ms: 0,
         }

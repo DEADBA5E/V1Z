@@ -344,6 +344,11 @@ pub struct Cue {
     /// The transition this cue's cut change uses; `None` = the drawer's setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition: Option<Transition>,
+    /// Laid by the co-pilot, not csquared: drawn with a different outline and
+    /// removed when the co-pilot is switched off — unless csquared has edited
+    /// it, which makes it theirs (`copilot` cleared).
+    #[serde(default)]
+    pub copilot: bool,
 }
 
 /// The line a cue acts on.
@@ -699,6 +704,7 @@ impl Tracker {
             action,
             cut: None,
             transition: None,
+            copilot: false,
         });
         self.commit();
         Some(id)
@@ -710,6 +716,42 @@ impl Tracker {
             self.selected = None;
         }
         self.commit();
+    }
+
+    /// Drop a cue the co-pilot laid, marked as its own (a different outline).
+    /// Returns its id; `None` when no track is loaded.
+    pub fn add_copilot_cue(
+        &mut self,
+        beat: u32,
+        action: CueAction,
+        cut: Option<String>,
+    ) -> Option<u64> {
+        if self.track.is_empty() {
+            return None;
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        self.cues.push(Cue {
+            id,
+            beat: beat.max(1),
+            action,
+            cut,
+            transition: None,
+            copilot: true,
+        });
+        self.commit();
+        Some(id)
+    }
+
+    /// Remove the co-pilot's untouched cues (still marked as its own). Cues
+    /// csquared has edited are theirs and stay.
+    pub fn remove_copilot_cues(&mut self) {
+        let before = self.cues.len();
+        self.cues.retain(|c| !c.copilot);
+        if self.cues.len() != before {
+            self.selected = None;
+            self.commit();
+        }
     }
 
     /// Follow the playhead (true) or hold the view where it is (false).
@@ -728,8 +770,14 @@ impl Tracker {
         self.drawer = open;
     }
 
+    /// A cue for editing: touching it makes it csquared's own, so a co-pilot
+    /// cue that csquared moves or re-points is no longer removed with the rest.
     fn cue_mut(&mut self, id: u64) -> Option<&mut Cue> {
-        self.cues.iter_mut().find(|c| c.id == id)
+        let mut cue = self.cues.iter_mut().find(|c| c.id == id);
+        if let Some(c) = &mut cue {
+            c.copilot = false;
+        }
+        cue
     }
 
     /// Sort and save: the end of every edit.
@@ -1004,6 +1052,7 @@ mod tests {
                 action: CueAction::PresetNext,
                 cut: None,
                 transition: None,
+                copilot: false,
             },
             Cue {
                 id: 2,
@@ -1011,6 +1060,7 @@ mod tests {
                 action: CueAction::Cut("strobe".into()),
                 cut: None,
                 transition: None,
+                copilot: false,
             },
             Cue {
                 id: 3,
@@ -1018,6 +1068,7 @@ mod tests {
                 action: CueAction::Blackout,
                 cut: None,
                 transition: None,
+                copilot: false,
             },
         ];
         assert_eq!(due_cues(&cues, &g, 2000.0, 2600.0, false, true).len(), 3);
@@ -1040,6 +1091,7 @@ mod tests {
             action: CueAction::Cut("x".into()),
             cut: None,
             transition: Some(Transition::Wipe),
+            copilot: false,
         };
         let text = serde_json::to_string(&cued).unwrap();
         assert!(text.contains("\"Wipe\""), "{text}");
@@ -1057,6 +1109,7 @@ mod tests {
             action: CueAction::Cut("blade".into()),
             cut: None,
             transition: Some(Transition::Iris),
+            copilot: false,
         };
         assert_eq!(
             cue.fired(),
@@ -1072,6 +1125,7 @@ mod tests {
             action: CueAction::PresetNext,
             cut: Some("blade".into()),
             transition: Some(Transition::Flash),
+            copilot: false,
         };
         assert_eq!(
             both.fired(),
@@ -1093,6 +1147,7 @@ mod tests {
             action: CueAction::Cut(String::new()),
             cut: None,
             transition: None,
+            copilot: false,
         };
         assert_eq!(
             plain.fired(),
@@ -1196,6 +1251,7 @@ mod tests {
                 action: action.clone(),
                 cut: None,
                 transition: None,
+                copilot: false,
             };
             let text = serde_json::to_string(&cue).unwrap();
             let back: Cue = serde_json::from_str(&text).unwrap();
@@ -1236,6 +1292,7 @@ mod tests {
                     action: CueAction::Blackout,
                     cut: None,
                     transition: None,
+                    copilot: false,
                 },
                 Cue {
                     id: 1,
@@ -1243,6 +1300,7 @@ mod tests {
                     action: CueAction::PresetNext,
                     cut: None,
                     transition: None,
+                    copilot: false,
                 },
             ],
             delay_ms: 12,
@@ -1260,6 +1318,7 @@ mod tests {
             action: CueAction::Blackout,
             cut: None,
             transition: None,
+            copilot: false,
         };
         let early = Cue {
             id: 1,
@@ -1267,6 +1326,7 @@ mod tests {
             action: CueAction::PresetNext,
             cut: None,
             transition: None,
+            copilot: false,
         };
         // import sorts by beat: the order in the sheet does not matter
         assert_eq!(
@@ -1419,6 +1479,7 @@ mod tests {
                 action: CueAction::Cut("x".into()),
                 cut: None,
                 transition: None,
+                copilot: false,
             }],
             delay_ms: 42,
         };
@@ -1454,5 +1515,52 @@ mod tests {
         t.nudge_delay(5);
         assert_ne!(t.stamp(), after);
         assert_ne!(other.stamp(), t.stamp());
+    }
+
+    #[test]
+    fn copilot_cues_are_marked_and_removable() {
+        let mut t = Tracker::new(None);
+        t.due(&model(0, true));
+        let mine = t.add_cue(5, CueAction::PresetNext).unwrap();
+        let theirs = t
+            .add_copilot_cue(9, CueAction::Preset("a/b.milk".into()), Some(String::new()))
+            .unwrap();
+        assert!(!t.cues().iter().find(|c| c.id == mine).unwrap().copilot);
+        assert!(t.cues().iter().find(|c| c.id == theirs).unwrap().copilot);
+        // switching the co-pilot off removes only its own untouched cues
+        t.remove_copilot_cues();
+        assert_eq!(t.cues().len(), 1, "csquared's cue stays");
+        assert_eq!(t.cues()[0].id, mine);
+    }
+
+    #[test]
+    fn editing_a_copilot_cue_makes_it_theirs() {
+        let mut t = Tracker::new(None);
+        t.due(&model(0, true));
+        let id = t.add_copilot_cue(9, CueAction::PresetNext, None).unwrap();
+        // csquared re-points it in the sheet
+        t.cue_mut(id).unwrap().action = CueAction::Blackout;
+        assert!(!t.cues().iter().find(|c| c.id == id).unwrap().copilot);
+        t.remove_copilot_cues();
+        assert_eq!(t.cues().len(), 1, "an edited cue is csquared's and stays");
+        assert_eq!(t.cues()[0].action, CueAction::Blackout);
+    }
+
+    #[test]
+    fn the_copilot_flag_round_trips_and_old_files_read_false() {
+        let cue = Cue {
+            id: 1,
+            beat: 5,
+            action: CueAction::PresetNext,
+            cut: None,
+            transition: None,
+            copilot: true,
+        };
+        let text = serde_json::to_string(&cue).unwrap();
+        assert!(text.contains("copilot"), "{text}");
+        assert_eq!(serde_json::from_str::<Cue>(&text).unwrap(), cue);
+        // a file written before the co-pilot reads as csquared's own
+        let old: Cue = serde_json::from_str(r#"{"id":1,"beat":5,"action":"PresetNext"}"#).unwrap();
+        assert!(!old.copilot);
     }
 }

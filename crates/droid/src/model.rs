@@ -5,15 +5,18 @@
 //! deck-on-air model is, and how a track switch reloads the lane is here, so a
 //! host can test it.
 
+use crate::device;
 use crate::mic::{self, Live, Status};
 use std::sync::Arc;
 use tracker::{Control, Deck, HotCue, Model, Thumb, SCENE_THUMBS};
 
-/// The microphone's contribution to a frame: its tape, its status and the
-/// columns the tracker draws of it.
+/// The DEVICE deck's contribution to a frame: its clock (the tape, shared by
+/// CLOCK and MIC), the microphone's status, its source, and the columns the
+/// tracker draws of it.
 pub struct Mic<'a> {
     pub live: Live,
     pub status: Status,
+    pub source: device::Source,
     pub columns: &'a [[u8; 3]],
 }
 
@@ -220,12 +223,15 @@ impl Builder {
             bpm: mic.live.bpm,
             beat_in_bar: (mic.live.beat.max(1) - 1) % 4 + 1,
             mic: true,
-            title: "MIC".into(),
-            artist: match mic.status {
-                Status::On => "listening",
-                Status::Asked => "starting",
-                Status::Blocked => "not allowed",
-                Status::Off => "off",
+            title: "DEVICE".into(),
+            artist: match mic.source {
+                device::Source::Clock => "clock",
+                device::Source::Mic => match mic.status {
+                    Status::On => "listening",
+                    Status::Asked => "starting",
+                    Status::Blocked => "not allowed",
+                    Status::Off => "off",
+                },
             }
             .into(),
             key: String::new(),
@@ -365,6 +371,7 @@ mod tests {
         Mic {
             live: mic_live(on),
             status,
+            source: device::Source::Mic,
             columns: &[],
         }
     }
@@ -498,7 +505,7 @@ mod tests {
         assert_eq!(m.position_ms, 2500);
         assert_eq!(m.tempo, 1.0);
         let mic_deck = m.decks.iter().find(|d| d.player == mic::PLAYER).unwrap();
-        assert_eq!(mic_deck.title, "MIC");
+        assert_eq!(mic_deck.title, "DEVICE");
         assert_eq!(mic_deck.artist, "listening");
     }
 
@@ -516,6 +523,47 @@ mod tests {
         assert_eq!(m.track, "MIC (live input)");
         assert!(m.live);
         assert_eq!(m.focus, mic::PLAYER);
+    }
+
+    #[test]
+    fn the_device_names_its_source() {
+        let mut b = Builder::new(vec![], vec![]);
+        b.focus(mic::PLAYER);
+        let clock = b.build(
+            &snapshot(vec![], 0),
+            Mic {
+                live: mic_live(false),
+                status: Status::Off,
+                source: device::Source::Clock,
+                columns: &[],
+            },
+            "p",
+            "c",
+            vec![],
+            false,
+        );
+        let deck = clock
+            .decks
+            .iter()
+            .find(|d| d.player == mic::PLAYER)
+            .unwrap();
+        assert_eq!(deck.title, "DEVICE");
+        assert_eq!(deck.artist, "clock");
+        let mic = b.build(
+            &snapshot(vec![], 0),
+            Mic {
+                live: mic_live(true),
+                status: Status::On,
+                source: device::Source::Mic,
+                columns: &[],
+            },
+            "p",
+            "c",
+            vec![],
+            false,
+        );
+        let deck = mic.decks.iter().find(|d| d.player == mic::PLAYER).unwrap();
+        assert_eq!(deck.artist, "listening");
     }
 
     #[test]

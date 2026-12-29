@@ -10,11 +10,12 @@ use hud::{Action, Hub, Level, Meter, Pace, Rotation, Sound};
 use milkdrop::presets::Library;
 use milkdrop::{Config, Milkdrop};
 use render::{Compositor, FrameInfo, Gpu, Scene};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tracker::{CueAction, Model, Tracker};
 
 const BLEND: f32 = 2.7;
 const HISTORY: usize = 64;
@@ -76,6 +77,9 @@ struct Stage {
     cost: [f32; 3],
     synth: hud::Synth,
     audio: &'static str,
+    /// The DEVICE deck's generator reading, when the device is on CLOCK and
+    /// no deck is leading: it replaces MilkDrop's levels and spectrum.
+    generated: Option<droid::device::Reading>,
     warp: Vec<[f32; 2]>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -107,6 +111,11 @@ impl Scene for Stage {
                 m,
             );
         }
+        // the DEVICE deck on CLOCK, with no deck leading, replaces MilkDrop's
+        // levels and spectrum with its generator's reading
+        self.generated = (self.audio == "device")
+            .then(crate::mic::generated)
+            .flatten();
         if let Some(scene) = &mut self.native {
             let state = self.hub.state();
             let now = Instant::now();
@@ -114,15 +123,19 @@ impl Scene for Stage {
                 .hub
                 .lead()
                 .map_or(info.time as f32 * 2.0, |lead| lead.beats(now) as f32);
-            // The spectrum: the mic's recent samples when it is what is heard.
-            let spectrum = if self.audio == mix::Heard::Microphone.label() {
-                crate::mic::spectrum()
-            } else {
-                // whatever MilkDrop is hearing (a deck through the synth, the
-                // test pulse): its own spectrum, laid on the scene's bins
-                let (_, linear) = self.md.sound();
-                scene::spectrum::fold(&linear, 22050.0, &mut self.spectrum_peak)
+            // The spectrum: the generator's when the device is on CLOCK, the
+            // mic's when it is what is heard, else whatever MilkDrop is hearing.
+            let spectrum = match self.generated {
+                Some(g) => g.spectrum,
+                None if self.audio == mix::Heard::Microphone.label() => crate::mic::spectrum(),
+                None => {
+                    let (_, linear) = self.md.sound();
+                    scene::spectrum::fold(&linear, 22050.0, &mut self.spectrum_peak)
+                }
             };
+            let levels = self
+                .generated
+                .map_or_else(|| self.md.levels(), |g| g.levels());
             scene.frame(&mut native::Frame {
                 device: &self.device,
                 queue: &self.queue,
@@ -134,7 +147,7 @@ impl Scene for Stage {
                     height: info.height,
                 },
                 beat,
-                levels: self.md.levels(),
+                levels,
                 spectrum,
                 accents: accents(&state),
             });
@@ -157,19 +170,33 @@ impl Stage {
     /// any of the three; "auto" keeps this preference order.
     fn listen(&mut self) -> Option<(Vec<u8>, Vec<u8>)> {
         let frames = milkdrop::window_size();
-        let mic = crate::mic::window(frames);
+        // on CLOCK the microphone is not heard at all, so the generator (not
+        // the mic) fills the silence
+        let mic = if crate::mic::source() == droid::device::Source::Mic {
+            crate::mic::window(frames)
+        } else {
+            None
+        };
         let lead = self.hub.lead();
-        let heard = mix::resolve(crate::source::source(), mic.is_some(), lead.is_some());
-        let audio = heard.label();
+        // a paused deck is not sound: only a playing deck counts as hearing one
+        let deck_playing = lead.as_ref().is_some_and(|l| l.playing);
+        let heard = mix::resolve(crate::source::source(), mic.is_some(), deck_playing);
+        let window = match heard {
+            mix::Heard::Microphone => mic,
+            mix::Heard::Deck => Some(self.synth.window(&lead?, Instant::now(), frames)),
+            mix::Heard::TestPulse => crate::mic::clock_window(frames),
+        }?;
+        let audio: &'static str = if heard == mix::Heard::TestPulse
+            && crate::mic::source() == droid::device::Source::Clock
+        {
+            "device"
+        } else {
+            heard.label()
+        };
         if audio != self.audio {
             self.audio = audio;
             self.hub.update(|s| s.audio = audio.into());
         }
-        let window = match heard {
-            mix::Heard::Microphone => mic,
-            mix::Heard::Deck => Some(self.synth.window(&lead?, Instant::now(), frames)),
-            mix::Heard::TestPulse => None,
-        }?;
         self.hub.publish_audio(&window.0, &window.1);
         Some(window)
     }
@@ -333,7 +360,8 @@ impl Show {
         );
         hub.update(|s| {
             s.presets = total as u32;
-            s.auto_switch = true;
+            // AUTOPILOT owns the timer now; V1Z's AUTO is always off
+            s.auto_switch = false;
             s.switch_seconds = SWITCH_SECONDS;
         });
         let mut show = Self {
@@ -371,6 +399,7 @@ impl Show {
                 cost: [0.0; 3],
                 synth: Default::default(),
                 audio: "",
+                generated: None,
                 warp: vec![],
                 device: gpu.device.clone(),
                 queue: gpu.queue.clone(),
@@ -715,13 +744,8 @@ impl Show {
         self.avoid(&scene);
     }
 
-    fn set_auto(&mut self, on: bool) {
-        self.rotation.auto = on;
-        self.rotation.switched(Instant::now());
-        self.hub().update(|s| s.auto_switch = on);
-    }
-
-    /// AUTOPILOT is the one switch: it turns the droid's own pilot on and off.
+    /// AUTOPILOT is the one switch: it turns the droid's own pilot on and off,
+    /// folding V1Z's old AUTO timer into it (there is no separate AUTO control).
     pub fn set_autopilot(&mut self, on: bool) {
         self.hub().update(|s| s.autopilot = on);
         self.hub().log(
@@ -729,6 +753,21 @@ impl Show {
             Level::Info,
             if on { "autopilot on" } else { "autopilot off" },
         );
+    }
+
+    /// The co-pilot writes cues ahead of the lane's playhead, using the same
+    /// taste model as the pilot. It never changes anything on air; the cues it
+    /// lays are csquared's to move, edit or delete. `tracker` is the lane's
+    /// tracker, `model` what the lane shows.
+    pub fn top_up_copilot(&mut self, tracker: &mut Tracker, model: &Model) {
+        if model.track.is_empty() || !model.playing {
+            return;
+        }
+        let existing: BTreeSet<u32> = tracker.cues().iter().map(|c| c.beat).collect();
+        let plan = self.pilot.plan_cues(model.beat, &existing);
+        for cue in plan {
+            tracker.add_copilot_cue(cue.beat, CueAction::Preset(cue.scene), cue.cut);
+        }
     }
 
     /// PILOT FORGET: clear everything the pilot has learned.
@@ -961,7 +1000,8 @@ impl Show {
                 self.note_current_scene_skip();
                 self.advance(true, BLEND);
             }
-            Action::PresetAuto(on) => self.set_auto(on),
+            // V1Z's AUTO is folded into AUTOPILOT: the one switch
+            Action::PresetAuto(on) => self.set_autopilot(on),
             Action::PresetLoad(name) => self.load_scene_named(name, false),
             other => self.hub().log(
                 "deadsh0w",
@@ -1044,9 +1084,18 @@ impl Show {
         let stats = comp.frame(&mut self.stage)?;
         self.gpu_ms = stats.gpu_ms;
         let (wave, spectrum) = self.stage.md.sound();
-        let sound = Sound::new(&wave, &spectrum, self.stage.md.levels());
-        comp.set_bass(sound.levels[0]);
-        self.meters = sound.levels;
+        // the DEVICE deck on CLOCK, with no deck leading, publishes its
+        // generator's reading instead of MilkDrop's silent test pulse, so the
+        // cuts' energy and the pilot's context move with the clock
+        // the generator's linear spectrum replaces MilkDrop's silent one for
+        // the cuts' energy; the wave stays MilkDrop's own (the HUD's scope)
+        let (levels, spec_ref): ([f32; 3], &[f32]) = match &self.stage.generated {
+            Some(g) => (g.levels(), &g.linear[..]),
+            None => (self.stage.md.levels(), &spectrum[..]),
+        };
+        let sound = Sound::new(&wave, spec_ref, levels);
+        comp.set_bass(levels[0]);
+        self.meters = levels;
         let telemetry = self.meter.sample(&stats, sound);
         self.hub().publish(telemetry);
         self.froze();

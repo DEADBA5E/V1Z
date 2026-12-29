@@ -36,6 +36,10 @@ const MAX_COUNT: u32 = 255;
 const MAX_FILE_BYTES: usize = 16 * 1024;
 /// The most item entries kept before the size bound prunes further.
 const MAX_ITEMS: usize = 1024;
+/// With no beat (no deck and no DEVICE), the pilot changes scene this often.
+const TIMER_NANOS: u64 = 30_000_000_000;
+/// How far ahead of the playhead the co-pilot lays cues, in beats.
+const COPILOT_HORIZON: u32 = PHRASE * 4;
 
 /// What the music is doing. Quiet is a break; the rest are the moments V1Z
 /// finds on the lead deck's grid, or what the three bands say when only the
@@ -234,6 +238,16 @@ pub struct Action {
     /// A cut to load: `Some(name)`, or `Some("")` to cut off. `None` = no change.
     pub cut: Option<String>,
     pub why: String,
+}
+
+/// A cue the co-pilot wants written ahead of the lane's playhead. `beat` is a
+/// 1-based grid beat; `scene` is a scene change on the phrase and `cut` a cut
+/// on the same beat (`Some("")` = cut off).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlannedCue {
+    pub beat: u32,
+    pub scene: String,
+    pub cut: Option<String>,
 }
 
 /// What the android crate tells the pilot each frame.
@@ -538,6 +552,9 @@ pub struct Pilot {
     last_scene_beat: Option<u32>,
     next_scene_beat: Option<u32>,
     current_context: Option<Context>,
+    /// When the last timer-driven scene change happened (no beat): wall-clock
+    /// nanos, the caller's clock.
+    last_timer_nanos: Option<u64>,
 }
 
 impl Pilot {
@@ -583,6 +600,7 @@ impl Pilot {
             last_scene_beat: None,
             next_scene_beat: None,
             current_context: None,
+            last_timer_nanos: None,
         }
     }
 
@@ -616,6 +634,7 @@ impl Pilot {
         self.walk_offset = offset_of(self.rng.0);
         self.walk_step = 0;
         self.last_folder = None;
+        self.last_timer_nanos = None;
         self.cut_bag.clear();
         for f in &mut self.folders {
             f.bag.clear();
@@ -627,6 +646,7 @@ impl Pilot {
         self.rng = Rng::new(s);
         self.walk_offset = offset_of(self.rng.0);
         self.walk_step = 0;
+        self.last_timer_nanos = None;
         for f in &mut self.folders {
             f.bag.clear();
         }
@@ -670,12 +690,16 @@ impl Pilot {
             self.track = Some(clock.track.clone());
             self.reseed(now_nanos, &clock.track);
             self.current_context = Some(clock.context);
+            self.last_timer_nanos = None;
             self.reset_timing(clock.beat, clock.context);
             return Vec::new();
         }
         if !clock.playing || clock.beat == 0 {
-            return Vec::new();
+            // no beat (no deck, no DEVICE): change scene on a timer instead
+            return self.timer_decision(clock, now_nanos);
         }
+        // a beat is leading again: the timer restarts fresh next time it is needed
+        self.last_timer_nanos = None;
         let mut out = Vec::new();
         if let Some(cut) = self.cut_decision(clock.context, &clock.cut) {
             out.push(cut);
@@ -684,6 +708,34 @@ impl Pilot {
             out.push(scene);
         }
         out
+    }
+
+    /// With no beat the scene still changes, on the wall clock. A cut is left
+    /// to the context: without a beat the room reads quiet, so the cut stays
+    /// off rather than being flickered by an invented drop.
+    fn timer_decision(&mut self, clock: &Clock, now_nanos: u64) -> Vec<Action> {
+        if self
+            .last_timer_nanos
+            .is_some_and(|l| now_nanos < l.saturating_add(TIMER_NANOS))
+        {
+            return Vec::new();
+        }
+        self.last_timer_nanos = Some(now_nanos);
+        let Some((folder, full, draw, fresh)) = self.choose_scene(clock.context) else {
+            return Vec::new();
+        };
+        self.last_folder = Some(folder.clone());
+        self.seen_scene = Some(full.clone());
+        let leaf = leaf_of(&full);
+        let why = format!(
+            "{folder}/{leaf} because timer, folder {draw:.2}, {}",
+            if fresh { "fresh" } else { "known" }
+        );
+        vec![Action {
+            scene: Some(full),
+            cut: None,
+            why,
+        }]
     }
 
     fn scene_decision(&mut self, beat: u32, ctx: Context) -> Option<Action> {
@@ -860,6 +912,37 @@ impl Pilot {
         let (pos, _) = best?;
         let idx = self.cut_bag.remove(pos);
         Some(self.cuts[idx].clone())
+    }
+
+    /// Plan the co-pilot's cues: a scene change at every phrase boundary ahead
+    /// of `beat` (up to [`COPILOT_HORIZON`] beats), and a cut on the same
+    /// phrase every other phrase, cut off on the one between — a cut at each
+    /// moment, cut off after. Beats that already hold a cue are never touched.
+    /// The scene and cut are chosen by the same taste model the pilot uses.
+    pub fn plan_cues(&mut self, beat: u32, existing: &BTreeSet<u32>) -> Vec<PlannedCue> {
+        let mut out = Vec::new();
+        // always ahead of the playhead: the first phrase boundary after this one
+        let mut p = phrase_start(beat) + PHRASE;
+        let end = beat.saturating_add(COPILOT_HORIZON);
+        while p <= end {
+            if !existing.contains(&p) {
+                if let Some((_, full, ..)) = self.choose_scene(Context::Steady) {
+                    // a cut on the first moment, cut off after, then on again
+                    let cut = if ((p - 1) / PHRASE).is_multiple_of(2) {
+                        Some(String::new())
+                    } else {
+                        self.choose_cut("")
+                    };
+                    out.push(PlannedCue {
+                        beat: p,
+                        scene: full,
+                        cut,
+                    });
+                }
+            }
+            p += PHRASE;
+        }
+        out
     }
 
     // --- the signals csquared sends, from the android crate ---
@@ -1171,5 +1254,85 @@ mod tests {
         assert_eq!(Context::from_bands([0.2, 0.3, 0.9]), Context::Build);
         assert_eq!(Context::from_bands([0.9, 0.5, 0.4]), Context::Drop);
         assert_eq!(Context::from_bands([0.5, 0.5, 0.5]), Context::Steady);
+    }
+
+    fn silent() -> Clock {
+        Clock {
+            track: "none".into(),
+            beat: 0,
+            playing: false,
+            context: Context::Quiet,
+            scene: String::new(),
+            cut: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_autopilot_picks_on_a_timer_with_no_beat() {
+        let mut p = Pilot::new(&scenes(), &["gasket".into(), "plates".into()], 11);
+        let c = silent();
+        // settle the track on the first step, then two minutes of fake clock
+        assert!(p.step(&c, 0).is_empty());
+        let mut picked = 0;
+        let mut seen_timer = 0;
+        for sec in 1..=120u64 {
+            for a in p.step(&c, sec * 1_000_000_000) {
+                if a.scene.is_some() {
+                    picked += 1;
+                    if a.why.contains("timer") {
+                        seen_timer += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            picked >= 2,
+            "the pilot made no scene picks over two minutes of no beat"
+        );
+        assert_eq!(picked, seen_timer, "every no-beat pick is a timer pick");
+    }
+
+    #[test]
+    fn plan_cues_lays_ahead_on_phrases_and_skips_existing() {
+        let mut p = Pilot::new(&scenes(), &["gasket".into(), "plates".into()], 5);
+        let mut existing = BTreeSet::new();
+        existing.insert(65); // csquared already has a cue here
+        let plan = p.plan_cues(1, &existing);
+        assert!(!plan.is_empty(), "the co-pilot lays cues ahead");
+        for cue in &plan {
+            assert_eq!(
+                (cue.beat - 1) % PHRASE,
+                0,
+                "a scene change lands on a phrase"
+            );
+            assert!(
+                !existing.contains(&cue.beat),
+                "never sits on a cue csquared placed"
+            );
+            assert!(!cue.scene.is_empty());
+        }
+        // the first phrase boundary after beat 1 is beat 33
+        assert_eq!(plan[0].beat, 33);
+        // a cut on the first moment, cut off after, then on again
+        let cut_on = plan
+            .iter()
+            .find(|c| c.cut.as_deref().is_some_and(|s| !s.is_empty()))
+            .unwrap();
+        let cut_off = plan.iter().find(|c| c.cut.as_deref() == Some("")).unwrap();
+        assert_ne!(cut_on.beat, cut_off.beat);
+    }
+
+    #[test]
+    fn plan_cues_tops_up_as_the_playhead_advances() {
+        let mut p = Pilot::new(&scenes(), &["gasket".into()], 6);
+        // beat 1: cues from 33 onward
+        let first = p.plan_cues(1, &BTreeSet::new());
+        assert_eq!(first[0].beat, 33);
+        // the playhead reached 40: the existing cues stay, nothing new overlaps
+        let existing: BTreeSet<u32> = first.iter().map(|c| c.beat).collect();
+        let again = p.plan_cues(40, &existing);
+        for cue in &again {
+            assert!(!existing.contains(&cue.beat));
+        }
     }
 }

@@ -215,16 +215,15 @@ fn publish(link: &prodjlink::Link, hub: &Hub) {
         let (waveform, mut playhead) = (feed.waveform(&wave.1), feed.playhead());
         // ! With no deck playing the cuts run on the wall clock: V1Z's page does that when it is given no beat.
         if !playhead.playing {
-            playhead.beat = 0;
-            // ! The microphone's tape has a grid of its own: its beat leads when no deck plays.
-            if let Some(live) = Some(crate::mic::live()).filter(|l| l.on) {
-                playhead = hud::protocol::Playhead {
-                    beat: live.beat,
-                    playing: true,
-                    position: live.position_ms,
-                    tempo: 1.0,
-                };
-            }
+            // ! The DEVICE deck's clock has a grid of its own (CLOCK and MIC
+            // both): its beat leads when no deck plays, listening or not.
+            let live = crate::mic::live();
+            playhead = hud::protocol::Playhead {
+                beat: live.beat,
+                playing: true,
+                position: live.position_ms,
+                tempo: 1.0,
+            };
         }
         hub.update(|s| {
             s.decks = decks;

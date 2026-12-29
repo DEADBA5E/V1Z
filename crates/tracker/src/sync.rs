@@ -260,6 +260,7 @@ mod tests {
                 action: CueAction::Blackout,
                 cut: None,
                 transition: None,
+                copilot: false,
             }],
             delay_ms: 0,
         };

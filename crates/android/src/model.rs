@@ -61,6 +61,7 @@ impl Builder {
                 droid::model::Mic {
                     live: t.live(now),
                     status: t.status,
+                    source: crate::mic::source(),
                     columns: t.columns.as_slice(),
                 },
                 &state.preset,
