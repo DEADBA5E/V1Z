@@ -1,0 +1,24 @@
+{
+  "base": "c9be285bb4ceff2b8b0121831b09927d9d743052",
+  "commit": "619c307eb1a3a448d86bdb56b9cae8977ca30f0b",
+  "cost_usd": 0.6868532,
+  "findings": [
+    {
+      "file": "web/ui/src/cuts/sweep.ts",
+      "line": 30,
+      "message": "`side` comes from the latest cue's parity, so a second cue 1, 3, 5 or 7 beats after another flips it mid-rush. With cues at beats 16 and 19, sweep is +1 just before 19 and -1 at 19, so the line jumps the full screen and the trail flashes as a full-height sheet. The \"never jumps\" test only covers a single cue; carry the side over from the earlier cue and add a two-cue case.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/ui/src/cuts/sweep.ts",
+      "line": 18,
+      "message": "Past the end of `energy.low` the slice is empty, its mean is 0, and the bar counts as quiet. When the playhead has no beat, BeatClock runs a wall clock that wraps at 600 s regardless of track length, so on a 4 minute track with a waveform the line sits still in the middle for about 6 of every 10 minutes. Treat bars with no energy samples as loud, or clamp as `momentAt` does.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Adds a Laser line cut that sweeps one line in time with the beat, and lets a cut request its own frame rate. It is mostly sound, but the line jumps across the screen when two cue points are an odd number of beats apart within eight beats.",
+  "tree": "48516f49296788f262ba0f7fd5921de265ea7724",
+  "version": 1
+}
