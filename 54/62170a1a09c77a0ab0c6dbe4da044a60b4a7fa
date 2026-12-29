@@ -1,0 +1,24 @@
+{
+  "base": "3a80b10c4f9d3a1eaf7ca88a042143909ca5ff9b",
+  "commit": "1110b134971214c711c6b51e1f446c077fdba8eb",
+  "cost_usd": 1.6696999,
+  "findings": [
+    {
+      "file": "crates/render/src/lib.rs",
+      "line": 489,
+      "message": "draw_table is skipped while the art layer is idle, but composite() only uses the plain copy pipeline when idle if viz \u003e= 1.0. With grade_table on (Android) and no cover or palette yet, moving the remote's Viz slider below 100% selects a pipeline that samples the never-drawn, zeroed grade table, so the visuals go fully black instead of dimming. Draw the table whenever a table pipeline is used, and test idle with viz \u003c 1.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 255,
+      "message": "rotation.due() has already recorded the new track as heard when pace.too_slow() wins this branch. If both are true on one frame and the preset is only being reduced to a lower resolution, or was already reduced and is skipped only by luck, the track's switch is dropped: too_slow() returns without calling next(), and the old preset stays for the whole track. Handle `due` first, or still advance after reducing.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds the Android TV app, with a self-run L1NK listener, frame pacing, resolution scaling for heavy presets and a grade lookup table. It is mostly sound, but lowering Viz opacity on Android with no artwork or palette active blacks out the visuals.",
+  "tree": "5462170a1a09c77a0ab0c6dbe4da044a60b4a7fa",
+  "version": 1
+}

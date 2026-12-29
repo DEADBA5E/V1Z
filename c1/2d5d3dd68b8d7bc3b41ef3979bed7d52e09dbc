@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "c0ce1f1c58ad79a6768451655fe441254ecd3243",
+  "cost_usd": 1.0243419,
+  "findings": [
+    {
+      "file": "Makefile",
+      "line": 260,
+      "message": "`presets-json` redirects straight into assets/presets.json, so the shell empties the file before md-classify runs. If the build fails, the survey file is missing, or a JSONL line is bad, the checked-in tags are wiped. The native app then quietly avoids nothing and /play falls back to the whole library. Write to a temporary file and move it into place only when the command succeeds.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change adds the md-survey and md-classify tools and keeps flagged presets out of auto-switch and /play. It also holds a preset swap while its shaders compile, with each switch getting its own 90 frames, and keeps /play#preset links working for any preset. The logic looks sound; the only finding is a small Makefile issue.",
+  "tree": "c12d5d3dd68b8d7bc3b41ef3979bed7d52e09dbc",
+  "version": 1
+}

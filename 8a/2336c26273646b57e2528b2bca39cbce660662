@@ -1,0 +1,36 @@
+{
+  "base": "921ad1cf04ec47ddd4bb731f0744ce03f4072e9d",
+  "commit": "4f8d82f75a9070b76e230f0a68079dba30ef3cd8",
+  "cost_usd": 0.39755569999999996,
+  "findings": [
+    {
+      "file": "README.md",
+      "line": 0,
+      "message": "The rewrite deletes the backend, frontend and development sections: build, run and deploy commands, the /api table, the JSON-only POST rule, the systemd rollback steps, the frontend keys and the god workflow. backend/, frontend/ and their Makefile targets still exist, so operators lose the only docs for deploying, rolling back and driving the projector.",
+      "severity": "advice"
+    },
+    {
+      "file": "4f8d82f",
+      "line": 0,
+      "message": "Both commit messages call the old backend and projectM description 'outdated' or say the README 'replaces' it, but backend/ and frontend/ still ship. Readers of the release notes will think that code is gone or deprecated when it isn't.",
+      "severity": "advice"
+    },
+    {
+      "file": "README.md",
+      "line": 49,
+      "message": "The README links to third_party/milkdrop2/vis_milk2 as the source V1Z compiles, and build.rs builds from there. That path is not in the checkout or in .gitmodules, so the link is broken and the README never says how to get the code.",
+      "severity": "advice"
+    },
+    {
+      "file": "docs/pipeline.gif",
+      "line": 0,
+      "message": "The GIF adds about 12 MB to the git history for good, and make pipeline-gif already regenerates it. Fewer frames, a smaller scale or fewer palette colours would keep every clone lighter.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Rewrites the README around the MilkDrop port and adds an off-by-default hook that copies each texture as its render pass ends, used by a new md-stages example to render docs/pipeline.gif. The code is safe, but the README rewrite deletes the docs for the backend and frontend, which are still in the repository.",
+  "tree": "8a2336c26273646b57e2528b2bca39cbce660662",
+  "version": 1
+}

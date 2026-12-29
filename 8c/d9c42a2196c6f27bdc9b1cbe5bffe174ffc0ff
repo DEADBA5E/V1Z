@@ -1,0 +1,42 @@
+{
+  "base": "5fa722f89c8fa3bb88188aa6c2fd7aa37f719707",
+  "commit": "3e76b0d74e867006fe9821558a0b60cb849583b7",
+  "cost_usd": 1.1697786000000001,
+  "findings": [
+    {
+      "file": "crates/weblayer/src/lib.rs",
+      "line": 89,
+      "message": "root_cache_path is a fixed temp_dir/v1z-web for every process. A second v1z with --layer on the same machine, such as during a restart overlap on the nuc, will hit CEF's profile lock and fail or misbehave. Suffixing the path with the process id, as x11.rs already does for the weston socket, avoids this.",
+      "severity": "advice"
+    },
+    {
+      "file": "Cargo.toml",
+      "line": 4,
+      "message": "default-members leaves out crates/weblayer, so a plain `cargo test` never runs the new listening_display test in x11.rs. Every crate added later will also be silently excluded from root builds and tests unless someone remembers to update this list. The x11 parser could move to a crate that is built by default, or the test target could run `-p weblayer` explicitly.",
+      "severity": "advice"
+    },
+    {
+      "file": "Makefile",
+      "line": 160,
+      "message": "The commit messages say --layer works on the nuc, but `make nuc-rs`/`v1z-rs` builds with only RS_FEATURES (wpe), never with cef. A deployed nuc binary will reject --layer with \"needs the cef feature\". Either add a cef option to the nuc build or soften the release note.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/weblayer/bundle.sh",
+      "line": 7,
+      "message": "When CEF_PATH is unset, the script takes the first Chromium Embedded Framework it finds under target/release/build. Stale cef-dll-sys-\u003chash\u003e directories left by earlier builds or CEF upgrades can be picked in arbitrary order, bundling a framework that doesn't match the linked binary, which crashes at load. Prefer the DEP_CEF_DLL_WRAPPER_CEF_DIR that weblayer's build.rs already exports, or the most recently modified match.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 509,
+      "message": "Layer::frame posts one CEF UI task per layer every render frame. Meanwhile LayerSlot::publish blocks that same UI thread in device.poll for up to 1s per paint, so a stalled GPU makes the queued tasks pile up without limit and lag audio feeds behind. Coalescing (skip posting while a previous frame task is still pending) would bound this.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This adds a cef-feature weblayer crate that draws off-screen Chromium pages between the visuals and the HUD, with a HUD on/off toggle, an Xwayland display it starts itself on headless Linux, and a Mac .app bundler. The design looks sound and I found no blocking bugs; the findings below are robustness and build-path gaps.",
+  "tree": "8cd9c42a2196c6f27bdc9b1cbe5bffe174ffc0ff",
+  "version": 1
+}

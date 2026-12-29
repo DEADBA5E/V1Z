@@ -1,0 +1,36 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "67c80edfb3cab4585e377126b458b4d7a982a17c",
+  "cost_usd": 0.7802659,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 254,
+      "message": "With `?all`, `trusted` is `[]`, so `keep` holds only the hash preset. Opening `/play?all#\u003cpreset\u003e` therefore builds a library with that one preset instead of the whole library, and the same happens when the trusted.json fetch fails. Skip the filter entirely when `all` is set or when no trusted list loaded (for example, return `lib` when `trusted` is empty).",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 254,
+      "message": "The hash preset becomes a normal library entry, so it shows up in the drawer and can come back through random and step. The commit message says the drawer and random picks stay with trusted presets. Either change the message or keep the preset out of the drawer and random picks.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 242,
+      "message": "Only the hash present at page load is added to the library. When a link to an untrusted preset changes the hash in an already-open tab, `go` sees `known.has(preset)` is false and nothing happens, so such links work only on a fresh load. That falls short of the commit's promise that links to any preset keep working.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 249,
+      "message": "`loadPlayable` has no test. Covering its cases (trusted list, `?all`, hash outside the list, failed fetch) would have caught the single-preset library.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This range adds the preset survey and classifier, ships the survey's tags so native auto-switch skips flagged presets, holds a preset switch until its shaders are built, and limits /play to trusted presets. The native side looks sound, but the web filter shrinks the library to a single preset whenever a #preset link is combined with ?all or with a failed trusted.json fetch.",
+  "tree": "f0b2dd22aab4e5bcdd19c1b75546b760f649fbda",
+  "version": 1
+}

@@ -1,0 +1,24 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "87d95b12697e65b78e5c7d58448a98cf640a0046",
+  "cost_usd": 0.9923758999999999,
+  "findings": [
+    {
+      "file": "web/site/src/play/switcher.ts",
+      "line": 40,
+      "message": "If a layer fails to load while a newer pick is waiting, swap() rejects and leaves the loop, so the newer pick is never tried. Pick B, then C while B is loading: when B's init throws, the screen stays on the old layer and C is silently dropped. Only rethrow when the failed name is still `wanted`, otherwise keep looping, and add a test for a failure with a later pick queued.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 423,
+      "message": "V does nothing when no web layer is loaded (`?layers=milkdrop`, or the default BZ failed to start). `web` is false and `web_layer` is \"\", so `name` is empty and no action is sent, although Switcher supports adding the first layer and Shift+V works. Use `on || !current ? neighbor(LAYERS, current, 1) : current` so V loads the first layer.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds seven deadsh0w visuals as web layers on /play, a HUD and phone-remote browser for switching them, and full-screen embeds. By reading only (nothing was run), it looks safe to ship, with two small layer-switching edge cases to fix.",
+  "tree": "b12c854769e05de91aaf32145b54754424eeaabf",
+  "version": 1
+}

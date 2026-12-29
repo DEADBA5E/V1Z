@@ -1,0 +1,36 @@
+{
+  "base": "fc98fb54cebf71ef8e39fd58772387e7f6b650ce",
+  "commit": "1c7df34fdf376e32c22e2f0946056d739767beb0",
+  "cost_usd": 1.2294132000000002,
+  "findings": [
+    {
+      "file": "backend/onair.go",
+      "line": 298,
+      "message": "renameLocked doesn't check that o.track belongs to o.trackKey. During the load goroutine, which can now take about 10 s (dbserver plus NFS timeouts), o.track is still the previous track, so the next onair update copies the old track and shows the new title with the old artwork and palette. Fix: return unless o.track.Key == o.trackKey. The 'late title' test sets no Key and doesn't cover an in-flight load.",
+      "severity": "blocking"
+    },
+    {
+      "file": "backend/nfs/nfs.go",
+      "line": 250,
+      "message": "block() asks for a full 32 KiB NFSv2 READ and caches whatever comes back. ReadAt then returns io.ErrUnexpectedEOF once it reaches the end of a short reply. NFSv2 servers may return less than requested (8 KiB is the usual maximum), so against any server other than L1NK, tag parsing fails and the code falls back to the thumbnail. Request at most 8 KiB, or fill a block from repeated reads.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/remote.gox",
+      "line": 279,
+      "message": "scope() reads Families once, outside the bound beam. If the library's families change, an open remote page keeps showing the old list until it is reloaded.",
+      "severity": "advice"
+    },
+    {
+      "file": "1c7df34",
+      "line": 0,
+      "message": "This commit combines five unrelated features: the artwork layer, the phone remote and QR code, NFS tag artwork, late titles and the Cue monitor grade, across about 3,400 lines and a new NFS client. Splitting it into vertical slices would make each one easier to review and to revert.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The commit adds a warped artwork layer to the projector, a doors-based phone remote with an on-screen QR code, full-resolution cover art fetched over NFS for rekordbox tracks, late title updates, and a colour grade on the Mac Cue monitor. Most of it is sound, but the late-title rename can put the new track's title on the previous track's artwork while the new track is still loading.",
+  "tree": "aa8451bcd4162efe381e5139d5ad8a99ad9b4fca",
+  "version": 1
+}

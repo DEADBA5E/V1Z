@@ -1,0 +1,30 @@
+{
+  "base": "c617d939d695ee04fcaaafa432bf4b7d9d70d8c6",
+  "commit": "b8262b0bf15045a669551c8eb043bf34e3f93e79",
+  "cost_usd": 0.7336374999999999,
+  "findings": [
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 60,
+      "message": "preset_index lists `b.MILK` as plain `b`. The browser renderer behind the hub (web/hud/src/viz.ts:66) fetches `/presets/b.milk`, which returns 404 on a case-sensitive filesystem such as the nuc. Picking such a preset works on the native display but fails when the visuals render in a browser, even though b8262b0's message says these presets now load.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 49,
+      "message": "preset_index copies the symlink-safe walk and the name format from v1z's presets.rs `walk`/`Library::name`. The /library index and the names the engine resolves in `find` can therefore drift apart. Put one shared walker and name function in a crate both can use, so the names the picker sends always match what load_named finds.",
+      "severity": "advice"
+    },
+    {
+      "file": "6d9264b",
+      "line": 0,
+      "message": "This commit is titled `web:` and talks about the hero headline, but it also changes the Rust preset walk (symlinked folders, loop protection) and adds HUD controller tests. Release notes filed under web won't show the v1z crash fix. Split the crate change into its own `crates:` commit.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change adds named palettes, preset.prev and folder-wise stepping, and a /library endpoint on the hub, and moves every HUD onto shared \u003cv1z-hud\u003e/\u003cv1z-picker\u003e web components. It is mostly sound, but presets saved with an upper-case .MILK extension are now listed for in-browser hub rendering, which still can't fetch them.",
+  "tree": "2bf895f95eae0dda8be18c5ce0ad5ccc4d6950d4",
+  "version": 1
+}

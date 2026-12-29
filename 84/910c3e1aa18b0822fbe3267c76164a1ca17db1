@@ -1,0 +1,30 @@
+{
+  "base": "c617d939d695ee04fcaaafa432bf4b7d9d70d8c6",
+  "commit": "421b5bac39d3953d21b62b3c130fd3ae06c3a955",
+  "cost_usd": 0.7711399,
+  "findings": [
+    {
+      "file": "web/site/src/main.ts",
+      "line": 145,
+      "message": "`theme` starts as \"neon\", but the hero HUD opens with \"Art\" selected because the scene has no palette. Choosing Art, Ice, Ember or Mono leaves `theme` unchanged, since only names in THEMES update it, so `repaint` keeps drawing the headline in the previous color. The headline and the selected chip can disagree; give the hero scene `palette: theme` at the start and map non-THEMES palettes to a matching fill or none.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 54,
+      "message": "`walk` recurses on `p.is_dir()`, which follows symlinks, and has no depth limit or visited set. A symlink loop in the presets directory overflows the stack in the blocking task and crashes the hub. Each /library/index.json request also re-walks the whole tree. Use `e.file_type()` (which doesn't follow links) or track visited directories.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/ui/src/controller.ts",
+      "line": 57,
+      "message": "`reduce` (clamping, rejecting unknown palettes) and `parsePalettes` (the wasm `name:#a,#b` format) are new logic that both the site and /play depend on, and they have no tests. web/ui has no test setup at all, so a change to the palette string format or a bad clamp would go unnoticed.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This commit replaces the separate controls on the site hero, the demo remote, /play, the display overlay and the phone remote with one shared HUD and preset picker in web/ui. The hub and the Rust side come out correct; the findings are a mismatch between the hero headline color and the selected chip, a possible crash in the hub's preset index, and missing tests for the new shared controller.",
+  "tree": "84910c3e1aa18b0822fbe3267c76164a1ca17db1",
+  "version": 1
+}

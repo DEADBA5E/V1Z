@@ -1,0 +1,30 @@
+{
+  "base": "5fa722f89c8fa3bb88188aa6c2fd7aa37f719707",
+  "commit": "7196d3feb5bb1757a51f04a2d78a3ef4ca23a5eb",
+  "cost_usd": 1.0574887,
+  "findings": [
+    {
+      "file": "crates/weblayer/src/x11.rs",
+      "line": 46,
+      "message": "Drop uses Child::kill, which sends SIGKILL, so Weston never gets to remove its Wayland socket, the .lock file, or the X11 lock and socket it created for Xwayland. Each run also leaves a v1z-web-\u003cpid\u003e.log file in the temp dir. Sending SIGTERM, waiting briefly, then falling back to kill would stop this leftover state building up on the nuc.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/render/src/layer.rs",
+      "line": 22,
+      "message": "LayerSlot::publish has no tests. It rebuilds the ring on a size or format change, rotates the index, and only promotes a texture if the ring wasn't replaced in the meantime. A headless-GPU test of a resize between publishes would catch regressions in what the compositor ends up showing.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/weblayer/src/x11.rs",
+      "line": 31,
+      "message": "Display::spawn finds the display name by scraping Weston's log for 'xserver listening on display ', and nothing tests that parsing. If Weston changes that wording, startup fails after the 10 s timeout with only a pointer to the log. Moving the line parsing into a small function with a unit test would pin down the format it expects.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The range adds CEF web layers to v1z: a weblayer crate, compositor layer slots, a HUD Web On/Off toggle, a Mac app bundle, and a headless Weston/Xwayland display on Linux that is now cleaned up when v1z exits early. I found no blocking bugs. The cleanup kills Weston abruptly, and the new layer and display code has no tests.",
+  "tree": "933eae014b3c48251076ca8f8cdeb49cc9106695",
+  "version": 1
+}

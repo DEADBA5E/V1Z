@@ -1,0 +1,48 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "52db11b07f7814d54b8d2f7a99ad0c513c8dc893",
+  "cost_usd": 2.2152897000000005,
+  "findings": [
+    {
+      "file": "engines/web/serve.mjs",
+      "line": 12,
+      "message": "The `build`, `verify` and `profiles` defaults are absolute `/Users/noah/...` paths, and the preset sets are read from `verify/presets/index.txt` and `verify/sample/index.txt` at startup. The commit message says `node serve.mjs` just works, but on any other checkout it throws before it starts listening.",
+      "severity": "advice"
+    },
+    {
+      "file": "engines/web/serve.mjs",
+      "line": 31,
+      "message": "The `twelve` and `sample` sets are loaded from an external verify directory instead of `engines/testdata/twelve.txt` and `sample.txt`, which the previous commit added so every engine uses the same inputs. Read those files instead (their prefixes are 3 and 4 characters, matching the current `slice` calls).",
+      "severity": "advice"
+    },
+    {
+      "file": "engines/web/serve.mjs",
+      "line": 62,
+      "message": "`POST /profile` writes a new file for every request, with no size limit and no origin check. Any web page the user opens can send a simple cross-origin POST to 127.0.0.1:8794 and fill the disk while the viewer is running. Cap the body size and reject requests whose `Origin` is not the server's own.",
+      "severity": "advice"
+    },
+    {
+      "file": "engines/web/Makefile",
+      "line": 2,
+      "message": "`DEPS` defaults to `/Users/noah/src/V1Z-deps`, and the `EVAL` fallback also points into the author's home directory; `engines/milkdrop/Makefile` and `engines/projectm/Makefile` repeat the pattern. Default these to repo-relative paths, or fail with a clear message when they are missing, so other developers don't get confusing build errors.",
+      "severity": "advice"
+    },
+    {
+      "file": "engines/browser/config.json",
+      "line": 5,
+      "message": "The worker command `node engines/browser/worker.mjs` is relative to the current directory. `exec.LookPath` only checks for `node`, so the engine shows as available, but if v1z is started from any directory other than the repo root every Butterchurn load fails at runtime with a module-not-found error.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/show.go",
+      "line": 401,
+      "message": "`failureKey` uses whichever engine is selected when the result arrives, not the engine that actually loaded the preset. If the user switches engines while a load is in flight, a failure can be recorded against the wrong engine, which skips a preset that works there. Consider passing the engine ID along with the preset result.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This range lets the backend switch between process-isolated rendering engines (projectM and Butterchurn workers), adds native, browser and WebGPU MilkDrop renderers, and adds a live browser viewer for MilkDrop 2.25c. The Go engine manager and protocol look sound. The new web tooling only works on the author's machine.",
+  "tree": "36f9c11415d3341df911b275e3b5a720486c3d56",
+  "version": 1
+}

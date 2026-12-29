@@ -1,0 +1,18 @@
+{
+  "base": "c617d939d695ee04fcaaafa432bf4b7d9d70d8c6",
+  "commit": "9220efd2b1b681362fedcedd5d246d95b17da9db",
+  "cost_usd": 0.7937031000000001,
+  "findings": [
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 54,
+      "message": "The new `preset_index` skips symlinked folders, but the engine's `Library::scan` walk in crates/v1z/src/presets.rs:15 still follows them with `p.is_dir()`. Presets in a linked folder will play, and prev/next will step through them, but they will never appear in the hub's preset browser. A looping link still hits the engine's startup scan in the same process, so the commit message's claim that it 'can't take the hub down' only holds for the index. Use one rule in both walks, ideally from a shared walker.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "One HUD component is now shared by the site, /play, the hub display and the remote, alongside named palettes, preset.prev with folder stepping, and the hub's /library endpoints. It looks safe: thumbnail paths stay inside the presets folder. The only problem is the symlink handling below.",
+  "tree": "13d7c61d7d3cc7720b5cbb4a18c70d77c6561e92",
+  "version": 1
+}

@@ -1,0 +1,24 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "43d2ec9b685cf16f2300331ecbd4bb0300ff0822",
+  "cost_usd": 0.6397347999999999,
+  "findings": [
+    {
+      "file": "web/server/cmd/server/main.go",
+      "line": 115,
+      "message": "When Stat fails, pages.Open returns the open file along with the error. http.FileServer drops the file when it sees the error and never closes it, so each such request leaks a descriptor. Close f and return nil, err instead.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/layers.ts",
+      "line": 186,
+      "message": "fit() only runs from a ResizeObserver on the root. A hidden layer has clientWidth 0, so a resize while it is hidden shrinks its canvas to 1×1. Showing it again with stack.set(id, {visible: true}) never refits it, and it renders at 1×1 until the next window resize. Call fit() from place() when a layer becomes visible, or skip hidden canvases in fit().",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change adds a Go server that serves the site and the Cream of the Crop preset library, a /play visualizer with a layer stack, embed mode and an audio feed hook, and Linux and VM build and deploy targets. It looks sound; I found two minor robustness issues and no blocking bugs.",
+  "tree": "c577d20e2e60450b44e316927825c39d6cb9cb71",
+  "version": 1
+}

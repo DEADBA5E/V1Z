@@ -1,0 +1,36 @@
+{
+  "base": "3ed985809f46baa5922b5f86aed0f4a5cb7d6197",
+  "commit": "927502b0eca557ff1686b945177c2aaead73b6e2",
+  "cost_usd": 1.9664587,
+  "findings": [
+    {
+      "file": "backend/show.go",
+      "line": 334,
+      "message": "State() copies Settings but the Favorites slice still shares memory with s.settings. writeJSON encodes it after the lock is released, while SetFavorite (slices.Delete) and Patch (json.Unmarshal reuses the backing array) can change it in place. That is a data race: a /api/state response can show a garbled favourites list, and a Patch that fails partway can corrupt saved favourites. Clone the slice in State and in Patch before unmarshalling.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/main.go",
+      "line": 63,
+      "message": "renderer.Stop() can run before v1z_run starts, because the server goroutine and signal handler start first. v1z_run then sets running = true and undoes the stop (render.cpp:702). If the port is already taken, the projector keeps running with no control API and systemd never restarts it. Call net.Listen synchronously before starting the renderer and exit on error, or don't let v1z_run reset an earlier stop.",
+      "severity": "advice"
+    },
+    {
+      "file": "frontend/Sources/V1Z/RemoteModel.swift",
+      "line": 24,
+      "message": "host is bound straight to the Projector host TextField, and its didSet calls reconnect(). Every keystroke cancels the polling tasks and starts new ones against a half-typed host, which flashes offline/error states. Reconnect only from onSubmit.",
+      "severity": "advice"
+    },
+    {
+      "file": "927502b",
+      "line": 0,
+      "message": "This one commit is about 5,500 lines: the backend renderer and API, CI and god hooks, the deploy unit, and a separate SwiftUI app with its own projectM engine. Splitting it (backend and deploy first, then the Mac remote) would make each vertical slice reviewable and revertable on its own.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds the v1z projectM renderer backend (Go + cgo C++), its control API, onair/PCM integration, rotation logic, tests, CI, and a SwiftUI Mac remote. It is mostly sound, with a few concurrency and startup edge cases worth fixing.",
+  "tree": "44a49bb3e30c0fa470f4052f456bf3af0faba72b",
+  "version": 1
+}

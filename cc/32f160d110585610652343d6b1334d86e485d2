@@ -1,0 +1,18 @@
+{
+  "base": "3a80b10c4f9d3a1eaf7ca88a042143909ca5ff9b",
+  "commit": "2737c5030d95cfd2ad0244d37e208f63125f1fd4",
+  "cost_usd": 1.6264374000000001,
+  "findings": [
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 247,
+      "message": "The order of track switch versus too-slow handling, and the reduce-then-skip steps in too_slow, have no test, and the whole crate is compiled out off Android so none can run on a host. The latest commit fixes a bug in exactly this ordering (a new track not switching the preset), so it could regress unnoticed; moving the decision next to Pace and Rotation in crates/hud would make it testable.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds an Android TV app with MilkDrop, the HUD and Pro DJ Link, lets V1Z run its own L1NK listener, and dims the visuals when no cover is showing. I read the code but ran nothing; I found no blocking problems, and one gap in test coverage.",
+  "tree": "cc32f160d110585610652343d6b1334d86e485d2",
+  "version": 1
+}

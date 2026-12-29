@@ -1,0 +1,36 @@
+{
+  "base": "921ad1cf04ec47ddd4bb731f0744ce03f4072e9d",
+  "commit": "4448b77f17df2ba52e0bb8fdcd5a0c59308c5608",
+  "cost_usd": 0.8664678,
+  "findings": [
+    {
+      "file": "apple/ios/V1Z/PhoneViewController.swift",
+      "line": 47,
+      "message": "viewDidLoad always calls Viz.shared.show(on: stage, external: false), even if an external scene already took the view. If the app launches with AirPlay mirroring already on, or the phone scene reconnects after iOS disconnects it in the background, the viz moves back to the phone and the external screen stays black. It should only take the view when no external scene is connected.",
+      "severity": "blocking"
+    },
+    {
+      "file": "apple/ios/V1Z/App.swift",
+      "line": 36,
+      "message": "If the external scene connects before PhoneViewController loads, onExternal is still nil, so the 'Playing on external display' banner never shows. Also, Viz.home is nil, so returnHome() does nothing on disconnect and the viz is left in a dead window. The external state should be stored in Viz rather than only pushed through a callback.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/apple/src/lib.rs",
+      "line": 59,
+      "message": "refresh_mhz is hard-coded to 60_000, so the Compositor measures missed frames against a 16.7 ms period. On a 120 Hz ProMotion phone, a drop to 60 fps reports 'missed 0'. The stat this commit adds to show 120 fps is wrong there. Pass the screen's maximumFramesPerSecond through v1z_create/v1z_resize, or call set_period_ms.",
+      "severity": "advice"
+    },
+    {
+      "file": "apple/ios/V1Z/Viz.swift",
+      "line": 136,
+      "message": "The -cycle check runs every 60 frames. At the new 120 fps that is twice per second, so `Int(t) % 6 \u003c 1` is often true on two checks in a row and next() runs twice, skipping every other preset. Track the last cycle time instead of counting frames.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds an iOS app on the shared Rust engine through a small C API, builds vkd3d from source for iOS, skips the Metal ICB probe in the Simulator, and moves the viz to an external or AirPlay screen at the display's full frame rate. The single-display path looks sound, but two display-handoff cases fail: an external screen connected before the phone scene, and the phone scene reconnecting.",
+  "tree": "abe361afa729d7e5cae73a6483b5d7d9d03c9803",
+  "version": 1
+}

@@ -1,0 +1,24 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "a19a1233978640e828fcfc813a4a35c5d7470aa7",
+  "cost_usd": 0.6743375,
+  "findings": [
+    {
+      "file": "crates/milkdrop/build.rs",
+      "line": 91,
+      "message": "On Windows, `home()` in build.rs checks HOME before USERPROFILE, but deps.ps1, the README and `main.rs` all use USERPROFILE. If HOME points somewhere else (MSYS/Cygwin setups, some dev tools), the build looks for vkd3d and the SPIR-V headers in the wrong directory and fails. It should check USERPROFILE first when the target is Windows.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 72,
+      "message": "`--fullscreen` is accepted on every platform and with every `--output`, but only the window output reads it. With `--output kms` on Linux, or with headless, the flag is silently ignored. Restricting it to the window output, or failing when it is combined with another output, would stop a projector setup from looking configured when it isn't.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This commit makes V1Z build and run on Windows with Vulkan, captures audio through cpal/WASAPI, adds a borderless `--fullscreen` window and fixes MilkDrop's random-vector argument order. The change looks sound, with only two minor rough edges.",
+  "tree": "5d872bb9998f56b10ec3ad7288e499cbd3be42c0",
+  "version": 1
+}

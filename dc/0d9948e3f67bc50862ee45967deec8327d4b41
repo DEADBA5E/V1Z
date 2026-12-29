@@ -1,0 +1,18 @@
+{
+  "base": "2b30177867e047cdac5370bfee09cbcacdcded49",
+  "commit": "472c58c17c4b402ad70ca38e5d518f3cc7106c45",
+  "cost_usd": 1.9593397000000001,
+  "findings": [
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 151,
+      "message": "No test covers which preset is blamed when a compile is given up: load() blames the path being loaded, froze() blames the last one in history. This commit fixes a bug in exactly that logic, and a mistake permanently writes the wrong preset to the skipped file. Moving the decision into a small pure helper, as hud::froze already is, would let the startup and background cases be tested without a device.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds cue-point autopilot, a simpler HUD, background shader compiling with a 10-second limit, and a fix so Android TV skips the preset that was actually too slow at startup. I found no blocking problems by reading the code; I did not run the tests, and could not check the pinned L1NK version's output format.",
+  "tree": "dc0d9948e3f67bc50862ee45967deec8327d4b41",
+  "version": 1
+}

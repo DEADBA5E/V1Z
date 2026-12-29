@@ -1,0 +1,24 @@
+{
+  "base": "6a13f83d4157a019604997964042bac4731274a0",
+  "commit": "2bb8914be9aafcb23ef6d5e4630466c0db2000b5",
+  "cost_usd": 1.5452472000000002,
+  "findings": [
+    {
+      "file": "crates/hud/src/lead.rs",
+      "line": 124,
+      "message": "When the lead deck changes or Link connects mid-beat, `beat` differs from the stored one, so `hear` runs on the clock just created. It sees zero offset and clears the `strays: 1` that `Clock::new` sets to lock on the first real beat. If the deck is over 0.2 beats out, the next beat is ignored as a stray and only the second snaps, so kicks and light pulses run off the beat for up to two beats after a master handover. Skip `hear` for a new clock, and test a handover between beats.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/lib.rs",
+      "line": 161,
+      "message": "Only the `quit` path calls `lights_out()`. If `show.frame(comp)?` or a later `host.show()?` fails, `run` returns the error and `android_main` calls `process::exit(1)` without sending the dark frames. A fixture that holds its last DMX frame then stays lit, or keeps strobing, after the app is gone. Turn the lights out on every exit from `run`.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds a DMX light rig on Android TV and synthesizes audio for the visuals from the Pro DJ Link master deck when there is no live input. The code is sound overall; I found one beat-phase problem when the lead deck changes and one exit path that leaves the light on. Reviewed by reading only; nothing was built or run.",
+  "tree": "bbe60074f957a182babcfc2f5b727c24b89a5859",
+  "version": 1
+}

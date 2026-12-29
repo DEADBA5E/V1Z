@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "2b87a5166b2774cab15bd77c85417ae47c47e2ff",
+  "cost_usd": 1.6432346000000004,
+  "findings": [
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 590,
+      "message": "Any run that stops partway through a preset leaves its name in the .current file, including Ctrl-C or a kill, not only a renderer crash. The next run then records that preset as \"crashed\", and md-classify tags it broken, which keeps it out of auto-switch and /play for good. Clearing .current on SIGINT, or recording the reason the process exited, would stop interrupted runs from wrongly blacklisting presets.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This commit regenerates assets/presets.json from a 1,001-preset survey (459 tagged, 542 trusted, as the message says). With the earlier commits it adds the survey and classify tools, the shader-wait hold on preset swaps, auto-switch skipping and trusted-only /play. It looks safe; md-survey can wrongly mark a preset as crashed.",
+  "tree": "9bbc438137198502618877e8eaf5fe9b1b3ac1c0",
+  "version": 1
+}

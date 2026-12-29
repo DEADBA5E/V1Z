@@ -1,0 +1,18 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "b8bed84a5ffb4c5fb0fc7f8fa1908b103cdd5f4b",
+  "cost_usd": 0.5818441000000001,
+  "findings": [
+    {
+      "file": "crates/v1z/src/audio/capture.rs",
+      "line": 46,
+      "message": "Loopback capture locks onto whichever output is the default when the stream opens, and only reopens when cpal reports a stream error. If the user later switches the Windows default output (for example from speakers to headphones), cpal usually raises no error, so V1Z keeps capturing the old device and drops to silence or the test pulse until restart. Consider checking the default output device's name now and then (for example every 2 s) and returning from `stream` when it changes.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Two commits are under review. The first ports V1Z to Windows: Vulkan, WASAPI capture through cpal, winit borderless fullscreen, junctions in place of symlinks, and a fixed order for FRAND. The second makes --fullscreen fail without a window output and has the build find the Windows dependencies under %USERPROFILE%. The change looks sound, with one robustness gap in loopback capture.",
+  "tree": "69058b68eee74f5818886ba3cf6dd2e1e183193a",
+  "version": 1
+}

@@ -1,0 +1,24 @@
+{
+  "base": "5fa722f89c8fa3bb88188aa6c2fd7aa37f719707",
+  "commit": "0e8d2ff19d90118b48d89f6f97c82d428c79783a",
+  "cost_usd": 0.6407470999999999,
+  "findings": [
+    {
+      "file": "spikes/cef-layer/src/main.rs",
+      "line": 449,
+      "message": "The CEF frame rate divides by a nominal `frames / 60` seconds, not by the time that actually passed. When frames run late the loop takes longer than nominal, so the printed '/s' figure overstates throughput. That makes the commit's '60 fps' claim unreliable. Measure the elapsed time from the end of warmup instead.",
+      "severity": "advice"
+    },
+    {
+      "file": "spikes/cef-layer/src/main.rs",
+      "line": 118,
+      "message": "The imported texture and the composite use `coded_size`, which Chromium can pad beyond the visible area. In that case the layer samples the padding and comes out slightly stretched or offset over MilkDrop. Size the copy and the UVs from the frame's visible/content rect, or at least check that it matches the view size.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds a standalone Linux spike that renders a web page off-screen with CEF, imports each dma-buf frame into wgpu, and blends it over native MilkDrop, with timing stats. It's isolated under spikes/ and safe to land; two small issues affect the numbers and image it reports.",
+  "tree": "354f33c0176374fa34ae407a4b04fa06c5d1c5c3",
+  "version": 1
+}

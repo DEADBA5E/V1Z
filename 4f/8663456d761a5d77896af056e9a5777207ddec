@@ -1,0 +1,24 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "64d893b55721ecc45a9f9f673151c9d7f6c3903f",
+  "cost_usd": 4.2276414,
+  "findings": [
+    {
+      "file": "crates/hud/src/server.rs",
+      "line": 51,
+      "message": "/ws upgrades without checking Origin, and CORS does not cover WebSockets. Any website open in a browser that can reach the HUD port can read state and logs, send actions, and use audio.source plus audio.subscribe to switch to a microphone and stream its waveform. Reject upgrades whose Origin host differs from Host, as the Go relay does, and add a test.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/v1z/src/main.rs",
+      "line": 468,
+      "message": "The screenshot action uses `?` on create_dir_all and comp.screenshot inside the render loop. An unwritable shots directory (the default is relative to the working directory) or a full disk makes run() return, which sets quit and ends the show from one remote button press. Log the error and keep rendering.",
+      "severity": "blocking"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Replaces the visualizer with a native Rust renderer and web HUD, and adds browser /play with a QR phone remote. The Go relay and library code looks sound, but the native HUD's WebSocket accepts any website, and a failed screenshot stops the renderer. Reviewed by reading only, and not every file; no tests were run.",
+  "tree": "4f8663456d761a5d77896af056e9a5777207ddec",
+  "version": 1
+}

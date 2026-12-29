@@ -1,0 +1,36 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "882df8ba67995aa929420df9a9884424e9a73005",
+  "cost_usd": 1.6572041,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 256,
+      "message": "The phone is still offered \"Demo beat\", which needs a gesture on the screen. After a /play reload with no click, picking it makes Groove.start() await AudioContext.resume(), which stays pending under autoplay policy. The source never changes and no error or \"click the page\" hint appears, although the commit says such sources are no longer offered. Filter it out until the page has user activation, or show the blocked-audio prompt as file playback does.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/server/relay/relay.go",
+      "line": 263,
+      "message": "When a display resumes with a room the server no longer has (a deploy or restart, or a display offline for over 2 minutes), attach creates a room with a new id and key. Connected phones then get 4404, which HubSocket treats as final, so every site deploy ends all remote sessions. This contradicts the README's \"The room lasts while the page is open\"; let the display re-create its room, or document the limit.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/art.ts",
+      "line": 28,
+      "message": "thumbnail() passes both resizeWidth and resizeHeight to createImageBitmap, which stretches the image to a square instead of cropping it. Non-square embedded covers appear distorted on the phone, and v1z-now's object-fit: cover cannot correct it. Crop to a centered square or keep the aspect ratio.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/remote/main.ts",
+      "line": 25,
+      "message": "The room and key are read from location.hash once at load, with no hashchange handler. When a session ends and the page says to scan again, opening the new link in the same tab changes only the fragment, so the page does not reload and stays on the old ended room. Reload or reconnect on hashchange.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds live audio sources, artwork and file playback to /play and the native apps, moves the HUD to shared web components, and adds a phone remote relayed by the site server. The relay's locking, keys and caps look sound; the main problem is a remote audio choice that hangs after a reload. This was a read-only review: no tests or builds were run.",
+  "tree": "b247f95b876f57b53afc08d83a1666ed9b296444",
+  "version": 1
+}

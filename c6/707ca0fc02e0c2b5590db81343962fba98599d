@@ -1,0 +1,24 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "f315796e61ef5f9b1ce804f55bbbeb594ea78a7a",
+  "cost_usd": 1.5434964,
+  "findings": [
+    {
+      "file": "web/site/src/play/audio.ts",
+      "line": 204,
+      "message": "The blocked-playback retry runs on `pointerdown`, which browsers count as user activation only for a mouse; touch activates on `pointerup`/`touchend`. On a tap, `play()` is rejected again, but `start` has already removed both listeners and swallows the error, so the track stays silent after the user did what \"Click or tap the page\" asked. Escape uses up the retry the same way. Listen for `pointerup`/`click`, and remove the listeners only once `play()` succeeds.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/hud/src/main.ts",
+      "line": 51,
+      "message": "`paint` hides the panel and HUD outside Full mode but never closes the picker, which is now a permanent child of the layout; the old Solid HUD unmounted it with Full mode. If the preset picker is open on /viz or the projector when the mode changes to Compact or Hidden (H key or phone remote), it stays over the visuals and its toggle button is gone. Call `picker.close()` when leaving Full.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds live audio source selection, per-track preset switching and shared HUD web components to the native apps, and real audio plus artwork to /play. It looks sound overall, but the click-to-start recovery for blocked tracks fails on touch input.",
+  "tree": "c6707ca0fc02e0c2b5590db81343962fba98599d",
+  "version": 1
+}

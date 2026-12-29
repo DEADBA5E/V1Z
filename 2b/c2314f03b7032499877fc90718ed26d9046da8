@@ -1,0 +1,30 @@
+{
+  "base": "64d893b55721ecc45a9f9f673151c9d7f6c3903f",
+  "commit": "9e5f4ec60162b3be5354fc77277511326012e654",
+  "cost_usd": 0.8000634999999999,
+  "findings": [
+    {
+      "file": "crates/hud/src/listener.rs",
+      "line": 37,
+      "message": "`start` returns the existing address whenever the child process is alive, even if its feed no longer answers. If V1Z's own l1nk hangs after startup, `follow` times out, `run` reconnects to the same hung process forever, and mDNS is never searched because `addr()` is still Some, so now-playing stays dead until V1Z restarts. Stop the listener after a failed or silent session on our own source.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/link.rs",
+      "line": 238,
+      "message": "When l1nk is missing or can't start, discovery browses for 5s and then sleeps 30s with no browse running. Before this change the mDNS browse stayed open until a watcher appeared, so a user without l1nk can now wait about 30s longer for a watcher that starts during the sleep. Keep browsing during the wait instead of sleeping.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/link.rs",
+      "line": 225,
+      "message": "The `lost` handling (skip mDNS after losing a watcher, start our own listener, and search again at once if that fails) is the behavior commit 9e5f4ec describes, but no test covers it. The new integration test passes `mdns: None`, so neither the search-then-fallback path nor the immediate retry is exercised and a regression would go unnoticed.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "V1Z now runs a bundled l1nk listener when no L1NK watcher is found over mDNS, falls back to it when a followed watcher drops, and builds and ships l1nk with the app. I found no blocking problems from reading the code (nothing was built or run); the gaps are in recovery paths.",
+  "tree": "2bc2314f03b7032499877fc90718ed26d9046da8",
+  "version": 1
+}

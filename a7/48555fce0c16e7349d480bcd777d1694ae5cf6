@@ -1,0 +1,18 @@
+{
+  "base": "4aaddd8ef2ca3e3098cf5b20f36acfd256abc3e0",
+  "commit": "8cf8e4de7a2989d6756ca675b6815a10c3ab77df",
+  "cost_usd": 2.3243481,
+  "findings": [
+    {
+      "file": "crates/render/src/art.wgsl",
+      "line": 225,
+      "message": "The scene is dimmed by vizOpacity() before grade(), but grade() scales its strength by smoothstep(0.02, 0.28, brightness). Lowering the Viz fader therefore also weakens the palette grade, so dimmed MilkDrop drifts back to its ungraded colours instead of fading the graded image. If the intent is \"fade the graded visuals\", apply the opacity after the grade (grade(scene) * vizOpacity()). Otherwise, drop 'and grade' from the commit message.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds a shared viz_opacity state field, a viz.opacity action clamped to 0–1, and a HUD fader. The shader multiplies the MilkDrop scene by that value before the grade and artwork composite. The change is small and safe: black stays black at 0 and the value is applied every frame. One interaction with the grade is worth a look.",
+  "tree": "a748555fce0c16e7349d480bcd777d1694ae5cf6",
+  "version": 1
+}

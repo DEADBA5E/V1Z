@@ -1,0 +1,18 @@
+{
+  "base": "9c5f6a18c7734b4aca8ff6598f79ac052aa19351",
+  "commit": "b266782465453e42c8fbb4ba40295f2cc5b20f9e",
+  "cost_usd": 0.3079307,
+  "findings": [
+    {
+      "file": "crates/milkdrop/tests/native.rs",
+      "line": 0,
+      "message": "No test renders a preset that binds a texture at stage 8 or higher, which is the case that crashed. Adding such a preset (e.g. one using the 3 blur textures, the 3 noise textures and the previous frame) to tests/data/twelve.txt, or adding a smoke test, would catch this if it comes back. Note that native.rs skips itself when the presets folder isn't found, so it may not run everywhere.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change raises the number of texture/sampler stages sent from the D3D9 bridge to the wgpu backend from 8 to 16, so presets that sample nine or more textures no longer crash on an out-of-bounds stage index. It is safe: the device already tracks 16 samplers with defaults for all of them, and the existing size check catches any mismatch between the C++ and Rust layouts.",
+  "tree": "11a7e37ab1db6116a7f4ff23a3833580a9b10531",
+  "version": 1
+}

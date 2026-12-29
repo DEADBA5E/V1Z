@@ -1,0 +1,24 @@
+{
+  "base": "c617d939d695ee04fcaaafa432bf4b7d9d70d8c6",
+  "commit": "0e31f620dc81cfbf4664edab15293bbab6f88dc0",
+  "cost_usd": 0.7697264,
+  "findings": [
+    {
+      "file": "crates/v1z/src/presets.rs",
+      "line": 15,
+      "message": "Switching `walk` to `e.file_type()` stops the v1z preset library from following symlinked folders, not just the hub's index. Any preset pack linked into the presets directory silently disappears from next, prev, random and auto-switch, while ServeDir under /library/presets still serves it. Either keep following links with a visited-set or loop guard, or state the change in the commit message. Right now the message only says the hub's browser stopped following links.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/main.ts",
+      "line": 145,
+      "message": "The hero starts with `theme = \"neon\"` but `SCENES.hero.palette` is unset, so the HUD shows \"Art\" as selected while the headline is neon. Picking \"Art\" sets `s.palette = \"\"` without changing `theme`, so the headline keeps the last named palette. Both cases contradict the commit's promise that the headline matches the chosen palette. Seed the hero scene with `palette: \"neon\"`, and decide what headline colors \"Art\" should show.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "These commits add named palettes, preset.prev and folder-local stepping, and a /library endpoint on the hub. They also replace the separate site, /play and hub controls with one shared v1z-hud/v1z-picker component. The change looks sound overall, with two behavior gaps worth fixing.",
+  "tree": "6cded9a00ed32f4a8d9c69e4d0937bc6733269c1",
+  "version": 1
+}

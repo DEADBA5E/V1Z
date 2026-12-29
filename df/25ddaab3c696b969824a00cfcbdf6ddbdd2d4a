@@ -1,0 +1,42 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "0706869df50ca844e729b49f11652001b36b2f1c",
+  "cost_usd": 0.9291098000000002,
+  "findings": [
+    {
+      "file": "web/server/cmd/server/main.go",
+      "line": 45,
+      "message": "ListenAndServe returns ErrServerClosed as soon as Shutdown starts, so main returns and the deferred lib.Close runs at once. In-flight requests are cut off instead of getting the 5s grace period, and any that are still reading library entries hit a closed zip. Wait for the Shutdown goroutine (for example on a done channel) before returning.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 63,
+      "message": "go() updates the picker, the banner and the URL hash before renderer.load finishes. If the preset fetch fails, renderer.preset keeps the old preset, so the UI names a preset that isn't playing and the next arrow-key step starts from the old one. onError's `preset === renderer.preset` check is also false here, so the user never sees the failure status. Update the UI only after load returns true, or compare against the requested preset.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 92,
+      "message": "onError marks a preset broken for any load failure, including temporary ones like a 503 while the server is still fetching the pack or a network blip. That preset stays dimmed in the picker for the whole session. Only mark it broken on compile errors (the milkdrop messages path), not on fetch errors.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/renderer.ts",
+      "line": 55,
+      "message": "Renderer.create downloads every texture in the library index in parallel before WebGPU starts. On phones this puts the whole Cream of the Crop texture set into memory and on the network before the first frame. Load textures a preset references when it loads, or at least after the first preset is showing.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/server/cmd/server/main.go",
+      "line": 86,
+      "message": "pages.Open builds an io/fs path with filepath.Join and ToSlash. io/fs names always use forward slashes, so path.Join(name, \"index.html\") is the idiomatic, OS-independent choice.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds a Go server that serves the built site and the Cream of the Crop preset pack straight from a verified zip, plus a /play page with a full-screen WebGPU renderer and a preset browser. The changes look safe overall. The issues found are a graceful shutdown that doesn't wait for in-flight requests and UI state that drifts when a preset fails to load.",
+  "tree": "df25ddaab3c696b969824a00cfcbdf6ddbdd2d4a",
+  "version": 1
+}

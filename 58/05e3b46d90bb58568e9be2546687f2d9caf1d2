@@ -1,0 +1,30 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "0d9302373c06e22c7b283c141a19bfe1d2024755",
+  "cost_usd": 0.7123674,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 56,
+      "message": "The supported() check returns before the is-embed class is set on line 61. A native host whose web view lacks WebGPU therefore gets the visible \"doesn't support WebGPU\" text composited over its renderer. Embed mode is meant to hide the status line, so toggle the class first.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/server/library/library.go",
+      "line": 74,
+      "message": "Close() only clears l.pack. A load() still running stores a fresh pack after Close returns, and that archive is never closed. On shutdown during the first download, or in tests, the zip handle and goroutine leak. Close could wait on l.loading, or load could drop its result once the library is closed.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/server/library/library_test.go",
+      "line": 216,
+      "message": "Cleanups run in reverse order, so lib.Close and the TempDir removal run before close(release). The background load then finishes after the test ends: it recreates the removed temp dir, writes the zip into it and opens an archive that nothing closes. Release the slow origin and wait for the load before Close.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The change adds the Go deadv1z server that serves the site and the preset pack, the /play layered WebGPU visualizer (now with an embed mode), and Linux build and deploy targets. It looks safe, with three minor issues: the unsupported-WebGPU message still shows in embed mode, a shutdown race leaks the archive, and one test leaves a download running after it ends.",
+  "tree": "5805e3b46d90bb58568e9be2546687f2d9caf1d2",
+  "version": 1
+}

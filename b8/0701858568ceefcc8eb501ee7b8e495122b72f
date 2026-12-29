@@ -1,0 +1,30 @@
+{
+  "base": "c617d939d695ee04fcaaafa432bf4b7d9d70d8c6",
+  "commit": "dd0910f7cae3d9eebbe113808fe29163a47cdaf5",
+  "cost_usd": 0.7399062000000001,
+  "findings": [
+    {
+      "file": "crates/v1z/src/engine.rs",
+      "line": 220,
+      "message": "When Library::find misses, load_named falls back to root.join(\"{name}.milk\") with no check, so a remote that sends preset.load \"../../x\" can still load a .milk file outside the library. This undercuts the \"keep preset lookups inside the library\" goal. find already covers every scanned preset, so drop the fallback or run the name through the same segment check.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 76,
+      "message": "preset_index still lists files and folders whose names contain a backslash (a legal character on the nuc's disk), but inside() now refuses them. Those presets show up in the picker and then 404. Skip such names in preset_index so the index and the server agree.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/hud/src/files.rs",
+      "line": 93,
+      "message": "The listing cache is checked only against the directory's mtime. On disks with coarse timestamps (FAT/exFAT USB sticks at 2 s, some network mounts), a file added in the same tick as the cached listing stays invisible until the folder changes again. Also compare the entry count, or let the cache expire after a short time.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "This commit makes the hub refuse preset and thumbnail URLs that contain empty, \".\", \"..\" or backslash segments, which closes the /presets/Folder/..milk escape. Files are only ever served from a real directory listing, so the HTTP side looks safe. Two smaller gaps are left: the native preset.load path, and filenames the index lists but the server now refuses.",
+  "tree": "b80701858568ceefcc8eb501ee7b8e495122b72f",
+  "version": 1
+}

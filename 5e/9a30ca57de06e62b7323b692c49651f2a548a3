@@ -1,0 +1,24 @@
+{
+  "base": "3ed985809f46baa5922b5f86aed0f4a5cb7d6197",
+  "commit": "da1a061b27b794e2c650f3bd6a243d0f3425b12f",
+  "cost_usd": 2.0631126,
+  "findings": [
+    {
+      "file": "backend/show.go",
+      "line": 174,
+      "message": "When the current preset isn't a candidate, nextLocked restarts rotation at list[0], because IndexFunc returns -1. That happens after a preset fails (it moves to the failed map), and after a manual take of a problem or out-of-scope preset. With shuffle off, one bad preset jumps the projector back to the first preset in the library. Find the next candidate by path order from s.current instead, and add a test that checks which preset comes next, not just that it differs.",
+      "severity": "advice"
+    },
+    {
+      "file": "frontend/Sources/V1Z/RemoteModel.swift",
+      "line": 220,
+      "message": "Dragging a slider sends many concurrent POSTs to /api/settings, and URLSession can deliver them over several connections out of order. The nuc can end up on an older value than the one the slider shows. The next poll then snaps the slider back to that stale value. Send settings one at a time (cancel or coalesce the pending request), or only send the latest value once the previous request finishes.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This adds the v1z projectM renderer for the projector (cgo, onair/dbserver metadata, PCM audio, rotation, control API) and the V1Z Mac remote. It is mostly sound. The two problems found are a rotation-order bug after a failed or out-of-rotation preset, and slider updates that can reach the projector out of order.",
+  "tree": "5e9a30ca57de06e62b7323b692c49651f2a548a3",
+  "version": 1
+}

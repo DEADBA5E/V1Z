@@ -1,0 +1,42 @@
+{
+  "base": "ea89f98cb53adebcf5845b40ff20e2ca3b87153e",
+  "commit": "5aab4646de8ccd00fb56721ed428739465aa84fe",
+  "cost_usd": 1.6222464,
+  "findings": [
+    {
+      "file": "web/site/src/play/renderer.ts",
+      "line": 125,
+      "message": "present() returns early when `presented === name` without resetting `this.shown`. If cover B is still decoding when the track returns to a cover matching A (N pressed twice with two files, or an album mate sharing A's cover), `shown` is still B, so B's decode finishes and replaces A. The wrong cover then stays up, normally for the rest of the track. Set `this.shown = name` before the early return.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 208,
+      "message": "The failure handler in showArt never checks that the failed cover is still the wanted one. If track A's cover fails to decode after the user has skipped to B, the handler calls renderer.show(playlist), which overwrites `shown`, cancels B's pending present and leaves playlist art and its label up while B plays. Ignore failures from superseded requests.",
+      "severity": "advice"
+    },
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 149,
+      "message": "The file chooser opens only from the Audio select's `change` event. While files are playing the select already reads \"Audio files (n)\", so choosing it again fires no event and new files can't be picked without switching to another source first or using drag and drop. Add a separate choose-files control, like the Add… button for images.",
+      "severity": "advice"
+    },
+    {
+      "file": "README.md",
+      "line": 160,
+      "message": "The README still describes `--audio-device` only under Windows, though it now works on macOS and Linux and waits for a device that appears later. cpal is also now a dependency on Linux, where it needs the ALSA development headers, and the setup docs don't mention that, so a fresh Linux build can fail.",
+      "severity": "advice"
+    },
+    {
+      "file": "THIRD_PARTY_NOTICES.md",
+      "line": 364,
+      "message": "solid-js is still listed as a shipped dependency, but this change removes it from web/hud. Regenerate the notices so they match what is distributed.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds selectable audio sources, per-track preset switching and artwork to the apps and /play, and rebuilds the HUD on shared web components. Mostly sound, but a race in the cover hand-off can leave the wrong track's cover on screen; I read the code only and ran no builds or tests.",
+  "tree": "1b55d32b094a0beeb4e11efcdb8ba976036bcce5",
+  "version": 1
+}

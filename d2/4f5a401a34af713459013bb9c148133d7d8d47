@@ -1,0 +1,18 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "27d4f0651c3ebce66e724fdca0b29f6026befce6",
+  "cost_usd": 1.4638890999999998,
+  "findings": [
+    {
+      "file": "Makefile",
+      "line": 255,
+      "message": "`make survey` reruns md-survey up to 100 times on any non-zero exit, not just crashes on a preset. A bad flag, a missing -presets directory or no GPU adapter therefore fails 100 times in a row before make reports the error. Retry only while survey.current names a preset, or stop after a few failures that made no progress.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-5 claude-haiku-5-5",
+  "summary": "Adds preset survey/tagging, keeps flagged presets out of auto-switch and /play, holds switches for shaders (capped at 90 frames), swaps landing presets, and adds the vizlab.app/www redirect to deadv1z.com. No correctness or security problems found; the redirect only targets the fixed canonical origin and is marked private.",
+  "tree": "d24f5a401a34af713459013bb9c148133d7d8d47",
+  "version": 1
+}

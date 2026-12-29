@@ -1,0 +1,30 @@
+{
+  "base": "5fa722f89c8fa3bb88188aa6c2fd7aa37f719707",
+  "commit": "d6915f37f57fadf0debf0af260c6e88433edd5fc",
+  "cost_usd": 1.1031012,
+  "findings": [
+    {
+      "file": "crates/weblayer/src/lib.rs",
+      "line": 26,
+      "message": "`prepare()` keeps the spawned weston `Display` in a static, and statics are never dropped. Any early exit before `Host::init` takes it orphans weston and Xwayland on the nuc, for example the `--fullscreen needs --output window` bail, the Linux `--output window` bail, or any `?` in between. Return the `Display` to `main` as an owned guard, or call `prepare` only after argument validation.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/weblayer/bundle.sh",
+      "line": 35,
+      "message": "Each helper executable is a hardlink to the main binary, but `codesign --deep` gives each bundle its own signature and identifier. If codesign rewrites the shared inode in place, the last signature wins and the other bundles' seals break. Copying the binary avoids that, and adding `codesign --verify --deep --strict` would make the \"reports a failed code signature\" claim hold.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/weblayer/src/lib.rs",
+      "line": 98,
+      "message": "On Windows a cef build sets neither `multi_threaded_message_loop` nor `external_message_pump`, and `pump()` does nothing. `--layer` therefore initializes CEF but never runs its tasks, so no browser opens and nothing is logged. Bail at startup on platforms without shared texture import instead of failing silently.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This adds CEF web layers that v1z draws between the visuals and the HUD, with a HUD toggle, a `make v1z-app` Mac bundle, and resizing that follows the output size. The core logic looks sound. The main risk is the Xwayland/weston process started on Linux, which is left running when startup fails after it was spawned.",
+  "tree": "c8d8bed66285999157bd49354146b373d231becf",
+  "version": 1
+}

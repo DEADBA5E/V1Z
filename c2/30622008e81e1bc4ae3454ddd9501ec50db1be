@@ -1,0 +1,24 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "23037c2ad2a91d4f8896b4a18ae6900cd0c63ed1",
+  "cost_usd": 0.6422514,
+  "findings": [
+    {
+      "file": "web/site/src/play/main.ts",
+      "line": 58,
+      "message": "In embed mode, CSS hides .status, and the unsupported-WebGPU path returns before window.__play is set. A native host such as WPE without WebGPU, or any start failure, then gets a blank layer and no signal, so it can't tell a failure from slow loading. Setting window.__play early and recording the start or unsupported error on it would let embedders detect failure.",
+      "severity": "advice"
+    },
+    {
+      "file": "Makefile",
+      "line": 154,
+      "message": "On Linux, web-deps now fetches wasi-sdk and SPIR-V headers but still expects flex and bison on PATH, and it neither installs nor checks for them. On a fresh VM, site-deploy fails partway through vkd3d generation with a plain 'command not found'. A test -x check with a clear message, or a note in the help text or README, would fix that.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Against this base, the diff adds the Go site and preset-library server, the /play visualizer with its layer stack, the Linux renderer toolchain and VM deploy, and now an ?embed mode for native hosts. I found no blocking problems: path handling, caching and download verification look sound, and they are tested.",
+  "tree": "c230622008e81e1bc4ae3454ddd9501ec50db1be",
+  "version": 1
+}

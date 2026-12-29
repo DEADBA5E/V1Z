@@ -1,0 +1,18 @@
+{
+  "base": "66ed835fd0717d618a914e3977a2694c4f0410b5",
+  "commit": "d6bd6654428ed0e94b27fb77a81794e8d1b731b3",
+  "cost_usd": 0.6005380000000001,
+  "findings": [
+    {
+      "file": "web/site/src/play/layers.ts",
+      "line": 180,
+      "message": "fit() sizes canvases from clientWidth/clientHeight, which are 0 for a layer hidden with display:none. Resizing or rotating with ?layers=milkdrop:hidden,... shrinks that canvas and its renderer to 1×1. Showing it later with stack.set(id, {visible: true}) then draws at 1×1 until the next resize, because place() never calls fit(). Size hidden canvases from the root element, or call fit() when a layer becomes visible.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "This range adds the Go deadv1z server, which serves the site and the Cream of the Crop preset library from the zip, plus /play with its layer stack, Linux renderer builds and VM deploy targets. The server and the preset-loading races look correct and are tested; the one problem found is that a hidden layer gets shrunk to 1×1 when the window is resized.",
+  "tree": "e6f67f7e8dc870a786ea42db7033d309bbe0ba5d",
+  "version": 1
+}

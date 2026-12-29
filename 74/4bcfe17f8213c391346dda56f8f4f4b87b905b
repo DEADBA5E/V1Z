@@ -1,0 +1,18 @@
+{
+  "base": "88fbb43459026c1b2744abd30ea7431c38858c17",
+  "commit": "ac8316a1bc996c0527552b4d3b75f4c1ed192486",
+  "cost_usd": 2.65301,
+  "findings": [
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 609,
+      "message": "The new resume logic (retry first, record a crash only on the second death, skip presets already done) sits inline in `main` with no test. A regression could mark good presets `broken`, or let a crashing preset use up the Makefile's 100 restarts. Move the decision into a small function over (current, retried, done, todo) and add a table test, as md-classify does for `name`.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Tags the whole preset library, adds `slow` to the default auto-switch skip list, makes the survey retry an interrupted preset once before recording a crash, and tests the redirect's cache headers. I found no incorrect behavior by reading the code (I ran no tests), and the 68 slow and 5,164 untagged counts match the data; it looks safe to merge.",
+  "tree": "744bcfe17f8213c391346dda56f8f4f4b87b905b",
+  "version": 1
+}

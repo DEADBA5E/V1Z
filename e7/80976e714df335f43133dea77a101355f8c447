@@ -1,0 +1,24 @@
+{
+  "base": "df8398e548fad0eb98d878645f01a3621f9b8895",
+  "commit": "a57aabdf7fde6562a9686dc02685dc3151271c2c",
+  "cost_usd": 0.8815864999999998,
+  "findings": [
+    {
+      "file": "crates/milkdrop/examples/md-survey.rs",
+      "line": 519,
+      "message": "The poster filename only replaces '/', but on Windows `rel()` gives names with '\\'. `dir.join(...)` then points into subfolders that don't exist, `File::create` fails, and `?` turns every finished preset into `render-failed`. So a nuc-win run with `-posters` (as `make survey` passes) marks every preset broken, and this commit's naming fix in md-classify never helps.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/milkdrop/examples/md-classify.rs",
+      "line": 56,
+      "message": "`cargo test -p milkdrop`, the command the README documents, builds example files but doesn't run their `#[test]` functions. So `names_match_the_library` never runs unless the example is marked `test = true` or the naming code moves into the library. If v1z's naming and this copy drift apart, nothing will catch it.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "The commit makes md-classify turn Windows backslashes into slashes and strip `.milk` in any letter case, so its tags match how v1z and /play name presets; that part is correct. But a Windows survey with posters still fails every preset before md-classify sees it, and the new test is never run.",
+  "tree": "e780976e714df335f43133dea77a101355f8c447",
+  "version": 1
+}

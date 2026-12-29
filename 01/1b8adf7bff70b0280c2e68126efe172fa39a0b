@@ -1,0 +1,42 @@
+{
+  "base": "3ed985809f46baa5922b5f86aed0f4a5cb7d6197",
+  "commit": "8f35bdf6b57a1d902a368e18ca78913f1fda15a9",
+  "cost_usd": 1.6684944000000002,
+  "findings": [
+    {
+      "file": "backend/show.go",
+      "line": 267,
+      "message": "When a manual take fails, current goes back to the preset on screen, but loadLocked has already pushed that preset onto history. The next Prev pops and reloads the same preset, so the first press visibly does nothing. Pop the history entry when reverting.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/show.go",
+      "line": 305,
+      "message": "SetFavorite never checks the path against the library. The unauthenticated POST /api/favorite (listening on :8790 on every interface) can therefore add any number of arbitrary strings to state.json, which is rewritten on every preset change. Reject paths that lib.Get doesn't know.",
+      "severity": "advice"
+    },
+    {
+      "file": "backend/render.cpp",
+      "line": 706,
+      "message": "If v1z_stop runs after the `stopped` check but before `running = true`, the stop is lost and the loop runs until systemd's stop timeout kills the process. This can happen when SIGTERM arrives during startup. Loop on `!stopped` instead, or set running with a compare-exchange against stopped.",
+      "severity": "advice"
+    },
+    {
+      "file": "README.md",
+      "line": 0,
+      "message": "The API table lists POST /api/next, /api/prev and /api/random as bodyless, but jsonPosts rejects any POST without `Content-Type: application/json` with 415. A plain `curl -X POST` from a remote fails unless the README documents the header.",
+      "severity": "advice"
+    },
+    {
+      "file": ".gitmodules",
+      "line": 1,
+      "message": "The submodule is named \"vendor/projectm\" but lives at third_party/projectm. Git resolves submodule config by name, so commands like `git submodule set-url` or config edits will confusingly use the stale vendor/ name. Name it after its path.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-5",
+  "summary": "Adds the v1z projectM renderer: a cgo/SDL renderer with artwork-palette grading and a HUD, Pro DJ Link now-playing over onair/dbserver, downbeat preset rotation, and an HTTP control API, plus god tooling and CI. Nothing blocks merging; the findings are small correctness and API edge cases.",
+  "tree": "011b8adf7bff70b0280c2e68126efe172fa39a0b",
+  "version": 1
+}
