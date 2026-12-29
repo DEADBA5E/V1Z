@@ -131,7 +131,8 @@ fn apply(hub: &Hub, action: Action) {
         Action::ArtOpacity(v) => hub.update(|s| s.art_opacity = v.clamp(0.0, 1.0)),
         Action::ArtWarp(v) => hub.update(|s| s.art_warp = v.clamp(0.0, 1.0)),
         Action::ArtGrade(v) => hub.update(|s| s.art_grade = v.clamp(0.0, 1.0)),
-        Action::HudQr(on) => hub.update(|s| s.qr = Some(on)),
+        Action::HudQr(on) => hub.update(|s| (s.qr, s.id) = (Some(on), s.id && !on)),
+        Action::HudId(on) => hub.update(|s| (s.id, s.qr) = (on, s.qr.map(|qr| qr && !on))),
         Action::HudOpacity(v) => hub.update(|s| s.hud_opacity = v.clamp(0.1, 1.0)),
         Action::LightsEnabled(on) => hub.update(|s| s.lights_on = on),
         Action::LightsLevel(v) => hub.update(|s| s.lights_level = v.clamp(0.0, 1.0)),
@@ -237,6 +238,21 @@ async fn client(socket: WebSocket, hub: Arc<Hub>, json: bool) {
 mod tests {
     use super::*;
     use crate::protocol::{Palette, State};
+
+    #[test]
+    fn the_qr_code_and_the_track_ids_take_turns() {
+        let (hub, _rx) = Hub::new(State { qr: Some(true), ..Default::default() });
+        for (action, want) in [
+            (Action::HudId(true), (Some(false), true)),
+            (Action::HudQr(true), (Some(true), false)),
+            (Action::HudId(false), (Some(true), false)),
+            (Action::HudQr(false), (Some(false), false)),
+        ] {
+            let name = format!("{action:?}");
+            apply(&hub, action);
+            assert_eq!((hub.state().qr, hub.state().id), want, "{name}");
+        }
+    }
 
     #[test]
     fn palette_must_be_known() {

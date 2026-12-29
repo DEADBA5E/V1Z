@@ -260,6 +260,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       if (!patch) return;
       c.update(patch);
       renderer.look(c.state);
+      if (action.action === "art.palette") recolor();
       web.set(c.state.web);
       hud.style.opacity = c.state.hud_opacity > 0 && c.state.hud_opacity < 1 ? String(c.state.hud_opacity) : "";
       if (action.action === "art.enabled" || action.action === "art.follow") showArt();
@@ -279,18 +280,19 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     if (!image) return undefined;
     return { name: `track:${t.id}:${image.size}`, passing: true, label: [t.now.title, t.now.artist].filter(Boolean).join(" · "), bytes: () => asPng(image) };
   };
+  const recolor = () => controller.update({ colors: renderer.accents() });
   const showArt = () => {
     if (controller.state.art_follow && track()?.settled === false) return;
     const art = (controller.state.art_follow && trackArt()) || playlist.current;
     if (art.label !== controller.state.art_image) controller.update({ art_image: art.label });
     if (!controller.state.art) return;
     wanted = art.name;
-    (art.passing ? renderer.present(art.name, art.bytes) : renderer.show(art.name, art.bytes)).catch((e) => {
+    (art.passing ? renderer.present(art.name, art.bytes) : renderer.show(art.name, art.bytes)).then(recolor).catch((e) => {
       if (wanted !== art.name) return;
       if (art === playlist.current) return fail(e);
       console.warn(`art: ${art.label}: ${e}`);
       controller.update({ art_image: playlist.current.label });
-      renderer.show(playlist.current.name, playlist.current.bytes).catch(fail);
+      renderer.show(playlist.current.name, playlist.current.bytes).then(recolor).catch(fail);
     });
   };
   const addImages = (picked: File[]) => {
@@ -389,8 +391,8 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     fps: 60,
     place: (canvas) => screen.append(canvas),
     report: (text) => controller.log("cuts", Level.Warn, text),
-    size: () => {
-      const scale = Math.min(devicePixelRatio || 1, CUT_PIXELS / Math.max(screen.clientWidth, screen.clientHeight, 1));
+    size: (detail) => {
+      const scale = Math.min(devicePixelRatio || 1, (CUT_PIXELS * detail) / Math.max(screen.clientWidth, screen.clientHeight, 1));
       return [Math.max(1, Math.round(screen.clientWidth * scale)), Math.max(1, Math.round(screen.clientHeight * scale))];
     },
   });
@@ -552,6 +554,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
 
   findLink().catch(fail);
   renderer.look(controller.state);
+  recolor();
   showArt();
   void (known.has(opened) ? go(opened) : random());
 }

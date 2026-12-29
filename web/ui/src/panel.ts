@@ -125,6 +125,7 @@ export class Strip extends Bound {
   private art = button("Art", "Show artwork", () => this.send({ action: "art.enabled", value: !this.ctl?.state.art }));
   private autopilot = button("Autopilot", "Change the preset and the look on cue points", () => this.send({ action: "autopilot", value: !this.ctl?.state.autopilot }));
   private look = lookOf((a) => this.send(a));
+  private cards = child<Cards>("v1z-cards");
   private cut = cutFader((a) => this.send(a));
   private fps = el("span", { className: "tag fps" });
 
@@ -152,7 +153,7 @@ export class Strip extends Bound {
           warp.root,
           this.fps,
         ),
-        child("v1z-cards"),
+        this.cards,
         child("v1z-wave"),
       ),
     );
@@ -164,6 +165,8 @@ export class Strip extends Bound {
     press(this.art, s.art);
     press(this.autopilot, !!s.autopilot);
     this.autopilot.hidden = !s.link && !s.autopilot;
+    if (s.id) this.cards.setAttribute("only", "looks");
+    else this.cards.removeAttribute("only");
     paintLook(this.look, s);
     this.cut.root.hidden = !s.cuts;
     this.cut.set(s.cut_opacity);
@@ -183,6 +186,7 @@ v1z-wave { --v1z-wave: 4.8em; }
 .row > select { padding: 0 0.6em; font-size: max(1em, var(--v1z-select, 0px)); height: 2.5rem; max-height: 2.5em; }
 .row svg { width: 1.6em; height: 1.6em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
 .row > .wide { flex-grow: 1.8; }
+.modes > button { flex-basis: auto; }
 .faders .label { width: 3.8em; }
 .colors > button { height: 2.1em; border-radius: 1em; }
 .colors > button i { display: block; width: 1.3em; height: 1.3em; margin: auto; border-radius: 50%; background: conic-gradient(var(--swatch)); }
@@ -243,6 +247,7 @@ export class Panel extends Bound {
   private source = el("select", { ariaLabel: "Audio source", title: "Audio source" });
   private modes = MODES.map((m) => button(m[0].toUpperCase() + m.slice(1), `${m} HUD`, () => this.send({ action: "hud.mode", value: m })));
   private qr = button("QR", "Show the QR code on the screen", () => this.send({ action: "hud.qr", value: !this.ctl?.state.qr }));
+  private ids = button("ID", "Show the tracks that are playing on the screen", () => this.send({ action: "hud.id", value: !this.ctl?.state.id }));
   private dot = el("span", { className: "dot" });
   private host = el("span", { className: "host" });
   private fps = el("span");
@@ -286,7 +291,7 @@ export class Panel extends Bound {
       el("div", { className: "row" }, this.effect, this.source),
       this.rig,
     );
-    const foot = el("div", { className: "foot" }, el("div", { className: "row modes" }, ...this.modes, this.qr), el("div", { className: "status" }, this.dot, this.host, this.fps, this.more));
+    const foot = el("div", { className: "foot" }, el("div", { className: "row modes" }, ...this.modes, this.qr, this.ids), el("div", { className: "status" }, this.dot, this.host, this.fps, this.more));
     this.pane = el("aside", { className: "pane" }, this.play, this.adjust, this.log, foot);
     this.root.append(this.pane);
     this.effect.addEventListener("change", () => this.send({ action: "art.effect", value: this.effect.value as ArtEffect }));
@@ -378,8 +383,9 @@ export class Panel extends Bound {
     this.paintSources(s);
     this.paintLights(s);
     MODES.forEach((m, i) => press(this.modes[i], s.mode === m));
-    this.qr.hidden = typeof s.qr !== "boolean";
+    this.qr.hidden = this.ids.hidden = typeof s.qr !== "boolean";
     press(this.qr, !!s.qr);
+    press(this.ids, s.id);
     this.dot.classList.toggle("on", this.ctl?.connected ?? true);
     this.host.textContent = s.host || (this.getAttribute("engine") ?? s.engine);
   }

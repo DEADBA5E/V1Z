@@ -46,9 +46,11 @@ export const EMPTY: State = {
   art_warp: 0,
   art_grade: 0,
   hud_opacity: 1,
+  id: false,
   art_follow: false,
   art_palette: "",
   palettes: [],
+  colors: [],
   web: false,
   web_layers: 0,
   cut: "",
@@ -178,7 +180,9 @@ export function reduce(state: HudState, action: Action): Partial<HudState> | und
     case "hud.mode":
       return { mode: action.value };
     case "hud.qr":
-      return { qr: action.value };
+      return { qr: action.value, id: state.id && !action.value };
+    case "hud.id":
+      return { id: action.value, qr: state.qr && !action.value };
     case "hud.opacity":
       return { hud_opacity: Math.min(1, Math.max(0.1, action.value)) };
     case "lights.enabled":

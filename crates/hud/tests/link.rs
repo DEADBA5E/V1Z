@@ -228,3 +228,20 @@ async fn runs_its_own_listener_when_none_is_found() {
     wait(&stopped).await;
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn covers_of_every_playing_deck_are_served() {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let watcher = Arc::new(Watcher { streams: Mutex::new(vec![rx]), art_hits: AtomicUsize::new(0), png: png() });
+    let addr = serve(Router::new().route("/api/events", get(events)).route("/art/{hash}", get(art)).with_state(watcher)).await;
+    let (hub, _actions) = Hub::new(State::default());
+    let hud_addr = serve(hud::router(hub.clone(), hud::Files::default())).await;
+    tokio::spawn(hud::link::run(hub.clone(), Target::Fixed(addr)));
+    for (player, art) in [(1, FIRST), (2, SECOND)] {
+        tx.send(format!("event: deck\ndata: {{\"deck\":{{\"player\":{player},\"playing\":true,\"onAir\":true,\"trackId\":{player},\"art\":\"{art}\",\"track\":{{\"title\":\"T{player}\"}}}},\"focus\":1,\"player\":{player},\"type\":\"deck\"}}\n\n")).unwrap();
+    }
+    until(&hub, "both covers", |s| s.now.art == FIRST && s.decks.len() == 2 && s.decks[0].art == FIRST && s.decks[1].art == SECOND).await;
+    for art in [FIRST, SECOND] {
+        assert_eq!(reqwest::get(format!("http://{hud_addr}/art/now/{art}")).await.unwrap().status(), 200);
+    }
+}

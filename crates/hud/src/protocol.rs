@@ -45,9 +45,11 @@ pub struct State {
     pub art_grade: f32,
     pub hud_opacity: f32,
     pub qr: Option<bool>,
+    pub id: bool,
     pub art_follow: bool,
     pub art_palette: String,
     pub palettes: Vec<Palette>,
+    pub colors: Vec<String>,
     pub web: bool,
     pub web_layers: u32,
     pub cut: String,
@@ -342,6 +344,8 @@ pub enum Action {
     LightsStrobe(bool),
     #[serde(rename = "hud.qr")]
     HudQr(bool),
+    #[serde(rename = "hud.id")]
+    HudId(bool),
 }
 
 #[typeshare]

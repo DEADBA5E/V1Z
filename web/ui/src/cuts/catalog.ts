@@ -1,22 +1,35 @@
-import type { Animation, Kit } from "./layer";
+import type { Cut } from "./cut";
+import { type Kit, synced, type SyncedFile } from "./synced";
 
-const files = import.meta.glob<{ default: Animation }>("../../cuts/*.js");
+const own = import.meta.glob<{ default: Cut }>("../../cuts/*.ts");
+const files = import.meta.glob<SyncedFile>("../../cuts/*.js");
 const kits = import.meta.glob<Kit>("../../cuts/kit/kit.js");
 const thumbs = import.meta.glob<string>("../../cuts/thumbs/*.jpg", { eager: true, import: "default", query: "?url" });
 
 const nameIn = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
-const byName = new Map(Object.entries(files).map(([path, load]) => [nameIn(path), load]));
-const pictures = new Map(Object.entries(thumbs).map(([path, url]) => [nameIn(path), url]));
+const byName = <T>(found: Record<string, T>) => Object.entries(found).map(([path, v]) => [nameIn(path), v] as const);
 
-export const CUT_NAMES: readonly string[] = [...byName.keys()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+const loaders = new Map<string, () => Promise<Cut>>([
+  ...byName(own).map(([name, load]) => [name, async () => (await load()).default] as const),
+  ...byName(files).map(([name, load]) => [name, async () => synced(name, ...(await Promise.all([Object.values(kits)[0]!(), load()])))] as const),
+]);
+const loaded = new Map<string, Promise<Cut>>();
+const pictures = new Map(byName(thumbs));
+
+export const CUT_NAMES: readonly string[] = [...loaders.keys()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 
 export const cutThumb = (name: string) => pictures.get(name) ?? "";
 
 export const cutTitle = (name: string) => name.replace(/^(wol-r\d+-)?\d+-/, "").replaceAll("-", " ");
 
-export async function loadCut(name: string): Promise<[Kit, Animation]> {
-  const file = byName.get(name);
-  if (!file) throw new Error("no such cut");
-  const [kit, { default: anim }] = await Promise.all([Object.values(kits)[0]!(), file()]);
-  return [kit, anim];
+export function loadCut(name: string): Promise<Cut> {
+  const load = loaders.get(name);
+  if (!load) return Promise.reject(new Error("no such cut"));
+  let cut = loaded.get(name);
+  if (!cut) {
+    cut = load();
+    loaded.set(name, cut);
+    cut.catch(() => loaded.delete(name));
+  }
+  return cut;
 }

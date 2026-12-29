@@ -22,5 +22,9 @@ html.viz .hud > * { pointer-events: auto; }
 .display v1z-join { position: absolute; left: 1.5vh; bottom: 1.5vh; width: calc(var(--corner) - 1.5vh); }
 .display v1z-panel { position: absolute; top: 0; right: 0; height: 100%; width: 47vh; font-size: calc(100vh / 50); }
 .display v1z-strip { position: absolute; left: 0; right: 0; bottom: 0; padding: 1.2vh 2vh; border-top: 1px solid rgb(255 255 255 / 0.12); background: rgb(12 14 21 / 0.72); font-size: 1.6vh; --v1z-wave: 8vh; }
-.display .coded v1z-strip { padding-left: calc(var(--corner) + 2vh); }
+.display .identified { --corner: 46vh; }
+.display .ids { position: absolute; left: 2vh; bottom: 1.5vh; width: calc(var(--corner) - 2vh); font-size: 2vh; }
+.display .alone .ids { width: max-content; max-width: min(90vh, 60vw); font-size: 3vh; }
+.display .alone .ids v1z-cards { padding: 0.6em; border-radius: 0.6em; background: rgb(12 14 21 / 0.72); }
+.display .coded v1z-strip, .display .identified v1z-strip { padding-left: calc(var(--corner) + 2vh); }
 html:not(.display), html:not(.display) body { overflow: hidden; }

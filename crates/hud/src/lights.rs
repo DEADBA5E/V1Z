@@ -37,12 +37,10 @@ impl Lights {
     }
 
     fn light(&self, hub: &Hub, now: Instant) -> Universe {
-        let (controls, named, follow) = hub.read(|s| (Controls { level: s.lights_level, on: s.lights_on, strobe: s.lights_strobe }, render::art::named_palette(&s.art_palette), s.art_follow));
-        let cover = || hub.followed().filter(|_| follow).map(|img| img.palette);
-        let palette = named.or_else(cover).or_else(|| render::art::named_palette(render::art::PALETTES[0].0));
+        let (controls, colors) = hub.read(|s| (Controls { level: s.lights_level, on: s.lights_on, strobe: s.lights_strobe }, hub.accents(s)));
         let music = hub.lead().map(|l| Music { beats: l.beats(now), bpm: l.bpm as f32, low: l.levels(now)[0], playing: l.playing });
         let mut rig = self.rig.lock().unwrap();
-        rig.paint(palette.as_ref().map_or(&[], |p| p.as_slice()), now);
+        rig.paint(colors, now);
         rig.light(music, controls, now)
     }
 }

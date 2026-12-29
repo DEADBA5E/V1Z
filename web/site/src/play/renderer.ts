@@ -101,6 +101,10 @@ export class Renderer implements Layer {
     return this.wasm ? parsePalettes(this.wasm.Viz.palettes()) : [];
   }
 
+  accents() {
+    return this.viz?.accents() ?? [];
+  }
+
   look(s: Pick<HudState, "art" | "art_effect" | "art_grade" | "art_opacity" | "art_palette" | "art_warp" | "viz_opacity">) {
     if (!this.viz) return;
     this.viz.set_look(s.viz_opacity, s.art ? s.art_opacity : 0, s.art_warp, s.art_grade, effectIndex(s.art_effect));

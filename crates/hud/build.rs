@@ -34,7 +34,7 @@ fn list_cuts() {
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files = vec![];
     collect(&dir, &dir, &mut files);
-    let mut names: Vec<_> = files.iter().filter(|(f, _)| !f.contains('/')).filter_map(|(f, _)| f.strip_suffix(".js")).collect();
+    let mut names: Vec<_> = files.iter().filter(|(f, _)| !f.contains('/')).filter_map(|(f, _)| f.strip_suffix(".js").or_else(|| f.strip_suffix(".ts"))).collect();
     names.sort_unstable();
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::write(out.join("cuts.rs"), format!("pub static CUTS: &[&str] = &{names:?};\n")).unwrap();

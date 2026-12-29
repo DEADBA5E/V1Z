@@ -434,6 +434,10 @@ impl Compositor {
         self.look = look;
     }
 
+    pub fn accents(&self) -> art::Accents {
+        self.art.accents()
+    }
+
     pub fn set_palette(&mut self, name: &str) {
         self.art.set_palette(art::named_palette(name));
     }
