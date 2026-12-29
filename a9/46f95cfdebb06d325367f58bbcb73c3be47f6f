@@ -1,0 +1,36 @@
+{
+  "base": "870edd7bdf9098caba7009184b87d39f770ab2bb",
+  "commit": "6e34afd17fa9eea1ab84be9b290b6d8bc0738297",
+  "cost_usd": 2.3629097999999997,
+  "findings": [
+    {
+      "file": "crates/droid/src/display.rs",
+      "line": 202,
+      "message": "The no-display warning is logged once per loss (`display_lost` in crates/android/src/lib.rs:516), but `warning` returns None as soon as a newer scene or milkdrop Info line exists, and show.rs logs one on every preset or scene load. The header therefore stops warning at the next auto-switch while the display is still missing, and never warns again; at startup the first scene load clears it straight away. The test at the end of this file asserts that behaviour (`(\"output\", WARN), (\"milkdrop\", INFO)` gives None).",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/controls.rs",
+      "line": 333,
+      "message": "`Status::Blocked` is not only a refused permission: Mic.java's `record()` also sends `state(-1)` when AudioRecord cannot be made or initialised (source unsupported, microphone busy). With this change that removes the MIC and LISTEN buttons until the app restarts, where before the operator could switch off and on to try again. Only drop the buttons for a refused prompt, or report an init failure as a different state.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/prodjlink/src/link.rs",
+      "line": 439,
+      "message": "When `until` passes, `hear_player` returns the fallback virtual player however briefly it was heard, so `find_address`'s 2 s retry bypasses `VIRTUAL_WAIT`. While the wire has no address yet, a virtual player on the wifi becomes `player`, the link joins from the wifi address, and `on_network` then filters the decks out until the route check moves it. Return the fallback only once it has waited `VIRTUAL_WAIT`; no test covers `hear_player` or `find_address`.",
+      "severity": "advice"
+    },
+    {
+      "file": "6e34afd",
+      "line": 0,
+      "message": "The commit is too large for one review: it carries four independent slices (deck link hardening with the wire network, the OUTPUT tab with display modes, the battery in the header, the permission prompt queue) across 1,800 lines and 29 files. Each would land and revert on its own; split along those lines.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-fable-5-2",
+  "summary": "Hardens the deck link for a phone with CDJs on USB-C ethernet and adds the OUTPUT tab, the battery in the header and queued permission prompts. The link, wire and battery code reads sound, but the header's no-display warning is dropped at the next scene load and never said again, so it does not do what the message says. Nothing was run; this is from reading the code.",
+  "tree": "a946f95cfdebb06d325367f58bbcb73c3be47f6f",
+  "version": 1
+}
