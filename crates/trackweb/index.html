@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>DEADSH0W</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0a0d10; overflow: hidden; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; outline: none; }
+  /* the output, laid where the tracker draws its preview; touches fall through to the tracker */
+  video { position: fixed; object-fit: cover; pointer-events: none; background: #020304; display: none; }
+</style>
+<canvas id="tracker"></canvas>
+<video id="preview" muted autoplay playsinline></video>
+<script type="module">
+  import init from '/tracker/trackweb.js';
+  init();
+
+  // The preview is the droid's stream: WebRTC from /rtc, tried again when it drops.
+  const video = document.getElementById('preview');
+  const rtc = `${location.protocol}//${location.hostname}:8889/rtc`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function watch() {
+    const peer = new RTCPeerConnection();
+    try {
+      peer.addTransceiver('video', { direction: 'recvonly' });
+      peer.ontrack = (e) => { video.srcObject = e.streams[0] ?? new MediaStream([e.track]); video.play().catch(() => {}); };
+      await peer.setLocalDescription(await peer.createOffer());
+      await new Promise((r) => {
+        if (peer.iceGatheringState === 'complete') return r();
+        peer.onicegatheringstatechange = () => peer.iceGatheringState === 'complete' && r();
+        setTimeout(r, 2000);
+      });
+      const res = await fetch(rtc, { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: peer.localDescription.sdp });
+      if (res.status !== 201) throw new Error('rtc ' + res.status);
+      await peer.setRemoteDescription({ type: 'answer', sdp: await res.text() });
+      await new Promise((r) => {
+        peer.onconnectionstatechange = () => ['failed', 'closed', 'disconnected'].includes(peer.connectionState) && r();
+      });
+    } catch (e) {}
+    peer.close();
+  }
+  for (;;) { await watch(); await sleep(2000); }
+</script>
+</html>

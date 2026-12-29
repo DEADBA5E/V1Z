@@ -1,0 +1,212 @@
+//! Which of the phone's networks is which, and the codes that get another
+//! phone onto the tracker: join the droid's own wifi, then open the page.
+//!
+//! The phone can be on three networks at once: a venue's wifi (the station),
+//! a hotspot of its own, and whatever is on its USB-C ethernet (the decks, a
+//! stream's uplink). The servers listen on all of them; this says which
+//! address belongs to which, for the codes and the status line.
+
+use std::net::Ipv4Addr;
+
+/// An interface as `getifaddrs` lists it: its name, and its IPv4 address when
+/// it has one.
+pub type Interface = (String, Option<Ipv4Addr>);
+
+fn real(ip: Ipv4Addr) -> bool {
+    !ip.is_loopback() && !ip.is_unspecified()
+}
+
+fn wired_name(name: &str) -> bool {
+    name.starts_with("eth") || name.starts_with("usb") || name.starts_with("en")
+}
+
+fn cellular_name(name: &str) -> bool {
+    name.starts_with("rmnet") || name.starts_with("ccmni") || name.starts_with("pdp")
+}
+
+/// The address the tracker is reached at when nothing else is known: the
+/// venue's wifi (`wlan0` first, then any wifi interface that is not the
+/// hotspot's), else the ethernet's, else any real one that is not cellular.
+pub fn station(all: &[Interface], hotspot: Option<Ipv4Addr>) -> Option<Ipv4Addr> {
+    let with = |pick: &dyn Fn(&str) -> bool| {
+        all.iter()
+            .filter(|(name, _)| pick(name))
+            .filter_map(|(_, ip)| *ip)
+            .find(|ip| real(*ip) && Some(*ip) != hotspot)
+    };
+    with(&|n| n == "wlan0")
+        .or_else(|| with(&|n| n.starts_with("wlan")))
+        .or_else(|| with(&wired_name))
+        .or_else(|| with(&|n| !cellular_name(n)))
+}
+
+/// The ethernet: its name, and its address when it has been given one. A
+/// cable with no address is the decks' network with nobody handing them out.
+pub fn wired(all: &[Interface]) -> Option<Interface> {
+    let named: Vec<&Interface> = all.iter().filter(|(n, _)| wired_name(n)).collect();
+    named
+        .iter()
+        .find(|(_, ip)| ip.is_some_and(real))
+        .or(named.first())
+        .map(|i| (*i).clone())
+}
+
+/// The hotspot's own address: on an interface that was not there (or had no
+/// address) `before` it came up, and is neither the ethernet nor cellular;
+/// failing that, one with a soft access point's name.
+pub fn hotspot(all: &[Interface], before: &[Interface]) -> Option<Ipv4Addr> {
+    let had = |name: &str| before.iter().any(|(n, ip)| n == name && ip.is_some());
+    let fresh = all
+        .iter()
+        .filter(|(n, _)| !had(n) && !wired_name(n) && !cellular_name(n))
+        .filter_map(|(_, ip)| *ip)
+        .find(|ip| real(*ip));
+    fresh.or_else(|| {
+        all.iter()
+            .filter(|(n, _)| {
+                n.starts_with("ap") || n.starts_with("swlan") || n.starts_with("softap")
+            })
+            .filter_map(|(_, ip)| *ip)
+            .find(|ip| real(*ip))
+    })
+}
+
+/// What a camera reads to join a wifi network: the `WIFI:` code, its special
+/// characters escaped.
+pub fn wifi_join(ssid: &str, passphrase: &str) -> String {
+    let esc = |s: &str| {
+        let mut out = String::new();
+        for c in s.chars() {
+            if matches!(c, '\\' | ';' | ',' | '"' | ':') {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out
+    };
+    format!("WIFI:T:WPA;S:{};P:{};;", esc(ssid), esc(passphrase))
+}
+
+/// One line saying where the phone is: each network and its address.
+pub fn summary(all: &[Interface], hotspot: Option<Ipv4Addr>) -> String {
+    let mut parts = Vec::new();
+    match station(all, hotspot) {
+        Some(ip) if wired(all).is_none_or(|(_, w)| w != Some(ip)) => {
+            parts.push(format!("WIFI {ip}"));
+        }
+        _ => parts.push("WIFI none".into()),
+    }
+    if let Some(ip) = hotspot {
+        parts.push(format!("HOTSPOT {ip}"));
+    }
+    match wired(all) {
+        Some((_, Some(ip))) => parts.push(format!("ETHERNET {ip}")),
+        Some((_, None)) => parts.push("ETHERNET no address".into()),
+        None => {}
+    }
+    parts.join("  ·  ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ifs(list: &[(&str, Option<[u8; 4]>)]) -> Vec<Interface> {
+        list.iter()
+            .map(|(n, ip)| ((*n).to_owned(), ip.map(Ipv4Addr::from)))
+            .collect()
+    }
+
+    #[test]
+    fn the_station_is_the_venue_wifi() {
+        let all = ifs(&[
+            ("lo", Some([127, 0, 0, 1])),
+            ("rmnet0", Some([10, 9, 8, 7])),
+            ("wlan2", Some([192, 168, 43, 1])),
+            ("wlan0", Some([192, 168, 50, 3])),
+            ("eth0", Some([192, 168, 1, 20])),
+        ]);
+        let spot = Some(Ipv4Addr::new(192, 168, 43, 1));
+        assert_eq!(station(&all, spot), Some(Ipv4Addr::new(192, 168, 50, 3)));
+        // no wlan0: another wifi interface, never the hotspot's own
+        let no_sta = ifs(&[
+            ("wlan2", Some([192, 168, 43, 1])),
+            ("eth0", Some([192, 168, 1, 20])),
+        ]);
+        assert_eq!(station(&no_sta, spot), Some(Ipv4Addr::new(192, 168, 1, 20)));
+        // only cellular: nothing a tracker could reach
+        assert_eq!(
+            station(&ifs(&[("rmnet0", Some([10, 9, 8, 7]))]), None),
+            None
+        );
+        assert_eq!(station(&[], None), None);
+    }
+
+    #[test]
+    fn the_wire_with_and_without_an_address() {
+        assert_eq!(wired(&ifs(&[("wlan0", Some([10, 0, 0, 2]))])), None);
+        // the decks' network with nobody handing out addresses
+        let bare = ifs(&[("wlan0", Some([10, 0, 0, 2])), ("eth0", None)]);
+        assert_eq!(wired(&bare), Some(("eth0".into(), None)));
+        let up = ifs(&[("eth0", None), ("eth1", Some([192, 168, 9, 1]))]);
+        assert_eq!(
+            wired(&up),
+            Some(("eth1".into(), Some(Ipv4Addr::new(192, 168, 9, 1))))
+        );
+    }
+
+    #[test]
+    fn the_hotspot_is_the_interface_that_came_up() {
+        let before = ifs(&[
+            ("wlan0", Some([192, 168, 50, 3])),
+            ("eth0", None),
+            ("wlan1", None),
+        ]);
+        let after = ifs(&[
+            ("wlan0", Some([192, 168, 50, 3])),
+            ("eth0", Some([192, 168, 9, 1])),
+            ("wlan1", Some([192, 168, 232, 1])),
+        ]);
+        // the ethernet coming up at the same moment is not the hotspot
+        assert_eq!(
+            hotspot(&after, &before),
+            Some(Ipv4Addr::new(192, 168, 232, 1))
+        );
+        // nothing new: fall back to a soft access point's name
+        let named = ifs(&[
+            ("wlan0", Some([192, 168, 50, 3])),
+            ("ap0", Some([192, 168, 5, 1])),
+        ]);
+        assert_eq!(hotspot(&named, &named), Some(Ipv4Addr::new(192, 168, 5, 1)));
+        assert_eq!(hotspot(&before, &before), None);
+    }
+
+    #[test]
+    fn the_join_code_escapes_what_wifi_codes_reserve() {
+        assert_eq!(
+            wifi_join("AndroidShare_1234", "abc123"),
+            "WIFI:T:WPA;S:AndroidShare_1234;P:abc123;;"
+        );
+        assert_eq!(
+            wifi_join("a;b", r#"p:"\,"#),
+            r#"WIFI:T:WPA;S:a\;b;P:p\:\"\\\,;;"#
+        );
+    }
+
+    #[test]
+    fn the_summary_names_each_network() {
+        let all = ifs(&[
+            ("wlan0", Some([192, 168, 50, 3])),
+            ("wlan1", Some([192, 168, 232, 1])),
+            ("eth0", None),
+        ]);
+        let spot = Some(Ipv4Addr::new(192, 168, 232, 1));
+        assert_eq!(
+            summary(&all, spot),
+            "WIFI 192.168.50.3  ·  HOTSPOT 192.168.232.1  ·  ETHERNET no address"
+        );
+        // on the wire alone, the wire is not called wifi
+        let wire = ifs(&[("eth0", Some([192, 168, 9, 1]))]);
+        assert_eq!(summary(&wire, None), "WIFI none  ·  ETHERNET 192.168.9.1");
+    }
+}

@@ -175,7 +175,7 @@ The lasers are thin beams on black, for a projector in a room with fog: a dot
 makes a beam, a line makes a sheet of light, and a ring makes a tunnel. They cover
 the preset, so the room stays dark between the beams.
 
-Each cut is one file in `web/ui/cuts`, with a picture in `web/ui/cuts/thumbs`, and
+Each cut is one file in `ui/cuts`, with a picture in `ui/cuts/thumbs`, and
 both apps play whatever is there. A laser is one function:
 
 ```ts
@@ -243,25 +243,42 @@ From the Mac, `make win-rs` syncs to `nuc-win`, builds there and starts V1Z on
 its desktop. SSH sessions can't open windows, so it starts V1Z through a
 scheduled task in the signed-in session. `make win-stop` closes it.
 
-### Android TV
+### Android
 
-There is no live audio: the visuals move to the sound V1Z makes from the master
-deck. Tracks, covers and the HUD come from Pro DJ Link as in the other apps: V1Z
-follows a L1NK watcher on the network, or runs its own on the TV. Built from macOS for
-32-bit ARM with the `vkd3d` source and tools that `make web-deps` fetches, plus
-Go, Java and the
-Android SDK (platform 34, build-tools 34.0.0, NDK 27.2.12479018):
+One app for a phone and for a projector or TV. A phone shows the tracker on its
+own screen and sends the picture to whatever is plugged in (HDMI, a cast) and to
+a WebRTC stream; a device with no touchscreen (a Nebula) shows the picture on
+its own screen. Decks, tracks, waveforms and cues are read from Pro DJ Link by
+`crates/prodjlink`, with no watcher to run.
+
+| | |
+| --- | --- |
+| `http://DROID:8790/tracker` | the tracker in a browser: decks, waveform, the cue lanes, the drawers |
+| `http://DROID:8790/play` | the drawers alone: mix, scenes, cuts, input, QR, stream |
+| `http://DROID:8790/dig` | the library of scenes and cuts |
+| `http://DROID:8889/sh0w` | the picture as a web page |
+| `http://DROID:8889/live/` | the same, at the address a MediaMTX reader expects (any word works; `/WORD/whep` is the WHEP endpoint) |
+
+Scenes are MilkDrop presets, WGSL fragment shaders (`android/scenes`, one file a
+scene) and scenes written in Rust (`crates/scenes/src/kernel`). `sh
+android/harness.sh` draws every native scene and every cut headless and checks
+them, on any machine with a GPU and Chrome.
+
+Built from macOS with the `vkd3d` source and tools that `make web-deps` fetches,
+esbuild, Java, wasm-bindgen 0.2.131 and the Android SDK (platform 34,
+build-tools 34.0.0, NDK 27.2.12479018):
 
 ```sh
-rustup target add armv7-linux-androideabi
+rustup target add aarch64-linux-android armv7-linux-androideabi wasm32-unknown-unknown
 export SPIRV_INCLUDE=$(brew --prefix)/include
-make hud-web
-PRESETS=~/Library/Application\ Support/DEADCA7/CreamOfTheCrop/Presets android/build.sh   # target/android/V1Z.apk
+sh android/build.sh                       # a phone: target/android/V1Z.apk (arm64)
+ABI=armeabi-v7a sh android/build.sh       # a Nebula projector (32-bit ARM)
 adb install -r target/android/V1Z.apk
+sh android/presets.sh                     # the whole preset library, onto the device
 ```
 
-On the remote, left and right change the preset, up and down change the HUD, and
-OK holds the current preset. The QR code opens the same controls on a phone.
+On a remote, left and right change the scene, up and down change the HUD, and
+OK holds the current scene. The QR code opens the tracker on a phone.
 ID in the controls replaces the code with the cover, artist and title of each track on air.
 Presets that can't keep 60 fps run at 30. Ones that can't keep 30 are drawn at a
 lower resolution, and skipped from then on if that isn't enough.

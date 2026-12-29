@@ -1,0 +1,17 @@
+[package]
+name = "whep"
+version = "0.1.0"
+edition = "2021"
+description = "Serve a live H.264 Annex-B stream to browsers as WebRTC over WHEP, at MediaMTX's URL shape"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+bytes = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros"] }
+webrtc = "0.17.5"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "process", "signal"] }

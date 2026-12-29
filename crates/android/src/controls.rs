@@ -1,0 +1,477 @@
+//! The renderer's controls as the tracker's drawer shows them: every switch,
+//! level and choice the web admin has, read from and written to the same hub
+//! state, so the two always agree.
+
+use crate::show::Show;
+use hud::protocol::{ArtEffect, HudMode, LightsStatus};
+use tracker::{Control, Setting};
+
+const EFFECTS: [(&str, ArtEffect); 6] = [
+    ("none", ArtEffect::None),
+    ("vinyl", ArtEffect::Vinyl),
+    ("vhs", ArtEffect::Vhs),
+    ("bounce", ArtEffect::Bounce),
+    ("pixel", ArtEffect::Pixel),
+    ("ascii", ArtEffect::Ascii),
+];
+
+fn mode_name(m: HudMode) -> &'static str {
+    match m {
+        HudMode::Full => "full",
+        HudMode::Compact => "compact",
+        HudMode::Hidden => "hidden",
+    }
+}
+
+fn control(key: &str, label: &str, value: Setting) -> Control {
+    Control {
+        key: key.into(),
+        label: label.into(),
+        value,
+        options: vec![],
+    }
+}
+
+pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> Vec<Control> {
+    let effect = EFFECTS
+        .iter()
+        .find(|(_, e)| *e == s.art_effect)
+        .map_or("none", |(n, _)| n);
+    let mut palettes = vec![String::new()];
+    palettes.extend(s.palettes.iter().map(|p| p.name.clone()));
+    let mut cut_names = vec![String::new()];
+    cut_names.extend(cuts.iter().cloned());
+    let mut list = vec![
+        control("v1z.prev", "PREV", Setting::Press),
+        control("v1z.random", "RANDOM", Setting::Press),
+        control("v1z.next", "NEXT", Setting::Press),
+        control("v1z.blackout", "BLACKOUT", Setting::On(blackout)),
+        Control {
+            options: cut_names,
+            ..control("cut", "CUT", Setting::Pick(s.cut.clone()))
+        },
+        control("art", "ART", Setting::On(s.art)),
+        control(
+            "mic",
+            match crate::mic::status() {
+                crate::mic::Status::Blocked => "MIC: NOT ALLOWED",
+                _ => "MIC",
+            },
+            Setting::On(crate::mic::status() != crate::mic::Status::Off),
+        ),
+        Control {
+            options: mix::Source::OPTIONS
+                .iter()
+                .map(|o| (*o).to_string())
+                .collect(),
+            ..control(
+                "audio.source",
+                "AUDIO",
+                Setting::Pick(crate::source::source().id().to_string()),
+            )
+        },
+        control(
+            "lights.lane",
+            "LIGHTS LANE",
+            Setting::On(crate::lights::lane_on(s)),
+        ),
+        control(
+            "lights",
+            match s.lights {
+                LightsStatus::Blocked => "LIGHTS: NOT ALLOWED",
+                LightsStatus::Unplugged => "LIGHTS: UNPLUGGED",
+                LightsStatus::Connected => "LIGHTS: CONNECTED",
+                LightsStatus::None => "LIGHTS",
+            },
+            Setting::On(s.lights_on),
+        ),
+        control("lights.strobe", "STROBE", Setting::On(s.lights_strobe)),
+        control("lights.usb", "USB", Setting::On(crate::lights::usb_on())),
+        control(
+            "lights.artnet",
+            "ART-NET",
+            Setting::On(crate::lights::artnet()),
+        ),
+        control(
+            "cut.tint",
+            "CUT COLOR",
+            Setting::On(crate::webcuts::TINT.load(std::sync::atomic::Ordering::Relaxed)),
+        ),
+        control("art.follow", "COVER", Setting::On(s.art_follow)),
+        control("auto", "AUTO", Setting::On(s.auto_switch)),
+        control("autopilot", "AUTOPILOT", Setting::On(s.autopilot)),
+        control("pilot.forget", "PILOT FORGET", Setting::Press),
+        control(
+            "skipped.clear",
+            &format!("SKIPPED {skipped} · CLEAR"),
+            Setting::Press,
+        ),
+        Control {
+            options: droid::qr::Mode::ALL
+                .iter()
+                .map(|m| m.label().to_owned())
+                .collect(),
+            ..control(
+                "qr",
+                "QR",
+                Setting::Pick(crate::qr::corner().mode.label().into()),
+            )
+        },
+        control(
+            "qr.link",
+            &match crate::qr::corner().link.as_str() {
+                "" => "LINK".to_owned(),
+                link => format!("LINK · {link}"),
+            },
+            Setting::Text(String::new()),
+        ),
+        control(
+            "qr.title",
+            &match crate::qr::corner().title.as_str() {
+                "" => "TITLE".to_owned(),
+                title => format!("TITLE · {title}"),
+            },
+            Setting::Text(String::new()),
+        ),
+        control("hud.id", "ID", Setting::On(s.id)),
+        control(
+            "hud.title",
+            "TITLE",
+            Setting::On(crate::huddraw::TITLE.load(std::sync::atomic::Ordering::Relaxed)),
+        ),
+        Control {
+            options: ["full", "compact", "hidden"]
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            ..control(
+                "hud.mode",
+                "HUD MODE",
+                Setting::Pick(mode_name(s.mode).into()),
+            )
+        },
+        control("hud.opacity", "HUD", Setting::Level(s.hud_opacity)),
+        control("viz.opacity", "V1Z", Setting::Level(s.viz_opacity)),
+        control("art.opacity", "ART", Setting::Level(s.art_opacity)),
+        control("cut.opacity", "CUT", Setting::Level(s.cut_opacity)),
+        control("lights.level", "LIGHTS", Setting::Level(s.lights_level)),
+        control(
+            "lights.address",
+            "ADDRESS",
+            Setting::Stepper {
+                value: crate::lights::address(),
+                min: 1,
+                max: 512,
+                step: 1,
+            },
+        ),
+        control(
+            "lights.universe",
+            "UNIVERSE",
+            Setting::Stepper {
+                value: crate::lights::universe(),
+                min: 0,
+                max: 15,
+                step: 1,
+            },
+        ),
+        control("art.warp", "WARP", Setting::Level(s.art_warp)),
+        control("art.grade", "GRADE", Setting::Level(s.art_grade)),
+        Control {
+            options: EFFECTS.iter().map(|(n, _)| (*n).to_string()).collect(),
+            ..control("art.effect", "ART MODE", Setting::Pick(effect.into()))
+        },
+        Control {
+            options: palettes,
+            ..control(
+                "art.palette",
+                "PALETTE",
+                Setting::Pick(s.art_palette.clone()),
+            )
+        },
+    ];
+    // a refusal (or an adapter that came unplugged) can be asked again
+    if matches!(s.lights, LightsStatus::Blocked | LightsStatus::Unplugged) {
+        list.push(control("lights.ask", "LIGHTS ASK AGAIN", Setting::Press));
+    }
+    // where the phone is, and its own wifi for the phones that hold the tracker
+    list.extend(crate::hotspot::controls());
+    // the deadstream sync: whose account it is, the sign-in code (typed in the
+    // web tracker, where there is a keyboard), and sign out
+    list.push(control(
+        "sync.status",
+        &crate::sync::status_line(),
+        Setting::Code {
+            side: 0,
+            dark: Vec::new(),
+        },
+    ));
+    list.push(control(
+        "sync.claim",
+        "SIGN IN CODE",
+        Setting::Text(String::new()),
+    ));
+    list.push(control("sync.signout", "SIGN OUT", Setting::Press));
+    // the word the type cuts set: picked from the phrases kept, typed where
+    // there is a keyboard (a browser), forgotten when it is not the default
+    list.push(Control {
+        options: crate::words::phrases(),
+        ..control("cut.text", "CUT TEXT", Setting::Pick(crate::words::now()))
+    });
+    list.push(control(
+        "cut.text.new",
+        "NEW PHRASE",
+        Setting::Text(String::new()),
+    ));
+    if crate::words::now() != droid::words::DEFAULT {
+        list.push(control(
+            "cut.text.forget",
+            "FORGET THIS PHRASE",
+            Setting::Press,
+        ));
+    }
+    // the cut transition: how the outgoing cut gives way to the incoming one
+    list.push(Control {
+        options: tracker::Transition::OPTIONS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
+        ..control(
+            "cut.transition",
+            "TRANSITION",
+            Setting::Pick(crate::transition::kind().as_str().into()),
+        )
+    });
+    list.push(Control {
+        options: droid::transition::Length::OPTIONS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
+        ..control(
+            "cut.length",
+            "LENGTH",
+            Setting::Pick(crate::transition::length().as_str().into()),
+        )
+    });
+    // the stream's page: what a picky receiver may need changed
+    let cfg = crate::stream::config();
+    let watching = crate::stream::watching();
+    list.push(control(
+        "stream",
+        &format!(
+            "STREAM · {}",
+            match watching {
+                0 => "NOBODY WATCHING".to_string(),
+                n => format!("{n} WATCHING"),
+            }
+        ),
+        Setting::On(cfg.on),
+    ));
+    for (key, label, options, now) in [
+        (
+            "stream.codec",
+            "CODEC",
+            &droid::streamcfg::CODECS[..],
+            cfg.codec_pick().to_string(),
+        ),
+        (
+            "stream.size",
+            "SIZE",
+            &droid::streamcfg::SIZES[..],
+            format!("{}P", cfg.height),
+        ),
+        (
+            "stream.fps",
+            "RATE",
+            &droid::streamcfg::RATES[..],
+            format!("{} FPS", cfg.fps),
+        ),
+        (
+            "stream.bitrate",
+            "BITRATE",
+            &droid::streamcfg::BITRATES[..],
+            format!("{} MBPS", cfg.mbps),
+        ),
+        (
+            "stream.keyframe",
+            "KEYFRAME EVERY",
+            &droid::streamcfg::KEYFRAMES[..],
+            format!("{} S", cfg.keyframe),
+        ),
+        (
+            "stream.profile",
+            "H.264 PROFILE",
+            &droid::streamcfg::PROFILES[..],
+            cfg.profile_pick().to_string(),
+        ),
+    ] {
+        list.push(Control {
+            options: options.iter().map(|s| (*s).to_string()).collect(),
+            ..control(key, label, Setting::Pick(now))
+        });
+    }
+    list.push(control("stream.reset", "BACK TO DEFAULTS", Setting::Press));
+    // the microphone's own page, opened from its deck
+    list.extend([
+        control(
+            "mic.on",
+            "LISTEN",
+            Setting::On(crate::mic::status() != crate::mic::Status::Off),
+        ),
+        control(
+            "live.bpm",
+            &format!("BPM {:.1}", crate::mic::bpm()),
+            Setting::Level((crate::mic::bpm() - 60.0) / 140.0),
+        ),
+        control("live.slower", "BPM -", Setting::Press),
+        control("live.faster", "BPM +", Setting::Press),
+        control("live.tap", "TAP", Setting::Press),
+        control("mic.gain", "GAIN", Setting::Level(crate::mic::gain())),
+    ]);
+    list
+}
+
+/// Fire a saved look: the scene on air, the cut on air, the cut text and the
+/// drawer's settings, by the look's name. `controls` is the drawer's list
+/// (the shapes the settings came from), read fresh from the hub state.
+pub fn apply_look(show: &mut Show, name: &str, controls: &[Control]) {
+    let Some(look) = crate::library::look(name) else {
+        show.hub().log(
+            "deadsh0w",
+            hud::Level::Warn,
+            format!("no look named {name:?}"),
+        );
+        return;
+    };
+    if !look.scene.name.is_empty() {
+        show.act(hud::Action::PresetLoad(look.scene.name.clone()));
+    }
+    show.hub().load_cut(look.cut.clone());
+    if !look.text.is_empty() {
+        crate::words::add(&look.text);
+    }
+    for (key, value) in &look.settings {
+        if let Some(control) = controls.iter().find(|c| c.key == *key)
+            && let Some(setting) = tracker::manager::setting_for(control, value)
+        {
+            apply(show, key, setting);
+        }
+    }
+    show.hub()
+        .log("deadsh0w", hud::Level::Info, format!("look {name}"));
+}
+
+pub fn apply(show: &mut Show, key: &str, value: Setting) {
+    if crate::hotspot::apply(key, &value) {
+        return;
+    }
+    if let ("auto", Setting::On(on)) = (key, &value) {
+        return show.act(hud::Action::PresetAuto(*on));
+    }
+    // these need `&mut show`, so they leave before the hub borrow below
+    if key == "lights.ask" {
+        return show.act(hud::Action::LightsAccess);
+    }
+    if key == "skipped.clear" {
+        return show.clear_skipped();
+    }
+    if key == "pilot.forget" {
+        return show.forget_pilot();
+    }
+    if let ("autopilot", Setting::On(on)) = (key, &value) {
+        return show.set_autopilot(*on);
+    }
+    let hub = show.hub();
+    match (key, value) {
+        ("art", Setting::On(on)) => hub.update(|s| s.art = on),
+        ("mic", Setting::On(on)) => crate::mic::want(on),
+        ("mic.on", Setting::On(on)) => crate::mic::want(on),
+        ("mic.gain", Setting::Level(v)) => crate::mic::set_gain(v),
+        ("live.bpm", Setting::Level(v)) => crate::mic::set_bpm(60.0 + v * 140.0),
+        ("live.slower", _) => crate::mic::nudge(-0.5),
+        ("live.faster", _) => crate::mic::nudge(0.5),
+        ("live.tap", _) => crate::mic::tap(),
+        ("lights", Setting::On(on)) => hub.update(|s| s.lights_on = on),
+        ("lights.lane", Setting::On(on)) => crate::lights::set_lane(on),
+        ("lights.usb", Setting::On(on)) => crate::lights::set_usb(on),
+        ("lights.address", Setting::Stepper { value, .. }) => crate::lights::set_address(value),
+        ("lights.universe", Setting::Stepper { value, .. }) => crate::lights::set_universe(value),
+        ("lights.artnet", Setting::On(on)) => crate::lights::set_artnet(on),
+        ("lights.strobe", Setting::On(on)) => hub.update(|s| s.lights_strobe = on),
+        ("lights.level", Setting::Level(v)) => hub.update(|s| s.lights_level = v),
+        ("cut.tint", Setting::On(on)) => {
+            crate::webcuts::TINT.store(on, std::sync::atomic::Ordering::Relaxed);
+        }
+        ("art.follow", Setting::On(on)) => hub.update(|s| s.art_follow = on),
+        ("qr", Setting::On(on)) => {
+            crate::qr::set_mode(if on {
+                droid::qr::Mode::Tracker
+            } else {
+                droid::qr::Mode::Off
+            });
+            hub.update(|s| (s.qr, s.id) = (Some(on), s.id && !on))
+        }
+        ("stream", Setting::On(on)) => crate::stream::set_on(on),
+        ("stream.reset", Setting::Press) => crate::stream::reset(),
+        (key, Setting::Pick(pick)) if key.starts_with("stream.") => {
+            crate::stream::pick(&key["stream.".len()..], &pick)
+        }
+        ("qr", Setting::Pick(name)) => {
+            if let Some(mode) = droid::qr::Mode::named(&name) {
+                crate::qr::set_mode(mode);
+                let on = mode != droid::qr::Mode::Off;
+                hub.update(|s| (s.qr, s.id) = (Some(on), s.id && !on));
+            }
+        }
+        ("qr.link", Setting::Text(typed)) => {
+            crate::qr::set_link(&typed);
+            if !typed.trim().is_empty() {
+                crate::qr::set_mode(droid::qr::Mode::Custom);
+                hub.update(|s| s.qr = Some(true));
+            }
+        }
+        ("qr.title", Setting::Text(typed)) => crate::qr::set_title(&typed),
+        ("hud.id", Setting::On(on)) => {
+            hub.update(|s| (s.id, s.qr) = (on, s.qr.map(|qr| qr && !on)))
+        }
+        ("hud.title", Setting::On(on)) => {
+            crate::huddraw::TITLE.store(on, std::sync::atomic::Ordering::Relaxed);
+        }
+        ("hud.mode", Setting::Pick(name)) => {
+            let mode = match name.as_str() {
+                "full" => HudMode::Full,
+                "compact" => HudMode::Compact,
+                "hidden" => HudMode::Hidden,
+                _ => return,
+            };
+            hub.update(|s| s.mode = mode);
+        }
+        ("hud.opacity", Setting::Level(v)) => hub.update(|s| s.hud_opacity = v.clamp(0.1, 1.0)),
+        ("viz.opacity", Setting::Level(v)) => hub.update(|s| s.viz_opacity = v),
+        ("art.opacity", Setting::Level(v)) => hub.update(|s| s.art_opacity = v),
+        ("cut.opacity", Setting::Level(v)) => hub.update(|s| s.cut_opacity = v),
+        ("art.warp", Setting::Level(v)) => hub.update(|s| s.art_warp = v),
+        ("art.grade", Setting::Level(v)) => hub.update(|s| s.art_grade = v),
+        ("art.effect", Setting::Pick(name)) => {
+            if let Some((_, e)) = EFFECTS.iter().find(|(n, _)| *n == name) {
+                hub.update(|s| s.art_effect = *e);
+            }
+        }
+        ("cut.text", Setting::Pick(phrase)) => crate::words::pick(&phrase),
+        ("cut.text.new", Setting::Text(typed)) => crate::words::add(&typed),
+        ("cut.text.forget", _) => crate::words::forget(),
+        ("cut.transition", Setting::Pick(kind)) => crate::transition::pick_kind(&kind),
+        ("cut.length", Setting::Pick(length)) => crate::transition::pick_length(&length),
+        ("art.palette", Setting::Pick(name)) => hub.update(|s| s.art_palette = name),
+        ("audio.source", Setting::Pick(name)) => {
+            if let Some(source) = mix::Source::parse(&name) {
+                crate::source::set(source);
+            }
+        }
+        (key, value) => hub.log(
+            "deadsh0w",
+            hud::Level::Warn,
+            format!("no control {key:?} takes {value:?}"),
+        ),
+    }
+}

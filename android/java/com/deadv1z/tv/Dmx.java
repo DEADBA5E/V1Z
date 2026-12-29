@@ -10,6 +10,9 @@ import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbDeviceConnection;
 import android.hardware.usb.UsbManager;
 
+// The DMX adapter (an Open DMX USB, on a hub beside the display): ask for it,
+// claim it, and hand its descriptor to the native side, which lights from the
+// show. Taken from V1Z (MIT).
 final class Dmx extends BroadcastReceiver {
     private static final String ANSWERED = "com.deadv1z.tv.USB";
     private static final int BLOCKED = -1;

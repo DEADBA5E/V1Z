@@ -30,7 +30,7 @@ fn embed_assets() {
 }
 
 fn list_cuts() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/ui/cuts");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/cuts");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files = vec![];
     collect(&dir, &dir, &mut files);

@@ -1,10 +1,10 @@
 import type { Cut } from "./cut";
 import { type Kit, synced, type SyncedFile } from "./synced";
 
-const own = import.meta.glob<{ default: Cut }>("../../cuts/*.ts");
-const files = import.meta.glob<SyncedFile>("../../cuts/*.js");
-const kits = import.meta.glob<Kit>("../../cuts/kit/kit.js");
-const thumbs = import.meta.glob<string>("../../cuts/thumbs/*.jpg", { eager: true, import: "default", query: "?url" });
+const own = import.meta.glob<{ default: Cut }>("../../../../ui/cuts/*.ts");
+const files = import.meta.glob<SyncedFile>("../../../../ui/cuts/*.js");
+const kits = import.meta.glob<Kit>("../../../../ui/cuts/kit/kit.js");
+const thumbs = import.meta.glob<string>("../../../../ui/cuts/thumbs/*.jpg", { eager: true, import: "default", query: "?url" });
 
 const nameIn = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
 const byName = <T>(found: Record<string, T>) => Object.entries(found).map(([path, v]) => [nameIn(path), v] as const);
