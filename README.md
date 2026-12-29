@@ -262,6 +262,7 @@ adb install -r target/android/V1Z.apk
 
 On the remote, left and right change the preset, up and down change the HUD, and
 OK holds the current preset. The QR code opens the same controls on a phone.
+ID in the controls replaces the code with the cover, artist and title of each track on air.
 Presets that can't keep 60 fps run at 30. Ones that can't keep 30 are drawn at a
 lower resolution, and skipped from then on if that isn't enough.
 

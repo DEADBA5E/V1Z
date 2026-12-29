@@ -1,6 +1,6 @@
 import { Bound, el, sheet } from "./dom";
 import { CUTS, LIBRARY } from "./library";
-import { type Card, cardsOf } from "./track";
+import { type Card, cardsOf, looksOf, tracksOf } from "./track";
 
 const css = sheet(`
 .cards { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 0.5em 1em; }
@@ -28,7 +28,7 @@ function slot() {
 }
 
 export class Cards extends Bound {
-  static observedAttributes = ["stacked"];
+  static observedAttributes = ["only", "stacked"];
 
   private grid = el("div", { className: "cards" });
   private slots: ReturnType<typeof slot>[] = [];
@@ -55,7 +55,10 @@ export class Cards extends Bound {
   }
 
   protected paint() {
-    if (this.ctl) this.show(cardsOf(this.ctl.state, this.base, this.cutBase));
+    if (!this.ctl) return;
+    const { state } = this.ctl;
+    const only = this.getAttribute("only");
+    this.show(only === "tracks" ? tracksOf(state) : (only === "looks" ? looksOf : cardsOf)(state, this.base, this.cutBase));
   }
 
   show(cards: Card[]) {

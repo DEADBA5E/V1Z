@@ -1,4 +1,4 @@
-import type { CuePoint, Playhead, State } from "./gen/protocol";
+import type { CuePoint, Deck, Playhead, State } from "./gen/protocol";
 import { cutTitle } from "./cuts/catalog";
 import { CUTS, folderOf, LIBRARY, nameOf, thumbUrl } from "./library";
 
@@ -43,11 +43,24 @@ export interface Card {
 
 export const presetName = (s: Readonly<State>) => s.preset.replace(/\.milk$/, "") || s.scene;
 
+const trackCard = ({ art, artist, title }: Pick<Deck, "art" | "artist" | "title">): Card => ({ image: coverUrl(art), above: artist, below: title || "untitled" });
+
+export function tracksOf({ decks, focus, now }: Readonly<State>): Card[] {
+  const playing = decks.filter((d) => d.playing && (d.title || d.artist));
+  const aired = playing.filter((d) => d.on_air);
+  const heard = aired.length ? aired : playing.filter(() => !decks.some((d) => d.on_air));
+  if (decks.length) return heard.sort((a, b) => Number(b.player === focus) - Number(a.player === focus)).map(trackCard);
+  return now.title || now.artist ? [trackCard(now)] : [];
+}
+
 export function cardsOf(s: Readonly<State>, library = LIBRARY, cutLibrary = CUTS): Card[] {
-  const { art, artist, title } = s.now;
-  const tracks = title || artist ? [{ image: coverUrl(art), above: artist, below: title || "untitled" }] : [];
+  const tracks = s.now.title || s.now.artist ? [trackCard(s.now)] : [];
+  return [...tracks, ...looksOf(s, library, cutLibrary)];
+}
+
+export function looksOf(s: Readonly<State>, library = LIBRARY, cutLibrary = CUTS): Card[] {
   const preset = presetName(s);
   const presets = preset ? [{ image: s.preset ? thumbUrl(preset, library) : "", above: folderOf(preset).replaceAll("/", " · ") || s.engine, below: nameOf(preset) }] : [];
   const cuts = s.cut && s.cut_opacity > 0 ? [{ image: thumbUrl(s.cut, cutLibrary), above: "Cut", below: cutTitle(s.cut) }] : [];
-  return [...tracks, ...presets, ...cuts];
+  return [...presets, ...cuts];
 }

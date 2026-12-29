@@ -28,9 +28,12 @@ const picker = document.createElement("v1z-picker");
 const panel = make("v1z-panel", { shape: display ? "display" : "remote", ...(viz ? { engine: "MilkDrop 2.25c · WebGPU" } : {}) });
 const strip = make("v1z-strip");
 const code = make("v1z-join");
+const ids = document.createElement("div");
+ids.className = "ids";
+ids.append(make("v1z-cards", { only: "tracks", stacked: "" }));
 const layout = document.createElement("div");
 layout.className = "hud";
-layout.append(panel, ...(display ? [strip, code] : []), picker);
+layout.append(panel, ...(display ? [strip, code, ids] : []), picker);
 root.append(layout);
 
 loadLibrary(undefined, all).then(
@@ -55,9 +58,12 @@ const paint = () => {
   const mode = display ? conn.state.mode : HudMode.Full;
   layout.style.opacity = display ? String(conn.state.hud_opacity || 1) : "";
   layout.classList.toggle("coded", !!conn.state.qr);
+  layout.classList.toggle("identified", conn.state.id);
+  layout.classList.toggle("alone", mode !== HudMode.Compact);
   panel.hidden = mode !== HudMode.Full;
   strip.hidden = mode !== HudMode.Compact;
   code.hidden = !conn.state.qr;
+  ids.hidden = !conn.state.id;
   if (mode !== HudMode.Full) for (const p of [picker, cutPicker]) if (p.isOpen) p.close();
 };
 ctl.subscribe(paint);
@@ -96,6 +102,7 @@ if (viz) {
     r: () => conn.send({ action: "preset.random" }),
     a: () => conn.send({ action: "art.next" }),
     q: () => conn.send({ action: "hud.qr", value: !conn.state.qr }),
+    i: () => conn.send({ action: "hud.id", value: !conn.state.id }),
     f: fullscreen,
   };
   addEventListener("keydown", (e) => {

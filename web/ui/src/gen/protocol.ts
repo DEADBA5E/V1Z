@@ -136,6 +136,7 @@ export interface State {
 	art_grade: number;
 	hud_opacity: number;
 	qr?: boolean;
+	id: boolean;
 	art_follow: boolean;
 	art_palette: string;
 	palettes: Palette[];
@@ -208,7 +209,8 @@ export type Action =
 	| { action: "lights.enabled", value: boolean }
 	| { action: "lights.level", value: number }
 	| { action: "lights.strobe", value: boolean }
-	| { action: "hud.qr", value: boolean };
+	| { action: "hud.qr", value: boolean }
+	| { action: "hud.id", value: boolean };
 
 export type ServerMessage = 
 	| { type: "hello", data: {

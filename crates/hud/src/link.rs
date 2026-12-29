@@ -179,8 +179,8 @@ pub async fn run(hub: Arc<Hub>, mut target: Target) {
         };
         lost = !own;
         let began = Instant::now();
-        let loader = Loader { hub: hub.clone(), client: client.clone(), base: base_url(&addr) };
-        let mut session = Session { loader, loads: JoinSet::new(), name, connected: false, art: String::new(), tracker: Tracker::default(), waves: BTreeMap::new() };
+        let loader = Loader { hub: hub.clone(), client: client.clone(), base: base_url(&addr), fetching: Arc::default() };
+        let mut session = Session { loader, loads: JoinSet::new(), name, connected: false, art: String::new(), covers: BTreeMap::new(), tracker: Tracker::default(), waves: BTreeMap::new() };
         let err = session.follow().await.err();
         let connected = session.connected;
         hub.update(|s| {
@@ -213,6 +213,7 @@ fn base_url(addr: &str) -> String {
 }
 
 enum Loaded {
+    Art(String, anyhow::Result<()>),
     Cover(String, anyhow::Result<Arc<render::art::Image>>),
     Wave(String, anyhow::Result<Wave>),
 }
@@ -222,6 +223,7 @@ struct Loader {
     hub: Arc<Hub>,
     client: reqwest::Client,
     base: String,
+    fetching: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Default)]
@@ -240,6 +242,7 @@ struct Session {
     name: String,
     connected: bool,
     art: String,
+    covers: BTreeMap<String, bool>,
     tracker: Tracker,
     waves: BTreeMap<String, Wave>,
 }
@@ -300,6 +303,18 @@ impl Session {
                 });
             }
         }
+        let playing: Vec<&str> = feed.decks.values().filter(|d| d.playing && !d.art.is_empty() && d.art != self.art).map(|d| d.art.as_str()).collect();
+        self.covers.retain(|hash, _| playing.contains(&hash.as_str()));
+        for want in playing {
+            if !self.covers.contains_key(want) {
+                self.covers.insert(want.into(), false);
+                let (loader, want) = (self.loader.clone(), want.to_string());
+                self.loads.spawn(async move {
+                    let art = loader.art(&want).await.map(drop);
+                    Loaded::Art(want, art)
+                });
+            }
+        }
         let wanted = [wave_of(feed.focused()), wave_of(feed.lead())];
         self.waves.retain(|hash, _| wanted.contains(&hash.as_str()));
         for want in wanted.into_iter().filter(|w| !w.is_empty()) {
@@ -318,13 +333,18 @@ impl Session {
     fn keep(&mut self, loaded: Loaded) {
         let hub = &self.loader.hub;
         match loaded {
+            Loaded::Art(hash, Ok(())) => {
+                if let Some(ready) = self.covers.get_mut(&hash) {
+                    *ready = true;
+                }
+            }
             Loaded::Cover(hash, Ok(img)) if hash == self.art => hub.set_followed(Some(img)),
             Loaded::Wave(hash, Ok(wave)) => {
                 if let Some(slot) = self.waves.get_mut(&hash) {
                     *slot = wave;
                 }
             }
-            Loaded::Cover(hash, Err(e)) => hub.log("link", Level::Warn, format!("cover {hash}: {e:#}")),
+            Loaded::Art(hash, Err(e)) | Loaded::Cover(hash, Err(e)) => hub.log("link", Level::Warn, format!("cover {hash}: {e:#}")),
             Loaded::Wave(hash, Err(e)) => hub.log("link", Level::Warn, format!("waveform {hash}: {e:#}")),
             _ => {}
         }
@@ -339,7 +359,12 @@ impl Session {
         let bands = self.bands(feed);
         hub.set_lead(self.tracker.follow(feed, bands, Instant::now()));
         let art = if hub.followed().is_some() { self.art.as_str() } else { "" };
-        let (decks, focus, now) = (feed.decks(), feed.focus.into(), feed.now(art));
+        let (mut decks, focus, now) = (feed.decks(), feed.focus.into(), feed.now(art));
+        for d in &mut decks {
+            if d.art != art && self.covers.get(&d.art) != Some(&true) {
+                d.art.clear();
+            }
+        }
         let (waveform, playhead) = (feed.waveform(self.waves.get(wave_of(feed.focused())).map_or("", |w| &w.columns)), feed.playhead());
         hub.update(|s| {
             s.decks = decks;
@@ -366,15 +391,18 @@ impl Loader {
         Ok(Wave { bands: Bands::new(&columns).map(Arc::new), columns: BASE64_STANDARD.encode(columns) })
     }
 
+    async fn art(&self, hash: &str) -> anyhow::Result<Arc<[u8]>> {
+        let _one_at_a_time = self.fetching.lock().await;
+        if let Some(bytes) = self.hub.art().get(hash) {
+            return Ok(bytes);
+        }
+        let bytes: Arc<[u8]> = self.get(&format!("art/{hash}"), MAX_ART).await?.into();
+        self.hub.art().put(hash, bytes.clone())?;
+        Ok(bytes)
+    }
+
     async fn cover(&self, hash: &str) -> anyhow::Result<Arc<render::art::Image>> {
-        let bytes = match self.hub.art().get(hash) {
-            Some(b) => b,
-            None => {
-                let bytes: Arc<[u8]> = self.get(&format!("art/{hash}"), MAX_ART).await?.into();
-                self.hub.art().put(hash, bytes.clone())?;
-                bytes
-            }
-        };
+        let bytes = self.art(hash).await?;
         let path = Path::new("now").join(hash);
         let img = tokio::task::spawn_blocking(move || render::art::decode(&bytes, &path)).await??;
         self.hub.log("link", Level::Info, format!("cover {hash} {}x{}", img.width, img.height));
