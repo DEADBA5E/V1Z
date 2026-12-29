@@ -1,0 +1,36 @@
+{
+  "base": "30d7ae8d0f2e34fbcc542383dd80af3d5ebc4543",
+  "commit": "0073a3128ab737c0a25fe4e5173f2f2c2b7b8bf0",
+  "cost_usd": 0.8203258,
+  "findings": [
+    {
+      "file": "crates/render/src/art.rs",
+      "line": 753,
+      "message": "retarget() sets has_palette at once but leaves current unchanged until advance() runs in the next frame. After the first artwork or named palette is set, palette() therefore returns Some of the initial all-gray [0.5; 3] colors (or stale colors after a faded-out palette) until a frame is drawn. A host that reads it right after setting artwork gets colors that were never on air; set current in retarget() when active is about 0.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/render/src/lib.rs",
+      "line": 227,
+      "message": "Compositor::resize() returns early when there is no surface, so an Offscreen host cannot resize its output. If a phone's external display changes size or orientation, the call is silently ignored and output_texture() stays at the old size unless the host rebuilds the compositor and loses its state. Recreate the offscreen texture in resize().",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/render/src/lib.rs",
+      "line": 227,
+      "message": "The adapter for Offscreen is requested with compatible_surface: None, and the caller has no way to pass a surface, although this target exists for hosts that present the texture on their own surfaces. On a multi-GPU machine the chosen adapter may not support the host's surface, so presenting from comp.gpu() would fail. Let the variant carry an optional compatible surface.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/render/src/lib.rs",
+      "line": 868,
+      "message": "No test covers the new behavior: the existing test uses only Target::Headless and reads the private offscreen field. Add one that builds Target::Offscreen from a supplied instance, checks that output_texture() holds the drawn frame and can be bound for sampling, and checks palette() before and after artwork or a named palette is set.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Adds an offscreen compositor target on a host's wgpu instance, access to its output texture and live palette, and a public LeadTracker. Existing targets look unaffected, but palette() returns wrong colors until the first frame after a palette is set, and the new API has no tests.",
+  "tree": "9a4f0d079c6b96aebb643adc55c0bc3d7541b95d",
+  "version": 1
+}
