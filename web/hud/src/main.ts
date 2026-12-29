@@ -68,7 +68,7 @@ if (view === "display") {
     fps: 30,
     place: (canvas) => root.prepend(canvas),
     report: (text) => void fetch("/api/log", { body: JSON.stringify({ level: "warn", source: "cuts", text }), headers: { "content-type": "application/json" }, method: "POST" }),
-    size: () => [960, 540],
+    size: (detail) => [960 * detail, 540 * detail],
   });
 }
 

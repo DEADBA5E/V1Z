@@ -49,6 +49,7 @@ export const EMPTY: State = {
   art_follow: false,
   art_palette: "",
   palettes: [],
+  colors: [],
   web: false,
   web_layers: 0,
   cut: "",

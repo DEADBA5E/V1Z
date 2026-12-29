@@ -131,6 +131,10 @@ impl Viz {
         self.comp.set_palette(name);
     }
 
+    pub fn accents(&self) -> Vec<String> {
+        self.comp.accents().map(render::art::hex).into()
+    }
+
     pub fn add_artwork(&mut self, name: &str, bytes: &[u8]) -> Result<(), JsError> {
         let img = render::art::decode(bytes, Path::new(name)).map_err(err)?;
         self.comp.add_artwork(img);

@@ -32,6 +32,42 @@ pub fn named_palette(name: &str) -> Option<Palette> {
     Some(out)
 }
 
+pub type Accents = [Color; 3];
+
+const NEIGHBOR: f32 = 0.08;
+const DARK: f32 = 0.12;
+const GRAY: f32 = 0.2;
+const WARM: Color = [1.0, 0.55, 0.2];
+const WHITE: Color = [1.0; 3];
+
+fn vivid(palette: &[Color]) -> Accents {
+    let mut out: Vec<Color> = vec![];
+    for &c in palette {
+        let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+        let near = |&o: &Color| {
+            let d = (hue(o) - hue(c)).abs();
+            d.min(1.0 - d) < NEIGHBOR
+        };
+        if hi >= DARK && (hi - lo) / hi >= GRAY && !out.iter().any(near) {
+            out.push(c);
+        }
+    }
+    if out.is_empty() {
+        out.extend([WHITE, WARM]);
+    }
+    std::array::from_fn(|i| out[i % out.len()])
+}
+
+pub fn accents(named: Option<Palette>, artwork: Option<Palette>) -> Accents {
+    let palette = named.or(artwork).or_else(|| named_palette(PALETTES[0].0));
+    vivid(palette.as_ref().map_or(&[], |p| p.as_slice()))
+}
+
+pub fn hex(c: Color) -> String {
+    let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
 pub const WARP_W: u32 = 48;
 pub const WARP_H: u32 = 36;
 
@@ -249,6 +285,10 @@ impl State {
         self.aspect = aspect;
         self.image_blend = if had_prev { 0.0 } else { 1.0 };
         self.has_art = true;
+    }
+
+    pub fn accents(&self) -> Accents {
+        accents(self.named, self.artwork)
     }
 
     pub fn set_named(&mut self, palette: Option<Palette>) {
@@ -705,6 +745,10 @@ impl ArtLayer {
         }
     }
 
+    pub fn accents(&self) -> Accents {
+        self.state.accents()
+    }
+
     pub fn set_palette(&mut self, palette: Option<Palette>) {
         self.state.set_named(palette);
     }
@@ -833,6 +877,18 @@ mod palette_tests {
         }
         assert!(named_palette("").is_none());
         assert!(named_palette("artwork").is_none());
+    }
+
+    #[test]
+    fn accents_are_distinct_and_vivid() {
+        let (gray, black, orange, blue) = ([0.5, 0.5, 0.52], [0.05, 0.0, 0.0], [0.6, 0.2, 0.1], [0.1, 0.2, 0.7]);
+        for (name, palette, want) in [
+            ("repeats when there are only two", vec![gray, black, orange, [0.62, 0.2, 0.12], blue], [orange, blue, orange]),
+            ("a gray cover is white and warm", vec![[0.3; 3], [0.8; 3]], [WHITE, WARM, WHITE]),
+            ("no colors", vec![], [WHITE, WARM, WHITE]),
+        ] {
+            assert_eq!(vivid(&palette), want, "{name}");
+        }
     }
 
     #[test]

@@ -120,6 +120,13 @@ export function hear({ energy, live }: Reading, t: number, { bass, mid, treb }: 
   }
 }
 
+export function momentAt({ bpm, energy, moments }: Reading, time: number) {
+  const at = Math.min(energy.low.length - 1, Math.floor(time * ENERGY_HZ));
+  const drop = moments.filter((m) => m.kind === "drop" && m.t <= time).at(-1);
+  const beats = bpm / 60;
+  return { bass: energy.low[at], beat: time * beats, drop: drop ? (time - drop.t) * beats : Infinity, mid: energy.mid[at], treble: energy.high[at] };
+}
+
 export class BeatClock {
   t = 0;
   private beat = -1;

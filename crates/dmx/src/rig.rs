@@ -63,7 +63,6 @@ pub struct Rig {
     colors: [Color; color::COUNT],
     fade: Option<Fade>,
     held: Option<(i64, Instant)>,
-    palette: Vec<Color>,
     par: Color,
     switches: Switches,
     turn: usize,
@@ -88,10 +87,10 @@ impl Rig {
         self.fade(seconds, now);
     }
 
-    pub fn paint(&mut self, palette: &[Color], now: Instant) {
-        if self.palette != palette {
-            self.palette = palette.to_vec();
-            self.colors = color::vivid(palette);
+    pub fn paint(&mut self, colors: [Color; color::COUNT], now: Instant) {
+        let colors = colors.map(color::led);
+        if self.colors != colors {
+            self.colors = colors;
             self.fade(RECOLOR, now);
         }
     }
@@ -175,7 +174,7 @@ mod tests {
 
     fn rig(turn: usize, t0: Instant) -> Rig {
         let mut rig = Rig { turn, ..Default::default() };
-        rig.paint(&[RED, BLUE], t0);
+        rig.paint([RED, BLUE, RED], t0);
         rig.fade = None;
         rig
     }

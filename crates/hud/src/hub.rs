@@ -61,6 +61,7 @@ impl Hub {
         let mut state = self.state.lock().unwrap();
         let old = state.clone();
         f(&mut state);
+        state.colors = self.accents(&state).map(render::art::hex).into();
         if let Some(p) = patch(&old, &state) {
             let _ = self.events.send(Arc::new(ServerMessage::Patch(p)));
         }
@@ -195,6 +196,12 @@ impl Hub {
 
     pub fn set_followed(&self, img: Option<Arc<render::art::Image>>) {
         *self.followed.lock().unwrap() = img;
+        self.update(|_| {});
+    }
+
+    pub fn accents(&self, s: &State) -> render::art::Accents {
+        let cover = self.followed().filter(|_| s.art_follow).map(|img| img.palette);
+        render::art::accents(render::art::named_palette(&s.art_palette), cover)
     }
 
     pub fn lead(&self) -> Option<Lead> {

@@ -48,6 +48,7 @@ pub struct State {
     pub art_follow: bool,
     pub art_palette: String,
     pub palettes: Vec<Palette>,
+    pub colors: Vec<String>,
     pub web: bool,
     pub web_layers: u32,
     pub cut: String,

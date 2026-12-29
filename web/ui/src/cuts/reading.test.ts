@@ -1,6 +1,6 @@
 import type { Playhead } from "../gen/protocol";
 import { describe, expect, it } from "vitest";
-import { BeatClock, hear, type Playing, readingOf } from "./reading";
+import { BeatClock, hear, momentAt, type Playing, readingOf } from "./reading";
 
 const columns = (...bands: number[]) => btoa(String.fromCharCode(...bands));
 const head = (h: Partial<Playhead>): Playhead => ({ beat: 0, playing: true, position: 0, tempo: 1, ...h });
@@ -33,6 +33,14 @@ describe("readingOf", () => {
   it("still has beats without a player", () => {
     const r = readingOf(playing({ now: { ...playing().now, bpm: 0, key: "" }, waveform: { columns: "", cues: [], duration: 0 } }));
     expect([r.bpm, r.key.camelot, r.energy.low[0]]).toEqual([120, "8A", 0.8]);
+  });
+});
+
+describe("momentAt", () => {
+  it("counts beats into the track and since the last drop", () => {
+    const r = readingOf(playing());
+    expect([momentAt(r, 2).beat, momentAt(r, 2).drop]).toEqual([4, Infinity]);
+    expect([momentAt(r, 5).beat, momentAt(r, 5).drop]).toEqual([10, 2]);
   });
 });
 

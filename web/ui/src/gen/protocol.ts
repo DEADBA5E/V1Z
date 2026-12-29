@@ -139,6 +139,7 @@ export interface State {
 	art_follow: boolean;
 	art_palette: string;
 	palettes: Palette[];
+	colors: string[];
 	web: boolean;
 	web_layers: number;
 	cut: string;
