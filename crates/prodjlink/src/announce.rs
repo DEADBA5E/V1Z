@@ -19,11 +19,20 @@ pub const KEEP_ALIVE: Duration = Duration::from_millis(1500);
 pub const STATUS_INTERVAL: Duration = Duration::from_millis(100);
 /// A device not heard for this long has left.
 pub const DEVICE_TIMEOUT: Duration = Duration::from_secs(10);
-/// The device numbers a watcher picks from, first free first, as L1NK's
-/// `cdj` mode does: a CDJ-3000 lists 17 and 18 as LINK sources and never
-/// shows one on 19 or 20; 41…44 are rekordbox's, and a device there joins the
-/// way rekordbox does. Never a player's number (1…6) or a mixer's (33 up).
-pub const NUMBERS: [u8; 6] = [0x11, 0x12, 0x29, 0x2a, 0x2b, 0x2c];
+/// The device numbers a watcher picks from, first free first.
+///
+/// 7…15 come first: no product claims them (players are 1…6, rekordbox on
+/// a computer 17 and up, mixers 33 and up, rekordbox on a phone 41 and up),
+/// and CDJ-3000s and rekordbox answer a device there as they do any other,
+/// so a listener takes nothing a real device will want. 41…44 and then 17
+/// and 18 follow for a link with nine listeners already: those are
+/// rekordbox's seats (a CDJ-3000 lists 17 and 18 as LINK sources and never
+/// shows 19 or 20), and are best left to what serves tracks. A device on 41
+/// and up joins the way rekordbox does. Never a player's number or a
+/// mixer's.
+pub const NUMBERS: [u8; 15] = [
+    7, 8, 9, 10, 11, 12, 13, 14, 15, 0x29, 0x2a, 0x2b, 0x2c, 0x11, 0x12,
+];
 /// The first of rekordbox's numbers.
 pub const FIRST_REKORDBOX: u8 = 0x29;
 /// The name every packet of this host carries where a deck carries its
@@ -364,7 +373,13 @@ pub fn number_in(packet: &[u8]) -> Option<(u8, u8)> {
 /// its own part of the interval, by the clock, because a player that hears of
 /// several sources at once keeps only some of them.
 pub fn until_turn(unix: Duration, number: u8) -> Duration {
-    let turn = NUMBERS.iter().position(|&n| n == number).unwrap_or(0) as u32;
+    // six turns to an interval: rekordbox's numbers keep the turns they
+    // have always had, and a listener's number falls into one by its value
+    const SOURCES: [u8; 6] = [0x11, 0x12, 0x29, 0x2a, 0x2b, 0x2c];
+    let turn = SOURCES
+        .iter()
+        .position(|&n| n == number)
+        .unwrap_or(usize::from(number) % SOURCES.len()) as u32;
     let ka = KEEP_ALIVE.as_nanos();
     let wait = (ka + (TURN_INTERVAL * turn).as_nanos() - unix.as_nanos() % ka) % ka;
     let mut wait = Duration::from_nanos(wait as u64);
@@ -638,6 +653,9 @@ mod tests {
         assert_eq!(until_turn(ms(0), 0x12), ms(250));
         assert_eq!(until_turn(ms(3200), 0x12), ms(1550));
         assert_eq!(until_turn(ms(0), 0x2c), ms(1250));
+        // a listener's number has a turn too, and two listeners differ
+        assert_eq!(until_turn(ms(0), 7), ms(250));
+        assert_eq!(until_turn(ms(0), 8), ms(500));
     }
 
     struct Script {
