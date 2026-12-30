@@ -1,0 +1,132 @@
+{
+  "base": "5438ec2c82640dc77a7b0ff04745070b68bbd148",
+  "commit": "58cd74603cd5fa7aa2ec2f8b907015890038c57c",
+  "cost_usd": 2.140232,
+  "findings": [
+    {
+      "file": "crates/prodjlink/src/nfsd.rs",
+      "line": 214,
+      "message": "`Decoder::bytes` returns an empty slice when the message is short, so `copy_from_slice` panics on a LOOKUP (and on a READ at line 248) with fewer than 32 argument bytes. One malformed UDP datagram kills the only NFS thread, and no deck can load audio until restart. Use the length-checked `fixed_handle` path.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/server.rs",
+      "line": 44,
+      "message": "`Vec::with_capacity(limit + 2)` uses the render limit straight from the network. A request with limit 0xffffffff asks for over 100 GB up front, and a failed allocation aborts the whole process. Bound the capacity by the rows left in `pending`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/masterdb/sqlite.rs",
+      "line": 109,
+      "message": "`1..=6` uses the serial type as the byte width, but SQLite serial type 5 is 6 bytes and type 6 is 8 bytes. Any 48- or 64-bit integer is misread and every later column in the row shifts, so rows come back corrupt or are silently dropped by `filter_map(record)`. The tests only cover types 1 and 2.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/masterdb/sqlite.rs",
+      "line": 348,
+      "message": "Rows with fewer values than the schema has columns are dropped. SQLite leaves rows short after `ALTER TABLE ADD COLUMN` and reads the missing columns as their default, so older tracks and playlists in an upgraded master.db vanish without an error.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/tags.rs",
+      "line": 665,
+      "message": "`mp4_meta` already skips the `data` atom's 8-byte type and locale header, then `mp4_text` skips 8 more and reads the first text bytes as the type word. M4A titles, artists, albums and genres lose their first 8 bytes, and shorter values come back empty. No test covers MP4 metadata.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/source.rs",
+      "line": 260,
+      "message": "Cues come from the first file that has any, which is the .DAT, whose PCOB parser always sets `loop_end_ms` and `color` to None. The .EXT PCO2 cues are then skipped, so loops become plain cues and custom colours are lost. If only the .EXT has cues, `cues()` joins PCOB and PCO2 and can list each cue twice. `masterdb/mod.rs:757` has the same logic.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/source.rs",
+      "line": 197,
+      "message": "`content_path` does not percent-decode the `Location` URL. rekordbox writes these encoded (`Leo%20Leonski`), so any path with a space or non-ASCII character misses the audio on disk and hashes to the wrong USBANLZ directory. The track is listed but has no audio or analysis; the fixture hides this by using raw spaces.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/source.rs",
+      "line": 67,
+      "message": "Audio is keyed only by artist and file name, so files with the same name in different folders (`01.mp3` in two untagged albums) overwrite each other. Both tracks are listed, but the deck loads the last file's audio for each. The same collision exists in `usb`, `Library::from_catalog` and `masterdb::into_library_with`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/cdb/sqlite.rs",
+      "line": 387,
+      "message": "`read_int` never sign-extends integers shorter than 8 bytes, so a stored -1 reads as 255 (or 65535, and so on). Callers' `.max(0)` guards then keep a bogus positive value. The masterdb reader does sign-extend; no test here covers negatives.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/library.rs",
+      "line": 250,
+      "message": "Each `catalog.analysis` call re-decodes the entire beats, cues, phrases, waveforms and vbr tables, and `artwork` and `playlist_tracks` also re-read whole tables per call. With about 200 KB of waveform per track, opening a 1,000-track .cdb decodes hundreds of GB. Read each table once and index it by id.",
+      "severity": "blocking"
+    },
+    {
+      "file": "android/scenes/field-iron.wgsl",
+      "line": 53,
+      "message": "`c` is computed with `abs(y)`, but `alpha` and the grain positions use the signed `y`. Below the magnet's axis the grains are placed for a circle the pixel is not on, so that side is mostly empty; the committed thumbnail shows filings dense on one side of the bar and sparse on the other. Fold to `abs(y)` throughout, or keep the sign in `c`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "android/scenes/field-plasma.wgsl",
+      "line": 25,
+      "message": "x is divided by `aspect` while y spans -1..1; every other scene checked multiplies x or divides y. At 16:9 this stretches the picture about 3.2x horizontally, so the circular loop is a wide ellipse. The same line is in field-aurora, field-lichtenberg (whose rotation then shears), field-lightning and field-tesla.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/library.rs",
+      "line": 257,
+      "message": "Every source reads all audio files whole into `Library.files` before serving, so a real collection of tens of GB must fit in RAM and be read before the first request. Keep paths and sizes, and read ranges from disk in `Export::read`.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/prodjlink/src/announce.rs",
+      "line": 170,
+      "message": "`media_reply_with` and `link_info_with` are called only from tests, and `Serve::link` just calls `Link::spawn(name)`. The link therefore announces the fixed default media reply, not the served library's track and playlist counts, despite the doc comment saying it announces this media.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/prodjlink/src/masterdb/sqlite.rs",
+      "line": 212,
+      "message": "Usable size is reduced by 100 bytes for page 1, but SQLite's overflow formula uses page size minus reserved bytes on every page. A long CREATE TABLE stored on page 1 is split at the wrong offset and the schema fails to read. `page_usable` at `cdb/sqlite.rs:267` has the same error.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/prodjlink/src/cdb/sqlite.rs",
+      "line": 1,
+      "message": "This commit adds two separate SQLite readers, `cdb/sqlite.rs` and `masterdb/sqlite.rs`, with their own varint, record, b-tree and column parsing. They already differ in their bugs: one misses sign extension, the other has wrong integer widths. Share one reader.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/prodjlink/src/source/xml.rs",
+      "line": 180,
+      "message": "`\u0026amp;` is replaced first, so `\u0026amp;lt;` decodes twice and becomes `\u003c`; replace it last. Numeric references such as `\u0026#233;` are left as literal text, so titles that use them display wrongly and paths that use them do not resolve.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/prodjlink/src/server.rs",
+      "line": 131,
+      "message": "`the_wire_round_trips_against_a_raw_client` builds a server without `with_discovery_port(0)`, so it binds the real port 12523, and the `serve.rs` test hardcodes 51112 and 12603. These tests fail when rekordbox, another server or a parallel run holds the port. Use ephemeral ports.",
+      "severity": "advice"
+    },
+    {
+      "file": "58cd746",
+      "line": 0,
+      "message": "The commit bundles a new network server, crypto, two database readers, 20 shaders and 10 cuts: 12,000 lines across unrelated areas. That is too large to review or revert as a unit. Split the serving half (ideally one source at a time) from the scenes and cuts.",
+      "severity": "advice"
+    },
+    {
+      "file": "58cd746",
+      "line": 0,
+      "message": "The message opens with internal history (\"what deadsh0w grew before it is archived\") and describes the non-blocking socket fix as if a released server had been broken, though the dbserver is new here. Lead with what users can now do and how to start it, such as the `serve` example and its `--usb` flag.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6",
+  "summary": "Adds a Pro DJ Link serving half (dbserver, NFS, .cdb, folder, USB and master.db readers) plus 20 scenes and 10 cuts. Not safe as is: malformed network requests can kill the servers, and the SQLite, tag and cue readers return wrong data. Found by reading the code; no tests were run.",
+  "tree": "6b4bafa90a69edce01cdfb6fd72841aec1fb5581",
+  "version": 1
+}
