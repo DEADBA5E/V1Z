@@ -17,6 +17,8 @@ const MANAGER: &str = include_str!("../../../target/trackweb/dist/manager.html")
 const GLUE: &str = include_str!("../../../target/trackweb/dist/trackweb.js");
 const WASM: &[u8] = include_bytes!("../../../target/trackweb/dist/trackweb_bg.wasm");
 /// The droid's cut page (built by android/hud.sh beside V1Z's HUD).
+const WEBGPU: &str = include_str!("webgpu.html");
+const LITE: &str = include_str!("lite.html");
 const DISPLAY: &str = include_str!("../../../web/hud/dist/display.html");
 /// How often the live half is written out for whoever asks.
 const EVERY: Duration = Duration::from_millis(50);
@@ -78,6 +80,41 @@ impl Remote {
                 "/",
                 get(|| async { axum::response::Redirect::temporary("/tracker") }),
             )
+            // the scene on air for a browser to draw itself with WebGPU, at
+            // its own size (4K on a desk's GPU), with the stream under it for
+            // whatever is not a drop-in scene
+            .route("/webgpu", get(|| async { html(WEBGPU) }))
+            .route("/webgpu/", get(|| async { html(WEBGPU) }))
+            .route(
+                "/api/webgpu",
+                get(|| async {
+                    let now = scenes::wgsl::on_air(|o| {
+                        let u = &o.uniform;
+                        serde_json::json!({
+                            "scene": o.name, "time": u.time, "beat": u.beat,
+                            "levels": u.levels, "zoom": u.zoom, "accents": u.accents.0,
+                        })
+                    });
+                    typed(
+                        "application/json",
+                        now.unwrap_or(serde_json::json!({ "scene": null }))
+                            .to_string(),
+                    )
+                }),
+            )
+            .route(
+                "/api/webgpu/wgsl",
+                get(|| async {
+                    match scenes::wgsl::on_air(|o| o.wgsl.to_string()) {
+                        Some(wgsl) => typed("text/plain; charset=utf-8", wgsl),
+                        None => StatusCode::NOT_FOUND.into_response(),
+                    }
+                }),
+            )
+            // the light controller: every control as plain HTML, no wasm and
+            // no lanes, for a phone on a slow link (the hotspot) mid-show
+            .route("/lite", get(|| async { html(LITE) }))
+            .route("/lite/", get(|| async { html(LITE) }))
             // the controller: the tracker's drawers with no lanes
             .route("/play", get(|| async { html(PAGE) }))
             .route("/play/", get(|| async { html(PAGE) }))

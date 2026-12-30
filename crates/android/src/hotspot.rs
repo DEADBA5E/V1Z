@@ -83,7 +83,7 @@ fn control(key: &str, label: String, value: Setting) -> Control {
     }
 }
 
-fn code(key: &str, caption: String, text: &str) -> Control {
+pub(crate) fn code(key: &str, caption: String, text: &str) -> Control {
     let (side, dark) = droid::qr::cells(text).unwrap_or_default();
     control(key, caption, Setting::Code { side, dark })
 }

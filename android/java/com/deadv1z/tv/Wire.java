@@ -39,11 +39,13 @@ final class Wire {
 
     Wire(Activity activity) {
         networks = activity.getSystemService(ConnectivityManager.class);
-        // An ethernet with no internet is still the one: asking for the
-        // internet (the default) would leave the decks' wire out.
+        // The request keeps the internet capability the builder starts with:
+        // a wire that hands out addresses declares it whether or not it leads
+        // anywhere, and without it the request is answered by the phone's
+        // own virtual ethernet (avf_tap, a local network no socket may be
+        // tied to) ahead of the real one.
         NetworkRequest ethernet = new NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
-                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .build();
         try {
             networks.requestNetwork(ethernet, watch);

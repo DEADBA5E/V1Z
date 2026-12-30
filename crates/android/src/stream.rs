@@ -99,6 +99,7 @@ pub struct Stream {
 
 impl Stream {
     pub fn start() -> anyhow::Result<Self> {
+        whep::on_udp(crate::wire::media);
         let feed = whep::spawn(SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT)))?;
         Ok(Self {
             feed,

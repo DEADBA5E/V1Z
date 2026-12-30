@@ -16,6 +16,7 @@ mod controls;
 mod copilot;
 mod cores;
 mod cuts;
+mod debug;
 mod display;
 mod hotspot;
 mod huddraw;
@@ -280,6 +281,7 @@ impl Stage {
             words::restore(dir.join("cut-text"));
             qr::restore(dir.join("qr"));
             stream::restore(dir.join("stream"));
+            wire::restore(dir.join("stream-over"));
             display::restore(dir.join("output"));
             transition::restore(dir.join("cut-transition"));
             lights::restore(dir.join("lights"));

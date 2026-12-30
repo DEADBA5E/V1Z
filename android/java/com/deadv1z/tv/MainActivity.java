@@ -41,6 +41,7 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
     private Hotspot hotspot;
     private Wire wire;
     private Battery battery;
+    private Debug debug;
     private boolean started;
 
     // The native activity loads this library itself, where JNI can't see it.
@@ -259,6 +260,7 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
         hotspot = new Hotspot(this);
         wire = new Wire(this);
         battery = new Battery(this);
+        debug = new Debug(this);
         listen(this);
     }
 
@@ -338,6 +340,7 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
         dmx.close();
         wire.close();
         battery.close();
+        debug.close();
         wifi.release();
         multicast.release();
         super.onDestroy();

@@ -132,6 +132,19 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
             },
             Setting::Text(String::new()),
         ),
+        // the code itself, right here: what the corner shows, to scan off the
+        // phone in the hand
+        match crate::qr::corner().shown(&s.url) {
+            Some((url, _)) => crate::hotspot::code("qr.show", url.clone(), &url),
+            None => control(
+                "qr.show",
+                "OFF: no code in the corner",
+                Setting::Code {
+                    side: 0,
+                    dark: Vec::new(),
+                },
+            ),
+        },
         control("hud.id", "ID", Setting::On(s.id)),
         control(
             "hud.title",
@@ -266,6 +279,61 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         ),
         Setting::On(cfg.on),
     ));
+    // where a viewer finds it: the wire's address first (the venue's mixer of
+    // pictures is on the wire), then the wifi's
+    let all = crate::net::interfaces();
+    let mut at: Vec<String> = Vec::new();
+    for ip in [
+        droid::net::wired(&all).and_then(|(_, ip)| ip),
+        crate::net::station(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let url = format!("http://{ip}:{}/live/", crate::stream::PORT);
+        if !at.contains(&url) {
+            at.push(url);
+        }
+    }
+    let mut said = String::new();
+    for url in &at {
+        said += &format!("WATCH  {url}\n");
+    }
+    if let Some(url) = at.first() {
+        said += &format!("WHEP   {url}whep\n");
+        said += "ALSO   /sh0w and /rtc, same address\n";
+    } else {
+        said += "WATCH AT: no network\n";
+    }
+    said += &format!(
+        "MEDIA  udp {}, over {}\n",
+        whep::DEFAULT_UDP_PORT,
+        crate::wire::over_now()
+    );
+    said += "the code is the first address";
+    list.push(match at.first() {
+        Some(url) => crate::hotspot::code(
+            "stream.where",
+            said,
+            &format!("{url}?controls=false&muted=true&autoplay=true"),
+        ),
+        None => control(
+            "stream.where",
+            &said,
+            Setting::Code {
+                side: 0,
+                dark: Vec::new(),
+            },
+        ),
+    });
+    list.push(Control {
+        options: crate::wire::OVER.iter().map(|o| (*o).to_string()).collect(),
+        ..control(
+            "stream.over",
+            "SEND OVER",
+            Setting::Pick(crate::wire::over().into()),
+        )
+    });
     for (key, label, options, now) in [
         (
             "stream.codec",
@@ -310,6 +378,7 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         });
     }
     list.push(control("stream.reset", "BACK TO DEFAULTS", Setting::Press));
+    list.extend(crate::debug::controls(s.decks.len()));
     // the output's page: the display the picture goes to, and its mode
     list.extend(crate::display::controls());
     // the DEVICE deck's own page, opened from its deck: the source (CLOCK or
@@ -497,6 +566,7 @@ pub fn apply(show: &mut Show, key: &str, value: Setting) {
         }
         ("stream", Setting::On(on)) => crate::stream::set_on(on),
         ("stream.reset", Setting::Press) => crate::stream::reset(),
+        ("stream.over", Setting::Pick(pick)) => crate::wire::set_over(&pick),
         (key, Setting::Pick(pick)) if key.starts_with("stream.") => {
             crate::stream::pick(&key["stream.".len()..], &pick)
         }

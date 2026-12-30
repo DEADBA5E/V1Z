@@ -4,7 +4,7 @@
 //! the display's name) and asks for the presentation again; the logic is
 //! `droid::display`.
 
-use droid::display::{AUTO, Kept, Seen, Status};
+use droid::display::{Kept, Seen, Status};
 use std::ffi::{c_int, c_void};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -78,10 +78,6 @@ pub fn controls() -> Vec<Control> {
         if SOLO.load(Ordering::Relaxed) && s.seen.status == Status::None {
             return Vec::new();
         }
-        let modes: &[_] = match s.seen.status {
-            Status::None => &[],
-            _ => &s.seen.modes,
-        };
         vec![
             control(
                 "output.where",
@@ -91,41 +87,15 @@ pub fn controls() -> Vec<Control> {
                     dark: Vec::new(),
                 },
             ),
-            Control {
-                options: droid::display::options(modes),
-                ..control(
-                    "output.mode",
-                    "MODE".into(),
-                    Setting::Pick(s.seen.picked(&s.kept)),
-                )
-            },
+            // ! No mode pick: on a Pixel 10a asking for a mode disconnects the
+            // display for three seconds and leaves the mode as it was.
             control("output.again", "SEND AGAIN".into(), Setting::Press),
         ]
     })
 }
 
-/// Keep `text` as the mode of the display that is there, and ask for it.
-fn pick(text: &str) {
-    let wanted = with(|s| {
-        if s.seen.status == Status::None
-            || (text != AUTO && droid::display::find(&s.seen.modes, text).is_none())
-        {
-            return None;
-        }
-        s.kept.set(&s.seen.name, text);
-        if let Some(file) = &s.file {
-            let _ = std::fs::write(file, s.kept.format());
-        }
-        Some(s.seen.wanted(&s.kept))
-    });
-    if let Some(mode) = wanted {
-        ask(mode);
-    }
-}
-
 pub fn apply(key: &str, value: &Setting) -> bool {
     match (key, value) {
-        ("output.mode", Setting::Pick(text)) => pick(text),
         ("output.again", _) => ask(AGAIN),
         _ => return key.starts_with("output."),
     }

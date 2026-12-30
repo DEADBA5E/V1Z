@@ -308,9 +308,15 @@ impl Inner {
             .mux
             .get_or_try_init(|| async {
                 let addr = SocketAddr::from((Ipv4Addr::UNSPECIFIED, self.opts.udp_port));
-                let socket = UdpSocket::bind(addr)
-                    .await
-                    .with_context(|| format!("bind udp {addr}"))?;
+                let socket =
+                    std::net::UdpSocket::bind(addr).with_context(|| format!("bind udp {addr}"))?;
+                // The host may have a say in how this socket sends (a phone
+                // ties it to the network its viewers are on).
+                if let Some(hook) = UDP_HOOK.lock().unwrap().as_ref() {
+                    hook(&socket);
+                }
+                socket.set_nonblocking(true)?;
+                let socket = UdpSocket::from_std(socket)?;
                 let port = socket.local_addr()?.port();
                 anyhow::Ok((UDPMuxDefault::new(UDPMuxParams::new(socket)), port))
             })
@@ -351,6 +357,15 @@ impl Inner {
         };
         format!("{:016x}{:016x}", word(), word())
     }
+}
+
+type UdpHook = Arc<dyn Fn(&std::net::UdpSocket) + Send + Sync>;
+static UDP_HOOK: std::sync::Mutex<Option<UdpHook>> = std::sync::Mutex::new(None);
+
+/// Have `hook` told of the media's UDP socket when it is made, before any
+/// packet leaves it. Call before the first viewer.
+pub fn on_udp(hook: impl Fn(&std::net::UdpSocket) + Send + Sync + 'static) {
+    *UDP_HOOK.lock().unwrap() = Some(Arc::new(hook));
 }
 
 /// How a session's host candidate is chosen.
