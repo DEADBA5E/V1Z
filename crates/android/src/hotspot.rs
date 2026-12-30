@@ -84,7 +84,22 @@ fn control(key: &str, label: String, value: Setting) -> Control {
 }
 
 pub(crate) fn code(key: &str, caption: String, text: &str) -> Control {
-    let (side, dark) = droid::qr::cells(text).unwrap_or_default();
+    // The controls are listed every frame and a code costs milliseconds to
+    // lay out: each text's code is made once and kept (a handful of
+    // addresses in a show).
+    static MADE: Mutex<Vec<(String, (u16, Vec<bool>))>> = Mutex::new(Vec::new());
+    let mut made = MADE.lock().unwrap();
+    let at = match made.iter().position(|(t, _)| t == text) {
+        Some(at) => at,
+        None => {
+            if made.len() >= 16 {
+                made.remove(0);
+            }
+            made.push((text.to_owned(), droid::qr::cells(text).unwrap_or_default()));
+            made.len() - 1
+        }
+    };
+    let (side, dark) = made[at].1.clone();
     control(key, caption, Setting::Code { side, dark })
 }
 

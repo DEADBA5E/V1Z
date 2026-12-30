@@ -33,21 +33,28 @@ fn mul(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
 }
 
-// Elliptic Kepler's equation M = E - e sin E, solved by Newton.
+// Elliptic Kepler's equation M = E - e sin E, solved by Newton. Two steps
+// are plenty for a planet drawn as a soft dot: the error is far below a pixel.
 fn keplerE(M: f32, e: f32) -> f32 {
     var E = M;
-    for (var i = 0; i < 4; i = i + 1) {
+    for (var i = 0; i < 2; i = i + 1) {
         E = E - (E - e * sin(E) - M) / (1.0 - e * cos(E));
     }
     return E;
 }
 
-// Hyperbolic Kepler's equation M = e sinh F - F, solved by Newton.
+// Hyperbolic Kepler's equation M = e sinh F - F, solved by Newton. Two steps
+// from this starter already put the body within a small part of a pixel of
+// its exact place, so the five it once took are wasted work for a soft dot.
+// sinh and cosh are built from one exp(F) each step, so the pair costs one
+// exponential, not two library calls.
 fn keplerH(M: f32, e: f32) -> f32 {
     var F = log(2.0 * abs(M) / e + 1.8) * sign(M);
-    for (var i = 0; i < 5; i = i + 1) {
-        let s = sinh(F);
-        let c = cosh(F);
+    for (var i = 0; i < 2; i = i + 1) {
+        let ef = exp(F);
+        let inv = 1.0 / ef;
+        let s = 0.5 * (ef - inv);
+        let c = 0.5 * (ef + inv);
         F = F - (e * s - F - M) / (e * c - 1.0);
     }
     return F;
@@ -57,8 +64,11 @@ fn keplerH(M: f32, e: f32) -> f32 {
 // mean anomaly M, in the frame whose x axis points at periapsis.
 fn hyperbola(a: f32, e: f32, M: f32) -> vec2<f32> {
     let F = keplerH(M, e);
-    let x = a * (e - cosh(F));
-    let y = a * sqrt(e * e - 1.0) * sinh(F);
+    let ef = exp(F);
+    let ch = 0.5 * (ef + 1.0 / ef);
+    let sh = 0.5 * (ef - 1.0 / ef);
+    let x = a * (e - ch);
+    let y = a * sqrt(e * e - 1.0) * sh;
     return vec2<f32>(x, y);
 }
 
@@ -102,7 +112,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 
     // --- the slingshot stream: a family of hyperbolae, one per incoming
     // direction, each carrying a particle that streams past the mass.
-    let ntraj = 8;
+    let ntraj = 6;
     let Mwin = 2.9;
     for (var i = 0; i < ntraj; i = i + 1) {
         let fi = f32(i);
@@ -130,11 +140,11 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
         let Mr = fract((0.5 + 0.21 * fi + (0.16 + 0.13 * fract(fi * 0.37)) * tt) * (0.5 / Mwin)) * (2.0 * Mwin) - Mwin;
         let fade = 1.0 - smoothstep(0.55 * Mwin, Mwin, abs(Mr));
         // the particle's trail, fading behind it
-        for (var j = 0; j < 8; j = j + 1) {
+        for (var j = 0; j < 6; j = j + 1) {
             let fj = f32(j);
             let Mj = Mr - fj * 0.27;
             let afade = 1.0 - smoothstep(0.55 * Mwin, Mwin, abs(Mj));
-            let tfade = fade * afade * (1.0 - fj / 9.0);
+            let tfade = fade * afade * (1.0 - fj / 7.0);
             let pos = mul(hyperbola(a, e, Mj), cw);
             let d = length(p - pos);
             let heat = 1.0 - fj * 0.10;
@@ -148,7 +158,8 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 
     // faint periapsis rings: the closest approaches, where the streams swing
     // hardest
-    col = col + u.accents[1] * (exp(-pow((mr - 0.34) * 10.0, 2.0)) * 0.10);
+    let r34 = (mr - 0.34) * 10.0;
+    col = col + u.accents[1] * (exp(-r34 * r34) * 0.10);
 
     col = col * (0.9 + 0.28 * kick);
     return vec4<f32>(col * u.fade, u.fade);
