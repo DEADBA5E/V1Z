@@ -20,24 +20,25 @@ fn gradient(t: f32) -> vec3<f32> {
     return mix(a, b, smoothstep(0.0, 1.0, f));
 }
 
-// Point-to-segment distance.
-fn segdist(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+// Squared point-to-segment distance: the min is taken over squared values
+// (the same argmin), and one sqrt at the end recovers the true distance.
+fn segdist2(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     let ab = b - a;
     let tt = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
-    return length(p - (a + ab * tt));
+    let q = p - (a + ab * tt);
+    return dot(q, q);
 }
 
 // The main 3:2 figure: x = sin(3t), y = sin(2t + d). The integer ratio is
-// what closes the loop; the mid tilts d, the bass the size.
-fn loop1(t: f32) -> vec2<f32> {
-    let d = 0.55 + 2.0 * u.mid + u.time * 0.113;
-    let amp = 0.78 + 0.20 * u.bass;
-    return vec2<f32>(sin(3.0 * t), sin(2.0 * t + d)) * vec2<f32>(0.44, 0.24) * amp;
+// what closes the loop; the mid tilts d, the bass the size. d and the scale
+// are hoisted: they do not depend on t, so they are computed once a frame,
+// not once a sample.
+fn point1(t: f32, d: f32, scale: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(sin(3.0 * t), sin(2.0 * t + d)) * scale;
 }
 
 // The treble's finer 5:4 figure.
-fn loop2(t: f32) -> vec2<f32> {
-    let d = 1.3 + u.time * 0.061;
+fn point2(t: f32, d: f32) -> vec2<f32> {
     return vec2<f32>(sin(5.0 * t + d), sin(4.0 * t)) * vec2<f32>(0.30, 0.16);
 }
 
@@ -52,30 +53,40 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 
     let wpx = 1.5 / max(u.resolution.x, 1.0);
 
-    // the whole 3:2 figure, sampled densely as a continuous glowing curve
-    var dmin = 1e10;
+    // the whole 3:2 figure, sampled densely as a continuous glowing curve.
+    // Each endpoint is sampled once and carried to the next segment, so the
+    // sin count halves, and the distance runs squared until the one sqrt at
+    // the end.
+    let d1 = 0.55 + 2.0 * u.mid + u.time * 0.113;
+    let scale1 = vec2<f32>(0.44, 0.24) * (0.78 + 0.20 * u.bass);
+    var dmin2a = 1e20;
+    var prev = point1(0.0, d1, scale1);
     for (var i: i32 = 0; i < 96; i = i + 1) {
-        let t0 = f32(i) / 96.0 * TAU;
-        let t1 = f32(i + 1) / 96.0 * TAU;
-        dmin = min(dmin, segdist(p, loop1(t0), loop1(t1)));
+        let next = point1(f32(i + 1) / 96.0 * TAU, d1, scale1);
+        dmin2a = min(dmin2a, segdist2(p, prev, next));
+        prev = next;
     }
     // a crisp core with a soft phosphor halo around it
+    let dmin = sqrt(dmin2a);
     let core = 1.0 - smoothstep(0.8 * wpx, 3.0 * wpx, dmin);
-    let halo = exp(-dmin * dmin / (0.030 * 0.030));
+    let halo = exp(-dmin2a / (0.030 * 0.030));
     let figure = core * 0.85 + halo * 0.45;
 
     // the treble's 5:4 figure rides on top, only as bright as the treble
-    var dmin2 = 1e10;
+    let d2 = 1.3 + u.time * 0.061;
+    var dmin2b = 1e20;
+    prev = point2(0.0, d2);
     for (var i: i32 = 0; i < 64; i = i + 1) {
-        let t0 = f32(i) / 64.0 * TAU;
-        let t1 = f32(i + 1) / 64.0 * TAU;
-        dmin2 = min(dmin2, segdist(p, loop2(t0), loop2(t1)));
+        let next = point2(f32(i + 1) / 64.0 * TAU, d2);
+        dmin2b = min(dmin2b, segdist2(p, prev, next));
+        prev = next;
     }
+    let dmin2 = sqrt(dmin2b);
     let core2 = 1.0 - smoothstep(0.8 * wpx, 3.0 * wpx, dmin2);
-    let figure2 = (core2 * 0.85 + exp(-dmin2 * dmin2 / (0.022 * 0.022)) * 0.4) * u.treb;
+    let figure2 = (core2 * 0.85 + exp(-dmin2b / (0.022 * 0.022)) * 0.4) * u.treb;
 
     // the comet: the beam now, hot and glowing
-    let head = loop1(u.time);
+    let head = point1(u.time, d1, scale1);
     let hd = dot(p - head, p - head);
     let hw = 0.024;
     let comet = exp(-hd / (hw * hw));

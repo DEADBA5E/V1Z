@@ -22,11 +22,21 @@ const PERIOD: f32 = 0.21874107091900036;
 const TURN: f32 = 0.28682379285377574;
 // The plane's width across the screen at the start of a period (in w = 1/z).
 const WIDTH: f32 = 0.001;
-const BASE: f32 = 110.0;
-const STEPS: i32 = 112;
+// The most steps a pixel is given at the start of a period. This once ran
+// 110 deep; it is trimmed to 88 so the scene stays fast enough on a phone
+// GPU (the spiral arms still wind for ~12 color bands), and the unit-circle
+// band gate on the root check below does the rest of the work.
+const BASE: f32 = 88.0;
+const STEPS: i32 = 90;
 // A period deeper every point takes one step more to converge.
 const SHIFT: f32 = 1.0;
 const TOL: f32 = 0.001;
+// All three roots sit on the unit circle, so by the triangle inequality only
+// z this near the circle can be within TOL of one: everywhere else the
+// per-root distance check is skipped (the check is the bulk of an iteration's
+// work). (1 - TOL)^2 and (1 + TOL)^2.
+const ROOT_BAND_LO: f32 = 0.998001;
+const ROOT_BAND_HI: f32 = 1.002001;
 // The relaxation a = 1 + 0.75 e^(2i), and ln|1 - a| for the smooth count.
 const A: vec2<f32> = vec2<f32>(0.6878898725896432, 0.6819730701192612);
 const ONE_MINUS_A_OVER3: vec2<f32> = vec2<f32>(0.7707033758034523, -0.22732435670642043);
@@ -61,23 +71,27 @@ fn newton(w: vec2<f32>, limit: f32) -> vec3<f32> {
         // N(z) = z(1 - a/3) + a/(3z^2), carried so big z cannot overflow f32
         z = mul(ONE_MINUS_A_OVER3, z) + mul(A, cdiv(vec2<f32>(1.0, 0.0), 3.0 * z2));
         // an orbit thrown far is on the Julia boundary: leave it dark
-        if (dot(z, z) > 1e16) {
+        let m2 = dot(z, z);
+        if (m2 > 1e16) {
             break;
         }
-        var best: i32 = 0;
-        var err: f32 = 1e30;
-        for (var k: i32 = 0; k < 3; k = k + 1) {
-            let dd = distance(z, ROOTS[k]);
-            if (dd < err) {
-                err = dd;
-                best = k;
+        // only when z is near the unit circle can it be within TOL of a root
+        if (m2 >= ROOT_BAND_LO && m2 <= ROOT_BAND_HI) {
+            var best: i32 = 0;
+            var err: f32 = 1e30;
+            for (var k: i32 = 0; k < 3; k = k + 1) {
+                let dd = distance(z, ROOTS[k]);
+                if (dd < err) {
+                    err = dd;
+                    best = k;
+                }
             }
-        }
-        if (err < TOL) {
-            // geometric convergence at rate |1 - a|: n + ln(err/tol)/ln q is
-            // continuous in z
-            let s = f32(n) + clamp(log(max(err, 1e-30) / TOL) / LN_Q, 0.0, 8.0);
-            return vec3<f32>(f32(best), s, 1.0);
+            if (err < TOL) {
+                // geometric convergence at rate |1 - a|: n + ln(err/tol)/ln q
+                // is continuous in z
+                let s = f32(n) + clamp(log(max(err, 1e-30) / TOL) / LN_Q, 0.0, 8.0);
+                return vec3<f32>(f32(best), s, 1.0);
+            }
         }
     }
     return vec3<f32>(0.0, f32(STEPS), 0.0);
