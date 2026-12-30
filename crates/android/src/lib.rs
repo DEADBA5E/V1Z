@@ -654,6 +654,7 @@ impl Host {
             stage
                 .model
                 .build(&state, stage.show.decks(), stage.show.blackout(), skipped);
+        link::SHOWN.store(stage.model.shown(), std::sync::atomic::Ordering::Relaxed);
         stage.perf.mark("model");
         if let Some(status) = newest_warning(&stage.show.hub().logs()) {
             Arc::make_mut(&mut model).status = status;

@@ -44,6 +44,11 @@ impl Builder {
         self.0.focus(player);
     }
 
+    /// The player the show runs on (see `droid::model::Builder::shown`).
+    pub fn shown(&self) -> u8 {
+        self.0.shown()
+    }
+
     pub fn build(
         &mut self,
         state: &hud::State,
