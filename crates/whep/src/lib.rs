@@ -165,6 +165,9 @@ struct Inner {
     params: Mutex<Option<Bytes>>,
     keyframe: [AtomicBool; 2],
     mux: OnceCell<(Arc<UDPMuxDefault>, u16)>,
+    /// A socket of its own for each address the host asked one for
+    /// ([`own_socket`]): a viewer answered on that address is sent to from it.
+    own: std::sync::Mutex<std::collections::HashMap<Ipv4Addr, Arc<UDPMuxDefault>>>,
     next_id: AtomicU64,
     /// Sessions running (or being set up) now.
     sessions: AtomicU32,
@@ -200,6 +203,7 @@ impl Feed {
                 params: Mutex::new(None),
                 keyframe: Default::default(),
                 mux: OnceCell::new(),
+                own: Default::default(),
                 next_id: AtomicU64::new(0),
                 sessions: AtomicU32::new(0),
             }),
@@ -308,14 +312,51 @@ impl Inner {
             .mux
             .get_or_try_init(|| async {
                 let addr = SocketAddr::from((Ipv4Addr::UNSPECIFIED, self.opts.udp_port));
-                let socket = UdpSocket::bind(addr)
-                    .await
-                    .with_context(|| format!("bind udp {addr}"))?;
+                let socket =
+                    std::net::UdpSocket::bind(addr).with_context(|| format!("bind udp {addr}"))?;
+                // The host may have a say in how this socket sends (a phone
+                // ties it to the network its viewers are on).
+                if let Some(hook) = UDP_HOOK.lock().unwrap().as_ref() {
+                    hook(&socket);
+                }
+                socket.set_nonblocking(true)?;
+                let socket = UdpSocket::from_std(socket)?;
                 let port = socket.local_addr()?.port();
                 anyhow::Ok((UDPMuxDefault::new(UDPMuxParams::new(socket)), port))
             })
             .await?;
         Ok(mux.0.clone())
+    }
+
+    /// The socket a session advertised as `how` sends from. The picture is
+    /// encoded once and every session is handed the same units; only the
+    /// socket differs, so viewers on two networks are served at once.
+    async fn mux_for(&self, how: &Advertise) -> anyhow::Result<Arc<UDPMuxDefault>> {
+        let Advertise::Only(ip) = how else {
+            return self.mux().await;
+        };
+        let wanted = OWN_SOCKET
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|own| own(*ip));
+        if !wanted {
+            return self.mux().await;
+        }
+        if let Some(mux) = self.own.lock().unwrap().get(ip) {
+            return Ok(mux.clone());
+        }
+        // beside the shared port, so both can be bound at once
+        let port = self.opts.udp_port.checked_add(1).unwrap_or(0);
+        let socket = std::net::UdpSocket::bind(SocketAddr::from((*ip, port)))
+            .or_else(|_| std::net::UdpSocket::bind(SocketAddr::from((*ip, 0))))
+            .with_context(|| format!("bind udp {ip}"))?;
+        if let Some(hook) = UDP_HOOK.lock().unwrap().as_ref() {
+            hook(&socket);
+        }
+        socket.set_nonblocking(true)?;
+        let mux = UDPMuxDefault::new(UDPMuxParams::new(UdpSocket::from_std(socket)?));
+        Ok(self.own.lock().unwrap().entry(*ip).or_insert(mux).clone())
     }
 
     fn remove(&self, id: &str) -> bool {
@@ -353,6 +394,26 @@ impl Inner {
     }
 }
 
+type UdpHook = Arc<dyn Fn(&std::net::UdpSocket) + Send + Sync>;
+static UDP_HOOK: std::sync::Mutex<Option<UdpHook>> = std::sync::Mutex::new(None);
+
+/// Have `hook` told of the media's UDP socket when it is made, before any
+/// packet leaves it. Call before the first viewer.
+pub fn on_udp(hook: impl Fn(&std::net::UdpSocket) + Send + Sync + 'static) {
+    *UDP_HOOK.lock().unwrap() = Some(Arc::new(hook));
+}
+
+type OwnSocket = Arc<dyn Fn(Ipv4Addr) -> bool + Send + Sync>;
+static OWN_SOCKET: std::sync::Mutex<Option<OwnSocket>> = std::sync::Mutex::new(None);
+
+/// Have `own` asked, for each address a viewer is answered on, whether that
+/// address needs a media socket of its own, bound to it (a phone's ethernet,
+/// which only a socket tied to that network sends by). The [`on_udp`] hook
+/// is told of each such socket too.
+pub fn own_socket(own: impl Fn(Ipv4Addr) -> bool + Send + Sync + 'static) {
+    *OWN_SOCKET.lock().unwrap() = Some(Arc::new(own));
+}
+
 /// How a session's host candidate is chosen.
 enum Advertise {
     /// Exactly this address.
@@ -367,6 +428,11 @@ fn advertise(opts: &Options, local: Option<IpAddr>, host: Option<IpAddr>) -> Adv
     if let Some(IpAddr::V4(ip)) = opts.ip {
         return Advertise::Only(ip);
     }
+    // A request passed on by a server on this host arrives from loopback;
+    // the address its viewer used is then the one in Host.
+    let passed_on = local.is_some_and(|ip| ip.is_loopback())
+        && host.is_some_and(|ip| !ip.is_loopback() && !ip.is_unspecified());
+    let local = if passed_on { None } else { local };
     for ip in [local, host].into_iter().flatten() {
         let ip = match ip {
             IpAddr::V4(ip) => ip,
@@ -428,7 +494,7 @@ async fn open_session(
 ) -> anyhow::Result<(String, String)> {
     let codec = Codec::offered(&offer).context("offer")?;
     let offer = RTCSessionDescription::offer(offer).context("offer")?;
-    let pc = Arc::new(new_peer_connection(inner.mux().await?, how).await?);
+    let pc = Arc::new(new_peer_connection(inner.mux_for(&how).await?, how).await?);
 
     let track = Arc::new(TrackLocalStaticSample::new(
         RTCRtpCodecCapability {

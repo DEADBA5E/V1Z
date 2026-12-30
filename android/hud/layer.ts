@@ -102,6 +102,10 @@ export class CutLayer {
     const tr = await this.readTransition();
     if (name !== this.wanted) return;
     const now = performance.now();
+    // A change that lands while the last one is still crossing: the cut that
+    // was already leaving is dropped here, or its canvas would stay on the
+    // page for good, frozen on its last frame.
+    if (this.leaving) close(this.leaving);
     this.leaving = this.current;
     this.current = undefined;
     this.transition = {
@@ -138,6 +142,7 @@ export class CutLayer {
     const showing: Showing = {
       canvas, cut, draw: cut.open(canvas), frames: 0, name, placed: false, spent: 0,
     };
+    if (this.current) close(this.current);
     this.current = showing;
     // every transition but the hard cut places the incoming at once
     if (this.transition?.kind !== "cut") this.place(showing);
@@ -196,6 +201,11 @@ export class CutLayer {
         this.leaving = undefined;
       }
       if (p >= 1) {
+        // the crossing is over: nothing of the outgoing cut outlives it
+        if (this.leaving) {
+          close(this.leaving);
+          this.leaving = undefined;
+        }
         this.transition = undefined;
         this.flashOff();
       }

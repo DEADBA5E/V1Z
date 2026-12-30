@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>V1Z controls</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: #0b0f14; color: #d7e0ea; font: 15px/1.3 ui-monospace, Menlo, monospace; padding: 0 10px 60px; }
+  header { position: sticky; top: 0; z-index: 2; background: #0b0f14; padding: 8px 0; border-bottom: 1px solid #1d2630; display: flex; gap: 8px; align-items: center; }
+  header b { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; color: #8fa3b5; }
+  #dot { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; flex: none; }
+  #dot.ok { background: #2bb39a; }
+  h2 { font-size: 12px; letter-spacing: .12em; color: #6f8496; margin: 18px 0 6px; font-weight: 400; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+  .row > label { flex: 1 0 100%; color: #8fa3b5; font-size: 12px; }
+  button, select, input[type=text] { font: inherit; color: inherit; background: #17202a; border: 1px solid #2a3643; border-radius: 6px; min-height: 44px; padding: 0 12px; }
+  button { flex: 1 1 auto; }
+  button.on { background: #2bb39a; border-color: #2bb39a; color: #04120f; }
+  button.hot { background: #e5484d; border-color: #e5484d; color: #fff; }
+  button:active { filter: brightness(1.5); }
+  select, input[type=text] { flex: 1 1 60%; min-width: 0; }
+  input[type=range] { flex: 1 1 100%; height: 44px; margin: 0; accent-color: #2bb39a; }
+  .note { color: #8fa3b5; font-size: 13px; padding: 4px 0; word-break: break-all; }
+  .list button { flex: 1 0 100%; text-align: left; min-height: 40px; }
+  small { color: #6f8496; }
+</style>
+<header><span id="dot"></span><b id="status">connecting</b><button id="black" style="flex:none">BLACKOUT</button></header>
+<main id="main"></main>
+<h2>SCENES AND CUTS</h2>
+<div class="row"><input type="text" id="find" placeholder="find a scene or a cut" autocapitalize="off" autocomplete="off"></div>
+<div class="row list" id="found"></div>
+<script>
+"use strict";
+const GROUPS = [
+  ["SHOW", k => /^(v1z\.|autopilot|copilot|pilot\.|skipped\.)/.test(k)],
+  ["CUT", k => /^cut(\.|$)/.test(k)],
+  ["PICTURE", k => /^(art|viz\.|hud\.)/.test(k)],
+  ["LIGHTS", k => /^lights/.test(k)],
+  ["DEVICE", k => /^(device\.|mic|live\.|audio\.)/.test(k)],
+  ["QR", k => /^qr/.test(k)],
+  ["STREAM", k => /^stream/.test(k)],
+  ["OUTPUT", k => /^output\./.test(k)],
+  ["NETWORK", k => /^(net\.|sync\.)/.test(k)],
+  ["OTHER", () => true],
+];
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const send = intent => fetch("/api/tracker/intent", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(intent) }).then(() => setTimeout(poll, 150)).catch(() => {});
+const set = (key, value) => send({ Set: [key, value] });
+const kind = v => typeof v === "string" ? v : Object.keys(v)[0];
+let shape = "", updaters = {}, touched = {};
+const touch = key => { touched[key] = Date.now(); };
+const fresh = key => Date.now() - (touched[key] || 0) < 1500;
+
+function build(c) {
+  const k = kind(c.value), row = el("div", { className: "row" });
+  const label = el("label", {}, c.label);
+  if (k === "Press") {
+    row.append(el("button", { onclick: () => set(c.key, "Press") }, c.label));
+    return [row, c => { row.firstChild.textContent = c.label; }];
+  }
+  if (k === "On") {
+    const b = el("button", {}, c.label);
+    b.onclick = () => { touch(c.key); const on = !b.classList.contains("on"); b.classList.toggle("on", on); set(c.key, { On: on }); };
+    row.append(b);
+    return [row, c => { b.textContent = c.label; if (!fresh(c.key)) b.classList.toggle("on", c.value.On); }];
+  }
+  if (k === "Level") {
+    const r = el("input", { type: "range", min: 0, max: 1, step: 0.01 });
+    let wait = 0;
+    r.oninput = () => { touch(c.key); clearTimeout(wait); wait = setTimeout(() => set(c.key, { Level: +r.value }), 60); };
+    row.append(label, r);
+    return [row, c => { label.textContent = c.label; if (!fresh(c.key)) r.value = c.value.Level; }];
+  }
+  if (k === "Pick") {
+    row.append(label);
+    if (!c.options.length) {
+      const now = el("span", { className: "note" });
+      row.append(now, el("button", { style: "flex:none", onclick: () => set(c.key, { Pick: "" }) }, "OFF"));
+      return [row, c => { label.textContent = c.label; now.textContent = c.value.Pick || "none"; }];
+    }
+    if (c.options.length <= 6) {
+      const bs = c.options.map(o => el("button", { onclick: () => { touch(c.key); mark(o); set(c.key, { Pick: o }); } }, o));
+      const mark = v => bs.forEach(b => b.classList.toggle("on", b.textContent === v));
+      row.append(...bs);
+      return [row, c => { label.textContent = c.label; if (!fresh(c.key)) mark(c.value.Pick); }];
+    }
+    // "" is a pick too (no cut): offered first, so it can be picked back
+    const opts = c.options.includes("") ? c.options : ["", ...c.options];
+    const s = el("select", {}, ...opts.map(o => el("option", { value: o }, o || "none")));
+    s.onchange = () => { touch(c.key); set(c.key, { Pick: s.value }); };
+    row.append(s);
+    return [row, c => { label.textContent = c.label; if (!fresh(c.key) && document.activeElement !== s) s.value = c.value.Pick; }];
+  }
+  if (k === "Text") {
+    const t = el("input", { type: "text", autocapitalize: "off", autocomplete: "off" });
+    const go = () => { if (t.value) { set(c.key, { Text: t.value }); t.value = ""; t.blur(); } };
+    t.onkeydown = e => { if (e.key === "Enter") go(); };
+    row.append(label, t, el("button", { style: "flex:none", onclick: go }, "SET"));
+    return [row, c => { label.textContent = c.label; }];
+  }
+  if (k === "Stepper") {
+    const now = el("span", { className: "note", style: "flex:1;text-align:center" });
+    let v = c.value.Stepper;
+    const step = d => { touch(c.key); v = { ...v, value: Math.max(v.min, Math.min(v.max, v.value + d * v.step)) }; now.textContent = v.value; set(c.key, { Stepper: v }); };
+    row.append(label, el("button", { onclick: () => step(-1) }, "−"), now, el("button", { onclick: () => step(1) }, "+"));
+    return [row, c => { label.textContent = c.label; if (!fresh(c.key)) { v = c.value.Stepper; now.textContent = v.value; } }];
+  }
+  // a caption (an address, a status line)
+  const note = el("div", { className: "note" });
+  row.append(note);
+  return [row, c => { note.textContent = c.label; }];
+}
+
+function render(m) {
+  const keys = m.controls.map(c => c.key + ":" + kind(c.value) + ":" + c.options.length).join("|");
+  if (keys !== shape) {
+    shape = keys; updaters = {};
+    const main = $("main"); main.textContent = "";
+    const left = m.controls.slice();
+    for (const [name, has] of GROUPS) {
+      const mine = left.filter(c => has(c.key));
+      if (!mine.length) continue;
+      mine.forEach(c => left.splice(left.indexOf(c), 1));
+      main.append(el("h2", {}, name));
+      for (const c of mine) { const [row, up] = build(c); updaters[c.key] = up; main.append(row); }
+    }
+  }
+  for (const c of m.controls) updaters[c.key] && updaters[c.key](c);
+  const black = m.controls.find(c => c.key === "v1z.blackout");
+  $("black").classList.toggle("hot", !!(black && black.value.On));
+  $("black").onclick = () => set("v1z.blackout", { On: !(black && black.value.On) });
+  const b = m.battery ? "  ·  " + m.battery.percent + "%" + (m.battery.charging ? "" : " ON BATTERY") : "";
+  $("status").textContent = (m.preset || "").split("/").pop() + (m.cut ? "  +  " + m.cut : "") + b;
+}
+
+let busy = false;
+async function poll() {
+  if (busy) return; busy = true;
+  try {
+    const r = await fetch("/api/tracker/live", { cache: "no-store" });
+    render((await r.json()).model); $("dot").className = "ok";
+  } catch (_) { $("dot").className = ""; }
+  busy = false;
+}
+setInterval(poll, 1000); poll();
+
+// scenes and cuts: the whole library, fetched once when first searched
+let pieces = null, loading = null;
+const library = () => loading || (loading = fetch("/api/v1z/library").then(r => r.json()).then(j => (pieces = j.pieces || [])).catch(() => { loading = null; return []; }));
+let seek = 0;
+$("find").oninput = () => { clearTimeout(seek); seek = setTimeout(search, 200); };
+$("find").onfocus = () => library();
+async function search() {
+  const q = $("find").value.trim().toLowerCase(), out = $("found");
+  out.textContent = "";
+  if (q.length < 2) return;
+  const all = await library();
+  const hits = all.filter(p => p.name.toLowerCase().includes(q)).slice(0, 40);
+  if (!hits.length) out.append(el("div", { className: "note" }, "nothing by that name"));
+  for (const p of hits) {
+    const what = { cut: "CUT  ", scene: "SCENE  " }[p.kind] || "MILK  ";
+    const b = el("button", {}, el("small", {}, what), p.name);
+    const preset = p.kind === "scene" && !p.name.startsWith("native/") ? "native/" + p.name : p.name;
+    b.onclick = () => send({ Fire: p.kind === "cut" ? { Cut: p.name } : { Preset: preset } });
+    out.append(b);
+  }
+}
+</script>
+</html>

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V1Z</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stream, #scene, #cuts { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  #scene { opacity: 0; transition: opacity .8s linear; }
+  #scene.on { opacity: 1; }
+  #cuts { pointer-events: none; }
+  #note { position: fixed; left: 8px; bottom: 6px; color: #888; font: 12px ui-monospace, monospace; }
+</style>
+<!-- under everything: the phone's own picture, for whatever this page can't draw -->
+<iframe id="stream" allow="autoplay"></iframe>
+<canvas id="scene"></canvas>
+<iframe id="cuts"></iframe>
+<div id="note"></div>
+<script>
+"use strict";
+// ?scale=1 draws at the screen's own pixels (4K on a 4K screen); ?scale=0.5
+// halves each side for a slower GPU. ?cuts=0 and ?stream=0 leave those out.
+const q = new URLSearchParams(location.search);
+const scale = Math.max(0.1, Math.min(2, +(q.get("scale") || 1)));
+const note = t => { document.getElementById("note").textContent = q.get("note") === "0" ? "" : t; };
+if (q.get("stream") !== "0") {
+  // through this server, so the page and the stream are one origin
+  document.getElementById("stream").src = "/live/?controls=false&muted=true&autoplay=true";
+}
+if (q.get("cuts") !== "0") document.getElementById("cuts").src = "/display";
+
+const canvas = document.getElementById("scene");
+const SIZE = 96;
+
+async function main() {
+  if (!navigator.gpu) return note("no WebGPU in this browser: showing the stream");
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+  if (!adapter) return note("no GPU for WebGPU: showing the stream");
+  const device = await adapter.requestDevice();
+  const ctx = canvas.getContext("webgpu");
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({ device, format, alphaMode: "opaque" });
+  const buffer = device.createBuffer({ size: SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const bytes = new Float32Array(SIZE / 4);
+
+  // the scene on air: its name, pipeline, and the two newest readings of
+  // the phone's numbers, to run between them at this screen's own rate
+  let name = null, pipeline = null, bind = null, loading = null, bad = null;
+  let a = null, b = null;
+
+  async function load(scene) {
+    const src = await (await fetch("/api/webgpu/wgsl", { cache: "no-store" })).text();
+    device.pushErrorScope("validation");
+    const module = device.createShaderModule({ code: src });
+    const made = await device.createRenderPipelineAsync({
+      layout: "auto",
+      vertex: { module, entryPoint: "vs" },
+      fragment: { module, entryPoint: "fs", targets: [{ format }] },
+    }).catch(e => e);
+    const err = await device.popErrorScope();
+    if (err || made instanceof Error) throw new Error((err || made).message);
+    pipeline = made;
+    bind = device.createBindGroup({ layout: made.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer } }] });
+    name = scene;
+  }
+
+  async function poll() {
+    try {
+      const r = await (await fetch("/api/webgpu", { cache: "no-store" })).json();
+      if (!r.scene) { name = null; a = b = null; canvas.className = ""; note("stream"); return; }
+      r.at = performance.now();
+      if (r.scene !== (b && b.scene)) a = null; else a = b;
+      b = r;
+      if (r.scene !== name && r.scene !== loading && r.scene !== bad) {
+        loading = r.scene; canvas.className = "";
+        load(r.scene).then(() => { loading = null; }, e => { loading = null; bad = r.scene; note(r.scene + ": " + e.message); });
+      }
+    } catch (_) {}
+  }
+  setInterval(poll, 100); poll();
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (!pipeline || !b || b.scene !== name) return;
+    const w = Math.round(innerWidth * devicePixelRatio * scale), h = Math.round(innerHeight * devicePixelRatio * scale);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    // run on from the newest reading at the rate the last two give
+    let time = b.time, beat = b.beat, zoom = b.zoom;
+    if (a && b.at > a.at) {
+      const k = Math.min((now - b.at) / (b.at - a.at), 3);
+      const run = (x, y) => Math.abs(y - x) < 4 ? y + (y - x) * k : y; // a wrap is not a rate
+      time = run(a.time, b.time); beat = run(a.beat, b.beat); zoom = run(a.zoom, b.zoom);
+    }
+    bytes.set([time, beat, b.levels[0], b.levels[1], b.levels[2], zoom, 1, 0, w, h, 0, 0]);
+    b.accents.forEach((c, i) => bytes.set(c, 12 + i * 4));
+    device.queue.writeBuffer(buffer, 0, bytes);
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginRenderPass({ colorAttachments: [{
+      view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 },
+    }] });
+    pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.draw(3); pass.end();
+    device.queue.submit([enc.finish()]);
+    canvas.className = "on";
+    note(`${name}  ${w}x${h}`);
+  }
+  requestAnimationFrame(frame);
+}
+main().catch(e => note(String(e)));
+</script>
+</html>

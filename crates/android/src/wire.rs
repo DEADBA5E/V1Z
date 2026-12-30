@@ -152,10 +152,57 @@ pub fn config(name: &str, hub: &Arc<Hub>) -> prodjlink::Config {
     cfg
 }
 
+/// The stream's media sockets bound to the wire (copies: the same sockets
+/// to the system).
+static MEDIA: Mutex<Vec<UdpSocket>> = Mutex::new(Vec::new());
+
+/// Whether the wire is a network of its own now.
+pub fn up() -> bool {
+    HANDLE.load(Ordering::Relaxed) != 0
+}
+
+/// The wire's address while it is a network of its own.
+fn address() -> Option<std::net::Ipv4Addr> {
+    up().then(|| droid::net::wired(&crate::net::interfaces()).and_then(|(_, ip)| ip))
+        .flatten()
+}
+
+/// Whether a viewer answered on `ip` needs the media sent from a socket of
+/// its own: yes on the wire's address, which only a socket tied to the wire
+/// sends by. Every other viewer (the wifi, the hotspot) shares the socket
+/// that goes by the default routes, so both are served at once.
+pub fn own(ip: std::net::Ipv4Addr) -> bool {
+    address() == Some(ip)
+}
+
+fn tie_media() {
+    let (handle, wire) = (HANDLE.load(Ordering::Relaxed), address());
+    for socket in MEDIA.lock().unwrap().iter() {
+        let at = socket.local_addr().ok().map(|a| a.ip());
+        if handle != 0 && at == wire.map(std::net::IpAddr::V4) {
+            let _ = tie(handle, socket.as_raw_fd());
+        }
+    }
+}
+
+/// One of the stream's media sockets, just made. The one bound to the wire's
+/// address is tied to the wire; the shared one is left to the default routes.
+pub fn media(socket: &UdpSocket) {
+    let own = socket.local_addr().is_ok_and(|a| !a.ip().is_unspecified());
+    if !own {
+        return;
+    }
+    if let Ok(copy) = socket.try_clone() {
+        MEDIA.lock().unwrap().push(copy);
+    }
+    tie_media();
+}
+
 /// The wire's network has come (`handle`) or gone (0).
 fn set(handle: u64) {
     let live = LIVE.lock().unwrap().upgrade();
     let was = HANDLE.swap(handle, Ordering::Relaxed);
+    tie_media();
     let Some(wire) = live else { return };
     if wire.tie_all(handle) && (was != 0) != (handle != 0) {
         wire.say(handle != 0);

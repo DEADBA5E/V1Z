@@ -14,7 +14,7 @@
 pub mod cymatics;
 pub mod kernel;
 pub mod track;
-mod wgsl;
+pub mod wgsl;
 
 pub use wgsl::Wgsl;
 

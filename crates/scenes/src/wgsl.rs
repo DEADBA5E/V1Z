@@ -6,9 +6,32 @@
 
 use crate::{Frame, Native};
 
+/// The drop-in scene on air and what its last frame was drawn with, for a
+/// viewer that draws the scene itself (a browser with WebGPU, at its own
+/// size): the same shader and the same numbers make the same picture.
+pub struct OnAir {
+    pub name: String,
+    /// The whole module, prologue and scene.
+    pub wgsl: std::sync::Arc<str>,
+    pub uniform: scene::SceneUniform,
+    /// When that frame was drawn: an old one means the scene is off air.
+    pub at: std::time::Instant,
+}
+
+static ON_AIR: std::sync::Mutex<Option<OnAir>> = std::sync::Mutex::new(None);
+
+/// The drop-in scene drawn within the last half second, if one was.
+pub fn on_air<T>(read: impl FnOnce(&OnAir) -> T) -> Option<T> {
+    let on = ON_AIR.lock().unwrap();
+    on.as_ref()
+        .filter(|o| o.at.elapsed() < std::time::Duration::from_millis(500))
+        .map(read)
+}
+
 /// The compiled scene: its pipeline and the uniform block it reads.
 pub struct Wgsl {
     name: String,
+    module: std::sync::Arc<str>,
     pipeline: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
     bind: wgpu::BindGroup,
@@ -43,6 +66,7 @@ impl Wgsl {
         format: wgpu::TextureFormat,
     ) -> anyhow::Result<Self> {
         let wgsl = scene::wgsl(source);
+        let kept: std::sync::Arc<str> = wgsl.as_str().into();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some(name),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -127,6 +151,7 @@ impl Wgsl {
         });
         Ok(Self {
             name: name.to_owned(),
+            module: kept,
             pipeline,
             uniform,
             bind,
@@ -175,6 +200,14 @@ impl Native for Wgsl {
             fade_in,
         );
         queue.write_buffer(&self.uniform, 0, &uniform.to_bytes());
+        if !self.pinned {
+            *ON_AIR.lock().unwrap() = Some(OnAir {
+                name: self.name.clone(),
+                wgsl: self.module.clone(),
+                uniform,
+                at: std::time::Instant::now(),
+            });
+        }
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(&self.name),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
