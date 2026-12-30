@@ -1,6 +1,6 @@
 #!/bin/sh
-# The hive's build of v1z (repo.json's build script; hive build runs it on every build box after
-# a push to main, and publishes bin/v1z, one line saying what became of the build).
+# The hive's build of V1Z, run by hive/follow.sh on a build box when main has moved. It leaves
+# bin/v1z, one line saying what became of the build.
 #   the Mac build box   the iPhone app, signed and sent to TestFlight (apple/ios/ship.sh), when
 #                       this commit is on main; any other tree is only checked against App Store
 #                       Connect, so a branch never uploads
