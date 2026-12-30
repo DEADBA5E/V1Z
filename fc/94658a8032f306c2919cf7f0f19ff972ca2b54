@@ -1,0 +1,36 @@
+{
+  "base": "5438ec2c82640dc77a7b0ff04745070b68bbd148",
+  "commit": "ddbb7bb079b7d97aafca09c8b9daeed89d3d79e7",
+  "cost_usd": 4.1036065,
+  "findings": [
+    {
+      "file": "crates/stage/src/player.rs",
+      "line": 187,
+      "message": "`slow_scene()` counts every slow verdict, not every slow scene. A slow scene held by hand (`changing` false) is counted at Reduce, then at each Drop that only restarts the pace, so it alone reaches SLOW_SCENES. That lowers `step`, sets `ceiling` to it and saves both; `forgive_heavy` then restarts the cycle, down to 640x360. `clean_scene` never goes above `ceiling`, so good scenes can't recover it. With auto-change on, one scene still counts twice. Count each scene once, and add a Player test: the current ones call `slow_scene()` directly.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/show/src/remote.rs",
+      "line": 284,
+      "message": "`/display/frames` is served on all interfaces with no client check, and only the total byte count is limited. A 65535x31 frame fits FRAME_LIMIT but is wider than common GPU texture limits, so `LayerSlot::publish` hits wgpu's default error handler, which panics while holding the ring lock and takes the render loop down. Any device on the network can crash the show or draw over it. On Android one frame also sets ALPHA for good, so opaque WebView frames then hide the scene. Accept loopback only and cap each side.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/stage/src/player.rs",
+      "line": 71,
+      "message": "`back()` pops the history before loading. If the load is refused, the old scene stays on air but `playing()` names the refused one, so a later slow or freeze verdict reduces or permanently bans the wrong scene, and `PresetPrev` in show.rs teaches the pilot a scene that never played. `Show::back` also ignores `forever`, so a scene that can't compile isn't remembered. Restore the history entry when the load fails, and test it.",
+      "severity": "advice"
+    },
+    {
+      "file": "ddbb7bb",
+      "line": 0,
+      "message": "One commit across 129 files holds the shared stage and show crates, a new iPhone app, the Mac bundle, web player changes and new CI. A regression on one device can't be reverted or bisected without undoing the others. Split it into slices: the shared scene and resolution code with Android moved onto it, then web and desktop, then the iPhone app, then Mac packaging and CI.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6 claude-haiku-5-5",
+  "summary": "Moves scene picking, slow-scene handling and resolution into shared crates for Android, iPhone, Mac and web, and adds the iPhone app, a Mac bundle and CI. Not safe as is: one slow scene can permanently lower a display's resolution, and a network client can crash the show through the new frame socket. Reviewed by reading only; nothing was built or run.",
+  "tree": "fc94658a8032f306c2919cf7f0f19ff972ca2b54",
+  "version": 1
+}
