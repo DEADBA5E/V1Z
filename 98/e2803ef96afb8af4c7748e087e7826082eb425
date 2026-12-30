@@ -1,0 +1,24 @@
+{
+  "base": "16dbef811962f5e8b030a3f060c5897b7df60be1",
+  "commit": "c3c4e9d6842204925979c5e1c0a1cbe07b0d73d1",
+  "cost_usd": 0.6462093999999999,
+  "findings": [
+    {
+      "file": "crates/prodjlink/src/announce.rs",
+      "line": 33,
+      "message": "NUMBERS is also the default pool for track servers: `Serve::link` (serve.rs:79) calls `Link::spawn`, and examples/serve.rs:46 uses `Config::new`. They now join on 7, though the new comment says a CDJ-3000 lists 17 and 18 as LINK sources and those seats belong to what serves tracks, so a served library may no longer be listed. The dbserver setup reply also still says device 17 (server.rs:20), which no longer matches the announced number. Give serving its own pool (17, 18, 41…44) and test which pool each path uses.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/announce.rs",
+      "line": 382,
+      "message": "`number % 6` makes listener numbers share turns with each other and with source numbers: 7 and 13 land on 18's turn, 8 and 14 on 41's, 12 on 17's. The function's doc still says each number sends in its own part of the interval because players hearing several sources at once keep only some, so the first listener (7) now coincides with a source on 18. Choose turns that avoid the likely pairs or add slots, and correct the doc; the test only checks that 7 and 8 differ.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6",
+  "summary": "Moves the default device number for every link from 17/18/41–44 to 7–15 first, and maps the new numbers onto the six keep-alive turns. This suits listeners, but the library-serving path shares the same default pool and moves off the seats players list as LINK sources, so it is not safe as is.",
+  "tree": "98e2803ef96afb8af4c7748e087e7826082eb425",
+  "version": 1
+}
