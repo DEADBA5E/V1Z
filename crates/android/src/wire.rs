@@ -132,6 +132,14 @@ fn connect(wire: &Wire, to: SocketAddrV4, timeout: Duration) -> io::Result<TcpSt
 
 /// How the link joins on this phone: every socket it makes is told to the
 /// wire, and what the link traces goes to the hub's log.
+/// Where the link keeps the tracks it found (see `prodjlink::Config::cache`).
+static CACHE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+
+/// Say where the link may keep tracks; before the link is made.
+pub fn keep_tracks_in(dir: std::path::PathBuf) {
+    *CACHE.lock().unwrap() = Some(dir);
+}
+
 pub fn config(name: &str, hub: &Arc<Hub>) -> prodjlink::Config {
     let wire = Arc::new(Wire {
         hub: hub.clone(),
@@ -149,6 +157,7 @@ pub fn config(name: &str, hub: &Arc<Hub>) -> prodjlink::Config {
     // Where the link stands (waiting for a player, the address it joined
     // from, an address that moved) is otherwise said nowhere.
     cfg.trace = Some(Arc::new(move |line| log.log("link", Level::Info, line)));
+    cfg.cache = CACHE.lock().unwrap().clone();
     cfg
 }
 

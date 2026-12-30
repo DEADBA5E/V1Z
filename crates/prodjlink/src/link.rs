@@ -8,8 +8,9 @@
 //! [`Link`]; a link that was not asked to write cannot send any of them.
 
 use crate::announce::{self, Clash, Heard, Identity, Stopped, DEVICE_TIMEOUT, KEEP_ALIVE};
-use crate::resolve::Resolver;
-use crate::store::{parse_beat, parse_status, Key, Snapshot, Store};
+use crate::cache;
+use crate::resolve::{Resolver, SLOT_REKORDBOX};
+use crate::store::{parse_beat, parse_status, Key, Resolved, Snapshot, Store};
 use crate::{fader, load, onair, parse_keep_alive, parse_position, port, sync, Kind, MAGIC};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -69,6 +70,9 @@ pub struct Config {
     pub udp: Option<Udp>,
     /// Makes the link's TCP connections. `None` connects the plain way.
     pub tcp: Option<Tcp>,
+    /// A directory to keep found tracks in, so a track stays named after
+    /// its player leaves the link and after a restart. `None` keeps none.
+    pub cache: Option<std::path::PathBuf>,
 }
 
 impl Config {
@@ -82,6 +86,7 @@ impl Config {
             write: false,
             udp: None,
             tcp: None,
+            cache: None,
         }
     }
 }
@@ -247,6 +252,9 @@ enum Left {
     Clash,
     /// The address is no longer the way to the players: join from the start.
     Moved,
+    /// A deck names the number as the source of its track: it is another
+    /// device's. Pick another.
+    Named,
     Stopped,
 }
 
@@ -280,22 +288,106 @@ impl Shared {
             let spawned = std::thread::Builder::new()
                 .name("prodjlink-resolve".into())
                 .spawn(move || {
-                    let found = shared.resolver.resolve(key, addr);
-                    if let Err(e) = &found {
-                        (shared.trace)(&format!("{key}: {e}"));
+                    let found = if addr.is_unspecified() {
+                        Err(io::Error::other(format!(
+                            "player {} is not on the link",
+                            key.source
+                        )))
+                    } else {
+                        shared.resolver.resolve(key, addr)
+                    };
+                    // A rekordbox track whose player is gone or knows no
+                    // such track: a rekordbox that left and came back holds
+                    // another number now. Ask the ones here, and believe
+                    // the one whose track has the tempo the deck reports.
+                    let (mut key_asked, mut addr_asked) = (key, addr);
+                    let mut found = found;
+                    if found.is_err() && key.slot == SLOT_REKORDBOX {
+                        let (others, bpm) = {
+                            let store = lock(&shared.store);
+                            (store.other_rekordboxes(key.source), store.track_bpm_of(key))
+                        };
+                        for (n, a) in others {
+                            let alt = Key { source: n, ..key };
+                            let Ok(r) = shared.resolver.resolve(alt, a) else {
+                                continue;
+                            };
+                            if bpm > 0.0 && (r.track.bpm - bpm).abs() <= 0.5 {
+                                (shared.trace)(&format!(
+                                    "{key}: found on device {n}, the rekordbox that was {}",
+                                    key.source
+                                ));
+                                (key_asked, addr_asked, found) = (alt, a, Ok(r));
+                                break;
+                            }
+                        }
+                    }
+                    let dir = shared.cfg.cache.as_deref();
+                    // a whole answer is kept, for the day its player is gone
+                    let keep = |r: &Resolved| {
+                        let art = lock(&shared.resolver.art).get(&r.art);
+                        if let Some(dir) = dir {
+                            cache::put(dir, key, r, art.as_deref().unwrap_or_default());
+                        }
+                    };
+                    let mut kept = None;
+                    let mut from_cache = None;
+                    match &found {
+                        Ok(r) if !r.partial => {
+                            keep(r);
+                            kept = Some(r.clone());
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            let bpm = lock(&shared.store).track_bpm_of(key);
+                            from_cache = dir.and_then(|d| cache::get(d, key, bpm));
+                            match &from_cache {
+                                Some((t, _)) => (shared.trace)(&format!(
+                                    "{key}: {e}; showing the kept copy, {} - {}",
+                                    t.artist, t.title
+                                )),
+                                None => (shared.trace)(&format!("{key}: {e}")),
+                            }
+                        }
                     }
                     let shown = found.is_ok();
                     let wanted = {
                         let mut store = lock(&shared.store);
-                        store.resolved(key, found.ok(), Instant::now());
+                        let now = Instant::now();
+                        match from_cache {
+                            // asked again a few times, in case it comes back
+                            Some((track, art)) => {
+                                let art = if art.is_empty() {
+                                    String::new()
+                                } else {
+                                    shared.resolver.keep_art(art)
+                                };
+                                let r = Resolved {
+                                    art,
+                                    partial: true,
+                                    track,
+                                };
+                                store.from_cache(key, r, now);
+                            }
+                            // a player that is not there was never asked:
+                            // nothing failed, and its announcing asks it
+                            None if addr.is_unspecified() => {}
+                            None => store.resolved(key, found.ok(), now),
+                        }
                         store.take_wanted()
                     };
                     shared.look_up(wanted);
                     if !shown {
                         return;
                     }
-                    match shared.resolver.detail(key, addr) {
-                        Ok((detail, rate)) => lock(&shared.store).detailed(key, detail, rate),
+                    match shared.resolver.detail(key_asked, addr_asked) {
+                        Ok((detail, rate)) => {
+                            if let Some(mut r) = kept {
+                                (r.track.detail, r.track.detail_rate) = (detail.clone(), rate);
+                                keep(&r);
+                            }
+                            lock(&shared.store).detailed(key, detail, rate);
+                        }
                         Err(e) => (shared.trace)(&format!("detail of {key}: {e}")),
                     }
                 });
@@ -516,7 +608,23 @@ fn join(shared: &Arc<Shared>, socket: &UdpSocket, announcers: &mut Vec<JoinHandl
             shared,
             socket,
         };
-        let number = match announce::pick(&mut picking, &shared.cfg.numbers, addr) {
+        // Never a number a deck names as the source of its track: that is
+        // a rekordbox that left (a laptop closed, a phone asleep), its
+        // tracks are still loaded, and holding its number would send every
+        // question about them to this host, and keep it from coming back
+        // as itself.
+        let named = lock(&shared.store).sources();
+        let mut pool: Vec<u8> = shared
+            .cfg
+            .numbers
+            .iter()
+            .copied()
+            .filter(|n| !named.contains(n))
+            .collect();
+        if pool.is_empty() {
+            pool.clone_from(&shared.cfg.numbers);
+        }
+        let number = match announce::pick(&mut picking, &pool, addr) {
             Err(Stopped) => break,
             Ok(Some(n)) => n,
             Ok(None) => {
@@ -536,7 +644,7 @@ fn join(shared: &Arc<Shared>, socket: &UdpSocket, announcers: &mut Vec<JoinHandl
         };
         *lock(&shared.identity) = Some(id.clone());
         lock(&shared.joined).number = Some(number);
-        shared.with_store(|s, now| s.device(number, addr, "L1NK", now));
+        shared.with_store(|s, now| s.device(number, addr, crate::store::OWN_MODEL, now));
         (shared.trace)(&format!(
             "listening as {} on {addr}, device number {number}",
             id.name
@@ -563,8 +671,12 @@ fn join(shared: &Arc<Shared>, socket: &UdpSocket, announcers: &mut Vec<JoinHandl
         shared.generation.fetch_add(1, Ordering::Relaxed);
         *lock(&shared.identity) = None;
         lock(&shared.joined).number = None;
+        shared.with_store(|s, now| s.forget(number, now));
         match left {
             Left::Clash => (shared.trace)("moving to another device number"),
+            Left::Named => (shared.trace)(&format!(
+                "a deck's track came from device {number}: leaving that number to its owner"
+            )),
             Left::Moved => return,
             Left::Stopped => {}
         }
@@ -627,6 +739,13 @@ fn watch(
             player = from;
         }
         let now = Instant::now();
+        if now >= armed {
+            let named = lock(&shared.store).sources();
+            let free = shared.cfg.numbers.iter().any(|n| !named.contains(n));
+            if named.contains(&id.number) && free {
+                return Left::Named;
+            }
+        }
         if now >= armed && clash.moves(number, from, now) {
             (shared.trace)(&format!("device number {number} is also used by {from}"));
             return Left::Clash;
@@ -853,6 +972,23 @@ impl Link {
     /// Cover art bytes (JPEG or PNG) by the key in [`crate::Deck::art`].
     pub fn art(&self, key: &str) -> Option<Arc<[u8]>> {
         lock(&self.shared.resolver.art).get(key)
+    }
+
+    /// The link as lines of text, for a person setting it up: where this
+    /// device stands, the devices announcing, and each deck's track.
+    pub fn report(&self) -> Vec<String> {
+        let j = self.joined();
+        let mut out = vec!["THIS DEVICE".to_string()];
+        out.push(match (j.number, j.address) {
+            (Some(n), Some(a)) => format!("  {n:>2}  {}  {a}", self.shared.cfg.name),
+            (None, Some(a)) => format!("  taking a number, from {a}"),
+            _ => "  waiting to hear a player".to_string(),
+        });
+        if let Some(b) = j.broadcast {
+            out.push(format!("  announcing to {b}"));
+        }
+        out.extend(lock(&self.shared.store).report(j.number));
+        out
     }
 
     /// Our address and device number, as far as joining has got.

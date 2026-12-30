@@ -1176,6 +1176,7 @@ pub(crate) enum Tab {
     Output,
     /// What the phone is plugged into and what the app does with it, to set
     /// up and to find the leg that is not there.
+    Link,
     Debug,
 }
 
@@ -1198,9 +1199,11 @@ fn on_tab(tab: Tab, c: &Control) -> bool {
                 && !stream_control(c)
                 && !output_control(c)
                 && !c.key.starts_with("debug.")
+                && !c.key.starts_with("link.")
         }
         Tab::Stream => stream_control(c),
         Tab::Output => output_control(c),
+        Tab::Link => c.key.starts_with("link."),
         Tab::Debug => c.key.starts_with("debug."),
         Tab::Cuts => cuts_control(c),
         Tab::Input => input_control(c),
@@ -1278,12 +1281,13 @@ fn drawer_ui(
         (Tab::Qr, "QR"),
         (Tab::Stream, "STREAM"),
         (Tab::Output, "OUTPUT"),
+        (Tab::Link, "LINK"),
         (Tab::Debug, "DEBUG"),
     ];
-    let tab_w = ((inner.width() - GAP * 7.0) / 8.0).min(110.0);
+    let tab_w = ((inner.width() - GAP * 8.0) / 9.0).min(110.0);
     // seven on a narrow phone: the widest name is 44 wide at 11, and is
     // drawn smaller sooner than cut short
-    let tab_font = (11.0 * (tab_w - 6.0) / 44.0).clamp(8.0, 11.0);
+    let tab_font = (11.0 * (tab_w - 6.0) / 52.0).clamp(7.0, 11.0);
     for (i, (tab, label)) in tabs.into_iter().enumerate() {
         if tab == Tab::Input && !has_input {
             continue;

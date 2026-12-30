@@ -251,11 +251,15 @@ impl Builder {
                 on_air: d.on_air,
                 bpm: d.bpm as f32,
                 beat_in_bar: d.beat_in_bar.into(),
-                title: d
-                    .track
-                    .as_ref()
-                    .map(|t| t.title.clone())
-                    .unwrap_or_default(),
+                // a track loaded that the link cannot name is said to be
+                // that, and whose it is: not the same as nothing loaded
+                title: match &d.track {
+                    Some(t) => t.title.clone(),
+                    None if d.track_id != 0 => {
+                        format!("(a track from {}: not on the link)", d.source)
+                    }
+                    None => String::new(),
+                },
                 artist: d
                     .track
                     .as_ref()
