@@ -219,3 +219,43 @@ pub struct Refused {
     pub why: anyhow::Error,
     pub forever: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::picture::{QUIET, Setup};
+    use crate::registry::{Kind, Tags};
+    use crate::resolution::Tier;
+
+    #[test]
+    fn a_refused_scene_leaves_the_one_on_air() {
+        let dir = std::env::temp_dir().join(format!("stage-player-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let scenes = ["a", "b", "gone", "native/gone"].map(|name| Scene {
+            name: name.into(),
+            kind: if scene::is_native(name) { Kind::Native } else { Kind::Milkdrop(dir.join(name).with_extension("milk")) },
+        });
+        for name in ["a", "b"] {
+            std::fs::write(dir.join(name).with_extension("milk"), QUIET).unwrap();
+        }
+        let gpu = render::Gpu::headless().unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../milkdrop/root");
+        let size = (64, 36);
+        let setup = Setup { root, presets: Some(dir.clone()), quiet: dir.join("quiet.milk"), size, seed: 1, mesh: 16 };
+        let picture = Picture::new(&gpu, setup).unwrap();
+        let mut player = Player::new(Registry::new(scenes.to_vec(), &Tags::new(), &[], 1), picture, Resolution::new(size, Tier::Low, None), 60.0);
+        let [a, b, gone, native] = &scenes;
+        player.play(a, 0.0).unwrap();
+        assert!(!player.play(gone, 0.0).unwrap_err().forever);
+        assert!(player.play(native, 0.0).unwrap_err().forever);
+        assert_eq!(player.playing().as_deref(), Some("a"));
+        player.registry.played("gone");
+        player.play(b, 0.0).unwrap();
+        let (tried, went) = player.back(0.0).unwrap();
+        assert_eq!((tried.name.as_str(), went.is_err(), player.playing().as_deref()), ("gone", true, Some("b")));
+        assert!(player.back(0.0).unwrap().1.is_ok());
+        assert_eq!(player.playing().as_deref(), Some("a"));
+        assert!(player.back(0.0).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -9,7 +9,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let bundle = Bundle.main.resourceURL!.appendingPathComponent("bundle").path
         let state = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
-        v1z_start(bundle, state.path, UIDevice.current.name, H264.calls)
+        v1z_start(bundle, state.path, UIDevice.current.name, TrackerController.key, H264.calls)
         application.isIdleTimerDisabled = true
         microphone.follow()
         battery.follow()

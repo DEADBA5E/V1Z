@@ -24,6 +24,17 @@ static HUES: Mutex<Option<[[u8; 3]; 256]>> = Mutex::new(None);
 /// The page's frames carry real alpha (seen once, believed from then on).
 static ALPHA: AtomicBool = AtomicBool::new(false);
 
+static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Take frames from a page that knows this key; from none until it is set.
+pub fn trust(key: String) {
+    let _ = KEY.set(key);
+}
+
+pub fn trusts(key: &str) -> bool {
+    KEY.get().is_some_and(|known| !known.is_empty() && known == key)
+}
+
 /// The widest texture every GPU takes.
 const SIDE: usize = 2048;
 
@@ -188,6 +199,13 @@ fn tint(pixels: &mut [u8], hues: &[[u8; 3]; 256]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_page_with_the_key_may_send_frames() {
+        assert!(!trusts(""));
+        trust("k".into());
+        assert_eq!(["", "x", "k"].map(trusts), [false, false, true]);
+    }
 
     #[test]
     fn a_sent_frame_has_its_alpha_in_its_colors() {

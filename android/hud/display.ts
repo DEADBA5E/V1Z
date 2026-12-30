@@ -30,7 +30,7 @@ const conn = new HubSocket(
 
 const root = document.getElementById("root")!;
 new CutLayer(conn, {
-  drawn: params.has("frames") ? sender(960, 540) : undefined,
+  drawn: params.has("frames") ? sender(960, 540, params.get("frames")!) : undefined,
   fps: 30,
   place: (el) => root.append(el),
   report: (text) =>

@@ -8,7 +8,7 @@ pub mod battery;
 mod controls;
 mod copilot;
 pub mod cores;
-mod cuts;
+pub mod cuts;
 pub mod debug;
 pub mod display;
 mod files;

@@ -20,7 +20,7 @@ function context(width: number, height: number, options?: CanvasRenderingContext
 
 // For a system that cannot draw this page into the show (iOS): lay the cuts
 // over each other here and send the finished frame to the app, one at a time.
-export function sender(width: number, height: number) {
+export function sender(width: number, height: number, key: string) {
   const out = context(width, height, { willReadFrequently: true });
   const scratch = context(width, height);
   const message = new Uint8Array(4 + width * height * 4);
@@ -56,7 +56,7 @@ export function sender(width: number, height: number) {
   };
 
   const open = () => {
-    socket = new WebSocket(`ws://${location.host}/display/frames`);
+    socket = new WebSocket(`ws://${location.host}/display/frames?key=${key}`);
     socket.onopen = () => (ready = true);
     socket.onmessage = () => {
       ready = true;

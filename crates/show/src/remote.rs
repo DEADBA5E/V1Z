@@ -3,12 +3,11 @@
 //! this app draws from and take back what was touched there.
 
 use axum::extract::ws::{Message, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, Query, State};
+use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracker::wire::{Heavy, Live};
@@ -263,11 +262,17 @@ impl Publisher {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct FramesKey {
+    #[serde(default)]
+    key: String,
+}
+
 /// The cut page's own frames, where no system draws the page for the show:
-/// each a little-endian width and height, then RGBA rows. Only this device's
-/// own page may send them.
-async fn frames(ConnectInfo(from): ConnectInfo<SocketAddr>, upgrade: WebSocketUpgrade) -> Response {
-    if !from.ip().to_canonical().is_loopback() {
+/// each a little-endian width and height, then RGBA rows. Only the app's
+/// own page knows the key.
+async fn frames(Query(FramesKey { key }): Query<FramesKey>, upgrade: WebSocketUpgrade) -> Response {
+    if !crate::webcuts::trusts(&key) {
         return StatusCode::FORBIDDEN.into_response();
     }
     upgrade
@@ -384,7 +389,7 @@ async fn scene(axum::extract::Path(name): axum::extract::Path<String>) -> axum::
 
 pub fn spawn(
     hub: Arc<hud::Hub>,
-    addr: SocketAddr,
+    addr: std::net::SocketAddr,
     files: hud::Files,
     remote: &Remote,
 ) -> anyhow::Result<()> {
@@ -397,8 +402,7 @@ pub fn spawn(
     let app = remote
         .router()
         .merge(hud::router(hub, files))
-        .merge(crate::library::router())
-        .into_make_service_with_connect_info::<SocketAddr>();
+        .merge(crate::library::router());
     std::thread::Builder::new()
         .name("hud-server".into())
         .spawn(move || {

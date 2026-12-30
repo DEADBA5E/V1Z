@@ -34,9 +34,6 @@ pub fn lay_out(bundle: &Path, state: &Path) -> anyhow::Result<Files> {
     for name in ["data", "presets", "presets.json", "textures"] {
         relink(&bundle.join(name), &root.join(name)).with_context(|| format!("link {name}"))?;
     }
-    if !root.join("cuts.txt").exists() {
-        std::fs::copy(bundle.join("cuts.txt"), root.join("cuts.txt")).context("copy cuts.txt")?;
-    }
     for name in SHARED {
         let (from, to) = (bundle.join(name), root.join(name));
         std::fs::create_dir_all(&to)?;
@@ -45,6 +42,7 @@ pub fn lay_out(bundle: &Path, state: &Path) -> anyhow::Result<Files> {
             relink(&entry.path(), &to.join(entry.file_name()))?;
         }
     }
+    show::cuts::list(bundle, &root).context("list the cuts")?;
     Ok(Files {
         dir: state.to_path_buf(),
         pictures: state.join("pictures"),

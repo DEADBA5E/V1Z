@@ -11,7 +11,7 @@ typedef struct {
     void (*stop)(void *encoder);
 } V1zEncoders;
 
-void v1z_start(const char *bundle, const char *state, const char *name, V1zEncoders encoders);
+void v1z_start(const char *bundle, const char *state, const char *name, const char *key, V1zEncoders encoders);
 void v1z_screen(void *metal_layer, uint32_t width, uint32_t height, double hz);
 void v1z_resize(uint32_t width, uint32_t height);
 void v1z_display(void *metal_layer, uint32_t width, uint32_t height, double hz, const char *name);

@@ -19,6 +19,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 const RELEASE: Duration = Duration::from_millis(500);
+/// Longer than a scene takes to load, and less than iOS gives an app to leave.
+const PAUSE: Duration = Duration::from_secs(4);
 
 struct Layer {
     /// A `CAMetalLayer` this owns one reference to.
@@ -45,10 +47,10 @@ fn say(what: Say) {
 }
 
 /// Say it and wait until the show has let go of what it drew on.
-fn say_and_wait(what: impl FnOnce(Sender<()>) -> Say) {
+fn say_and_wait(most: Duration, what: impl FnOnce(Sender<()>) -> Say) {
     let (done, wait) = channel();
     say(what(done));
-    let _ = wait.recv_timeout(RELEASE);
+    let _ = wait.recv_timeout(most);
 }
 
 unsafe fn text(p: *const c_char) -> String {
@@ -113,10 +115,12 @@ pub unsafe extern "C" fn v1z_start(
     bundle: *const c_char,
     state: *const c_char,
     name: *const c_char,
+    key: *const c_char,
     encoders: encoder::Encoders,
 ) {
     let (bundle, state, name) =
         unsafe { (PathBuf::from(text(bundle)), PathBuf::from(text(state)), text(name)) };
+    show::webcuts::trust(unsafe { text(key) });
     let (tell, heard) = channel();
     if SHOW.set(tell).is_err() {
         return;
@@ -161,7 +165,7 @@ pub unsafe extern "C" fn v1z_display(layer: *mut c_void, width: u32, height: u32
     let name = unsafe { text(name) };
     show::display::report(i32::from(there), name, i32::from(there), if there { &modes } else { "" });
     let layer = there.then(|| Layer { raw: layer as usize, size: (width, height), hz });
-    say_and_wait(|done| Say::Display(layer, done));
+    say_and_wait(RELEASE, |done| Say::Display(layer, done));
 }
 
 /// Pixels per point, and the points clear of the system's bars and cutouts.
@@ -187,7 +191,7 @@ pub extern "C" fn v1z_touch(id: u64, phase: u32, x: f32, y: f32) {
 /// once the show has stopped drawing.
 #[unsafe(no_mangle)]
 pub extern "C" fn v1z_active(active: bool) {
-    say_and_wait(|done| Say::Active(active, done));
+    say_and_wait(PAUSE, |done| Say::Active(active, done));
 }
 
 /// Blocks until the microphone is switched: whether to record.

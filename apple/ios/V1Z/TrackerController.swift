@@ -4,7 +4,8 @@ import WebKit
 /// The phone's own screen: the tracker, which the show draws, over the page
 /// that draws the cuts, which nobody sees.
 final class TrackerController: UIViewController, WKNavigationDelegate {
-    private static let cuts = URL(string: "http://127.0.0.1:1337/display?view=display&rate=20&frames")!
+    static let key = UUID().uuidString
+    private static let cuts = URL(string: "http://127.0.0.1:1337/display?view=display&rate=20&frames=\(key)")!
     private let tracker = TrackerView()
     private let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 180), configuration: {
         let config = WKWebViewConfiguration()
