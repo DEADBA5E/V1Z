@@ -10,6 +10,8 @@ takes again, with its own committer and a trailer.
   branch and opens the pull request, or leaves the branch on hq for one who can.
 - **Main comes to the hive** with `sh hive/sync.sh`, in a hive clone: GitHub's new commits go
   through `hive mq` one for one, so the hive's gate tests them on every platform.
+  Run it on a hive host whose clone nobody edits by hand (wing2): the merge queue sets aside
+  uncommitted work in the clone it is run from.
 - **The hive's gate** (`sh hive/gate.sh`) refuses a tree GitHub's main never had, so the two
   cannot part.
 - **The hive builds**: a push to the hive's main runs `sh hive/build.sh` on every build box. On
