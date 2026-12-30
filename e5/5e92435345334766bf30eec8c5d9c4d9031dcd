@@ -1,0 +1,24 @@
+{
+  "base": "8b379b6b069afe0d4c00fdf8cca834a758713312",
+  "commit": "9d0a90931dee5daff0ed57a77202778aa83e699d",
+  "cost_usd": 0.1656612,
+  "findings": [
+    {
+      "file": "hive/sync.sh",
+      "line": 25,
+      "message": "`mktemp -d -t v1z-sync` works on macOS, but GNU mktemp rejects a template without X's (\"too few X's in template\"), so under `set -e` the sync exits before any cherry-pick. HIVE.md now sends people to wing2; the repo does not state its OS, but if it is Linux the documented command still fails. Use a portable form such as `mktemp -d \"${TMPDIR:-/tmp}/v1z-sync.XXXXXX\"`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "test.sh",
+      "line": 14,
+      "message": "The hive scripts are only checked with `sh -n`, which cannot catch a bad flag, so the bug fixed here passed the gate and a similar one would again. Add a test that runs sync.sh against temporary local repos (`V1Z_UPSTREAM` already allows this) with a stub `hive` on PATH, covering a plain commit and a merge commit.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6",
+  "summary": "Drops the `-q` flag that git cherry-pick does not accept, so the sync's commit loop can run, and documents running it on wing2. The flag fix is sound, but an earlier line in the script fails on Linux, which matters if wing2 is a Linux host. Reviewed by reading only; nothing was run.",
+  "tree": "e55e92435345334766bf30eec8c5d9c4d9031dcd",
+  "version": 1
+}
