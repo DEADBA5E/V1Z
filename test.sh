@@ -4,8 +4,9 @@
 #
 # The real check is `make check`: clippy + tests on the pure crates and the
 # engine crates (the engine builds against vkd3d), then tsc + vitest on web/hud
-# and web/site. It needs the toolchain (cargo, rustc, clippy, go, node) and,
-# for the engine, the vkd3d source the Makefile's engine-deps rule builds.
+# and web/site. It needs cargo + clippy + go + node; on a host where the Rust
+# toolchain lacks the clippy component (wing1's cargo comes from nix), the gate
+# runs in a nix shell that provides the full toolchain.
 set -e
 cd "$(dirname "$0")" || exit 1
 
@@ -17,6 +18,21 @@ for k in name about platforms queue host public scripts test merge check build v
   grep -q "\"$k\"" repo.json || { echo "repo.json has no $k" >&2; exit 1; }
 done
 
-make check
+gate='make check'
+if command -v cargo >/dev/null 2>&1 \
+  && command -v rustc >/dev/null 2>&1 \
+  && command -v clippy-driver >/dev/null 2>&1 \
+  && command -v go >/dev/null 2>&1 \
+  && command -v node >/dev/null 2>&1; then
+  sh -c "$gate"
+elif command -v nix >/dev/null 2>&1; then
+  nix shell \
+    nixpkgs#cargo nixpkgs#rustc nixpkgs#rustfmt nixpkgs#clippy \
+    nixpkgs#go nixpkgs#nodejs \
+    -c sh -c "$gate"
+else
+  echo "no cargo/clippy/go/node toolchain and no nix to fetch them" >&2
+  exit 1
+fi
 
 echo ok
