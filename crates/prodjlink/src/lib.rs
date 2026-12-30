@@ -1,10 +1,11 @@
 //! The Pro DJ Link wire: the packets a deck sends on the link's three UDP
-//! ports, and a live client that joins the link to read them and, asked to,
-//! write the commands a virtual player may send. A dependency-free crate (std
-//! only), embedded wherever a deck source reads the players directly — one
-//! binary, no external process at runtime.
+//! ports, a live client that joins the link to read them and, asked to,
+//! write the commands a virtual player may send, and the serving half that
+//! answers a deck's browse and load. A dependency-free crate (std only),
+//! embedded wherever a deck source reads the players directly — one binary,
+//! no external process at runtime.
 //!
-//! Two layers:
+//! Three layers:
 //!
 //! - **The parsers** in this file: status, beat, precise position and
 //!   keep-alive, read and never written.
@@ -16,6 +17,13 @@
 //!   file's tags over [`nfs`] and [`tags`]. It announces and reads by
 //!   default; with [`Config::write`] it also sends the write commands —
 //!   [`load`], [`fader`], [`onair`], [`sync`] — and nothing else.
+//! - **The server**, a device that serves a `.cdb` library made by deadbea7:
+//!   [`cdb`] reads the catalog (its SQLite reader is std-only),
+//!   [`library::Library`] turns it into the menus, playlists, tracks and
+//!   analysis a deck browses, [`server::Server`] answers the dbserver
+//!   requests, and [`nfsd`] serves the audio over NFS. [`source`] adds a
+//!   folder or rekordbox USB export, and [`masterdb`] a rekordbox
+//!   `master.db` (SQLCipher 4 decrypted, the SQLite read by hand).
 //!
 //! The reference for the parsers is two implementations that have each been
 //! run against real CDJ-3000s and hold each other to the wire:
@@ -31,27 +39,39 @@
 //! the wire reference: firmware running under cdj3k-emu and a real
 //! XDJ-1000MK2, so a deck's state can be read with no decks on the network.
 
+pub mod aes;
 pub mod analysis;
 pub mod announce;
 mod cache;
+pub mod cdb;
 pub mod dbserver;
 pub mod fader;
 mod json;
+pub mod library;
 pub mod link;
 pub mod load;
+pub mod masterdb;
 pub mod nfs;
+pub mod nfsd;
 pub mod onair;
 pub mod resolve;
+pub mod serve;
+pub mod server;
 pub mod sha256;
+pub mod sha512;
+pub mod source;
 pub mod store;
 pub mod sync;
 pub mod tags;
 pub mod write;
 
 pub use analysis::Cue;
+pub use library::{AudioSource, Library};
 pub use link::{Config, Joined, Link, Tcp, Udp, WriteError};
 pub use load::TrackKey;
+pub use nfsd::{Export, Server as NfsServer};
 pub use resolve::{lookup, Lookup};
+pub use server::Server as DBServer;
 pub use store::{Deck, Snapshot, Track};
 
 /// The 10-byte magic that begins every Pro DJ Link packet: "Qspt1WmJOL".

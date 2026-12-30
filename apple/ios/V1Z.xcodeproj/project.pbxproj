@@ -13,6 +13,7 @@
 		A10000000000000000000106 /* Microphone.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000009 /* Microphone.swift */; };
 		A10000000000000000000107 /* Battery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000010 /* Battery.swift */; };
 		A10000000000000000000104 /* bundle in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* bundle */; };
+		A10000000000000000000108 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000B /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -24,6 +25,8 @@
 		A10000000000000000000004 /* bundle */ = {isa = PBXFileReference; lastKnownFileType = folder; name = bundle; path = ../../target/ios/bundle; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000007 /* V1Z-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "V1Z-Bridging-Header.h"; sourceTree = "<group>"; };
+		A1000000000000000000000B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A1000000000000000000000A /* Multicast.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Multicast.entitlements; sourceTree = "<group>"; };
 		A10000000000000000000008 /* V1Z.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = V1Z.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -55,7 +58,9 @@
 				A10000000000000000000009 /* Microphone.swift */,
 				A10000000000000000000010 /* Battery.swift */,
 				A10000000000000000000002 /* H264.swift */,
+				A1000000000000000000000B /* Assets.xcassets */,
 				A10000000000000000000006 /* Info.plist */,
+				A1000000000000000000000A /* Multicast.entitlements */,
 				A10000000000000000000007 /* V1Z-Bridging-Header.h */,
 			);
 			path = V1Z;
@@ -131,6 +136,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000104 /* bundle in Resources */,
+				A10000000000000000000108 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -147,6 +153,7 @@
 			);
 			name = "Build Rust engine";
 			outputPaths = (
+				"$(SRCROOT)/../../target/ios/bundle",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -196,8 +203,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = "$(V1Z_TEAM)";
+				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = "$(SRCROOT)/../../crates/apple/include";
@@ -205,6 +214,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../../target/ios/aarch64-apple-ios/release";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../../target/ios/aarch64-apple-ios-sim/release";
+				MARKETING_VERSION = 0.1;
 				OTHER_LDFLAGS = (
 					"-lv1z_engine",
 					"-lc++",
@@ -227,8 +237,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = "$(V1Z_TEAM)";
+				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = "$(SRCROOT)/../../crates/apple/include";
@@ -236,6 +248,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../../target/ios/aarch64-apple-ios/release";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../../target/ios/aarch64-apple-ios-sim/release";
+				MARKETING_VERSION = 0.1;
 				OTHER_LDFLAGS = (
 					"-lv1z_engine",
 					"-lc++",

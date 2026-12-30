@@ -412,6 +412,269 @@ pub fn artwork(src: &mut dyn Source) -> io::Result<Option<Vec<u8>>> {
     Ok(best.map(|(_, _, data)| data))
 }
 
+/// A file on disk, read at any offset. The tag walks of a folder scan read
+/// the file directly, without loading it whole.
+pub struct FileSource {
+    pub file: std::fs::File,
+    pub len: u64,
+}
+
+impl Source for FileSource {
+    fn size(&self) -> u64 {
+        self.len
+    }
+
+    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        use std::io::{Read, Seek, SeekFrom};
+        self.file.seek(SeekFrom::Start(offset))?;
+        self.file.read_exact(buf)
+    }
+}
+
+/// The text a file's tags carry: what a folder scan lists a track by.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Meta {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub genre: String,
+    pub key: String,
+    pub bpm: f64,
+}
+
+/// The text metadata in a file's tags, from the same three families
+/// [`artwork`] reads: ID3v2 (MP3, and inside AIFF and WAV), FLAC's Vorbis
+/// comments, and MP4's `ilst` atoms. Empty fields mean the tag did not carry
+/// them; a file with no tag at all gives an empty [`Meta`].
+pub fn meta(src: &mut dyn Source) -> io::Result<Meta> {
+    if src.size() < 12 {
+        return Ok(Meta::default());
+    }
+    let head = read(src, 0, 12)?;
+    if &head[..3] == b"ID3" {
+        return id3_meta(src, 0);
+    }
+    if &head[..4] == b"fLaC" {
+        return flac_meta(src, 0);
+    }
+    if &head[4..8] == b"ftyp" {
+        return mp4_meta(src);
+    }
+    if &head[..4] == b"FORM" || &head[..4] == b"RIFF" {
+        if let Some(at) = id3_chunk(src, &head[..4] == b"RIFF")? {
+            return id3_meta(src, at);
+        }
+    }
+    Ok(Meta::default())
+}
+
+fn le32(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+}
+
+fn latin1(b: &[u8]) -> String {
+    b.iter().map(|&c| c as char).collect()
+}
+
+fn utf16be(b: &[u8]) -> String {
+    let units: Vec<u16> = b
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| u16::from_be_bytes(*p))
+        .collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// The text of an ID3v2 text frame body (after the encoding byte).
+fn id3_text(body: &[u8]) -> String {
+    if body.is_empty() {
+        return String::new();
+    }
+    let b = &body[1..];
+    let text = match body[0] {
+        1 => {
+            if b.len() >= 2 {
+                if u16::from_be_bytes([b[0], b[1]]) == 0xfffe {
+                    let units: Vec<u16> = b[2..]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|p| u16::from_le_bytes(*p))
+                        .collect();
+                    String::from_utf16_lossy(&units)
+                } else {
+                    utf16be(&b[2..])
+                }
+            } else {
+                String::new()
+            }
+        }
+        2 => utf16be(b),
+        3 => String::from_utf8_lossy(b).into_owned(),
+        _ => latin1(b),
+    };
+    text.trim_end_matches('\0').to_string()
+}
+
+/// The text frames of an ID3v2 tag at `at`.
+fn id3_meta(src: &mut dyn Source, at: u64) -> io::Result<Meta> {
+    let head = read(src, at, 10)?;
+    if &head[..3] != b"ID3" {
+        return Err(bad("no ID3 tag"));
+    }
+    let (major, flags, size) = (head[3], head[5], syncsafe(&head[6..]) as u64);
+    if size > MAX_TAG || !(2..=4).contains(&major) {
+        return Ok(Meta::default());
+    }
+    let mut tag = read(src, at + 10, size as usize)?;
+    if flags & 0x80 != 0 && major < 4 {
+        tag = resync(&tag);
+    }
+    let mut b = &tag[..];
+    if flags & 0x40 != 0 && major >= 3 && b.len() >= 4 {
+        let skip = if major == 4 {
+            syncsafe(b) as usize
+        } else {
+            be32(b) as usize + 4
+        };
+        b = b.get(skip..).unwrap_or(&[]);
+    }
+    let header = if major == 2 { 6 } else { 10 };
+    let mut meta = Meta::default();
+    while b.len() > header && b[0] != 0 {
+        let (id, len) = match major {
+            2 => (&b[..3], (be32(&b[2..]) & 0x00ff_ffff) as usize),
+            3 => (&b[..4], be32(&b[4..]) as usize),
+            _ => (&b[..4], syncsafe(&b[4..]) as usize),
+        };
+        let Some(body) = b.get(header..header + len) else {
+            break;
+        };
+        b = &b[header + len..];
+        let text = id3_text(body);
+        match id {
+            b"TIT2" | b"TT2" => meta.title = text,
+            b"TPE1" | b"TP1" => meta.artist = text,
+            b"TALB" | b"TAL" => meta.album = text,
+            b"TCON" | b"TCO" => meta.genre = text,
+            b"TKEY" | b"TKE" => meta.key = text,
+            b"TBPM" | b"TBP" => meta.bpm = text.parse().unwrap_or(0.0),
+            _ => {}
+        }
+    }
+    Ok(meta)
+}
+
+/// A FLAC stream's Vorbis comment block, at the `fLaC` marker `at`.
+fn flac_meta(src: &mut dyn Source, mut at: u64) -> io::Result<Meta> {
+    at += 4;
+    let mut meta = Meta::default();
+    loop {
+        let head = read(src, at, 4)?;
+        let last = head[0] & 0x80 != 0;
+        let kind = head[0] & 0x7f;
+        let len = (be32(&head) & 0x00ff_ffff) as u64;
+        if kind == 4 && len >= 8 {
+            let body = read(src, at + 4, len as usize)?;
+            vorbis(&body, &mut meta);
+            return Ok(meta);
+        }
+        at += 4 + len;
+        if last || at >= src.size() {
+            return Ok(meta);
+        }
+    }
+}
+
+/// A Vorbis comment block's `KEY=value` fields.
+fn vorbis(body: &[u8], meta: &mut Meta) {
+    if body.len() < 8 {
+        return;
+    }
+    let mut at = 4 + le32(body, 0) as usize;
+    if at + 4 > body.len() {
+        return;
+    }
+    let n = le32(body, at) as usize;
+    at += 4;
+    for _ in 0..n {
+        if at + 4 > body.len() {
+            break;
+        }
+        let len = le32(body, at) as usize;
+        at += 4;
+        if at + len > body.len() {
+            break;
+        }
+        let s = String::from_utf8_lossy(&body[at..at + len]);
+        at += len;
+        if let Some((k, v)) = s.split_once('=') {
+            match k.to_ascii_uppercase().as_str() {
+                "TITLE" => meta.title = v.to_string(),
+                "ARTIST" => meta.artist = v.to_string(),
+                "ALBUM" => meta.album = v.to_string(),
+                "GENRE" => meta.genre = v.to_string(),
+                "KEY" => meta.key = v.to_string(),
+                "BPM" => meta.bpm = v.parse().unwrap_or(0.0),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// An MP4's `ilst` metadata atoms (`©nam`, `©ART`, `©alb`, `©gen`, `tmpo`).
+fn mp4_meta(src: &mut dyn Source) -> io::Result<Meta> {
+    let size = src.size();
+    let mut meta = Meta::default();
+    let Some((mut from, mut to)) = child(src, b"moov", 0, size)? else {
+        return Ok(meta);
+    };
+    for kind in [b"udta", b"meta", b"ilst"] {
+        match child(src, kind, from, to)? {
+            Some(found) => (from, to) = found,
+            None => return Ok(meta),
+        }
+        if kind == b"meta" {
+            from += 4; // a version and flags come before its children
+        }
+    }
+    let mut at = from;
+    while let Some((kind, body, end)) = atom(src, at, to)? {
+        if let Some((dbody, dend)) = child(src, b"data", body, end)? {
+            if dend >= dbody + 8 {
+                let value = read(src, dbody + 8, (dend - dbody - 8) as usize)?;
+                match &kind {
+                    b"tmpo" if value.len() >= 2 => {
+                        meta.bpm = u16::from_be_bytes([value[0], value[1]]) as f64
+                    }
+                    b"\xa9nam" => meta.title = mp4_text(&value),
+                    b"\xa9ART" | b"aART" => meta.artist = mp4_text(&value),
+                    b"\xa9alb" => meta.album = mp4_text(&value),
+                    b"\xa9gen" => meta.genre = mp4_text(&value),
+                    _ => {}
+                }
+            }
+        }
+        at = end;
+    }
+    Ok(meta)
+}
+
+/// The text of an MP4 `data` atom: UTF-8 or UTF-16 by the atom's type word.
+fn mp4_text(data: &[u8]) -> String {
+    if data.len() < 8 {
+        return String::new();
+    }
+    let b = &data[8..];
+    let text = match be32(data) {
+        0 => return String::new(), // binary (an image, say), not text
+        2 => utf16be(b),
+        _ => String::from_utf8_lossy(b).into_owned(),
+    };
+    text.trim_end_matches('\0').to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -626,5 +889,43 @@ mod tests {
         b.read_at(99_990, &mut buf).unwrap();
         assert_eq!(buf, data[99_990..]);
         assert!(b.read_at(99_991, &mut buf).is_err());
+    }
+
+    fn id3_text_frame(id: &[u8; 4], text: &str) -> Vec<u8> {
+        let mut body = vec![3u8]; // UTF-8
+        body.extend(text.as_bytes());
+        let mut f = id.to_vec();
+        f.extend((body.len() as u32).to_be_bytes());
+        f.extend([0, 0]);
+        f.extend(&body);
+        f
+    }
+
+    #[test]
+    fn text_tags_read_metadata() {
+        let mut frames = Vec::new();
+        for (id, text) in [
+            (b"TIT2", "Go"),
+            (b"TPE1", "Moby"),
+            (b"TALB", "Go"),
+            (b"TCON", "Techno"),
+            (b"TKEY", "9A"),
+            (b"TBPM", "127"),
+        ] {
+            frames.extend(id3_text_frame(id, text));
+        }
+        let tag = id3_tag(3, &frames);
+        let m = meta(&mut &tag[..]).unwrap();
+        assert_eq!(m.title, "Go");
+        assert_eq!(m.artist, "Moby");
+        assert_eq!(m.album, "Go");
+        assert_eq!(m.genre, "Techno");
+        assert_eq!(m.key, "9A");
+        assert_eq!(m.bpm, 127.0);
+        // A file with no tag gives an empty meta, not an error.
+        assert_eq!(
+            meta(&mut &b"\0\0\0\0\0\0\0\0\0\0\0\0"[..]).unwrap(),
+            Meta::default()
+        );
     }
 }

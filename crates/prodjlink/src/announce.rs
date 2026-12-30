@@ -19,11 +19,20 @@ pub const KEEP_ALIVE: Duration = Duration::from_millis(1500);
 pub const STATUS_INTERVAL: Duration = Duration::from_millis(100);
 /// A device not heard for this long has left.
 pub const DEVICE_TIMEOUT: Duration = Duration::from_secs(10);
-/// The device numbers a watcher picks from, first free first, as L1NK's
-/// `cdj` mode does: a CDJ-3000 lists 17 and 18 as LINK sources and never
-/// shows one on 19 or 20; 41…44 are rekordbox's, and a device there joins the
-/// way rekordbox does. Never a player's number (1…6) or a mixer's (33 up).
-pub const NUMBERS: [u8; 6] = [0x11, 0x12, 0x29, 0x2a, 0x2b, 0x2c];
+/// The device numbers a watcher picks from, first free first.
+///
+/// 7…15 come first: no product claims them (players are 1…6, rekordbox on
+/// a computer 17 and up, mixers 33 and up, rekordbox on a phone 41 and up),
+/// and CDJ-3000s and rekordbox answer a device there as they do any other,
+/// so a listener takes nothing a real device will want. 41…44 and then 17
+/// and 18 follow for a link with nine listeners already: those are
+/// rekordbox's seats (a CDJ-3000 lists 17 and 18 as LINK sources and never
+/// shows 19 or 20), and are best left to what serves tracks. A device on 41
+/// and up joins the way rekordbox does. Never a player's number or a
+/// mixer's.
+pub const NUMBERS: [u8; 15] = [
+    7, 8, 9, 10, 11, 12, 13, 14, 15, 0x29, 0x2a, 0x2b, 0x2c, 0x11, 0x12,
+];
 /// The first of rekordbox's numbers.
 pub const FIRST_REKORDBOX: u8 = 0x29;
 /// The name every packet of this host carries where a deck carries its
@@ -165,6 +174,15 @@ impl Identity {
         b
     }
 
+    /// The same reply, advertising `tracks` and `playlists` as a served
+    /// collection has them.
+    pub fn media_reply_with(&self, tracks: u16, playlists: u32) -> Vec<u8> {
+        let mut b = self.media_reply();
+        b[166..168].copy_from_slice(&tracks.to_be_bytes());
+        b[172..176].copy_from_slice(&playlists.to_be_bytes());
+        b
+    }
+
     pub fn link_info(&self) -> Vec<u8> {
         let mut b = self.media_packet(kind::LINK_INFO, 72);
         let body = [
@@ -191,6 +209,16 @@ impl Identity {
             1,
         ];
         b[36..36 + body.len()].copy_from_slice(&body);
+        b
+    }
+
+    /// The link info, with the waveform color a player draws (4 three-band,
+    /// 1 blue, 3 RGB; 0 leaves the default).
+    pub fn link_info_with(&self, waveform: u8) -> Vec<u8> {
+        let mut b = self.link_info();
+        if waveform != 0 {
+            b[50] = waveform;
+        }
         b
     }
 
@@ -345,7 +373,13 @@ pub fn number_in(packet: &[u8]) -> Option<(u8, u8)> {
 /// its own part of the interval, by the clock, because a player that hears of
 /// several sources at once keeps only some of them.
 pub fn until_turn(unix: Duration, number: u8) -> Duration {
-    let turn = NUMBERS.iter().position(|&n| n == number).unwrap_or(0) as u32;
+    // six turns to an interval: rekordbox's numbers keep the turns they
+    // have always had, and a listener's number falls into one by its value
+    const SOURCES: [u8; 6] = [0x11, 0x12, 0x29, 0x2a, 0x2b, 0x2c];
+    let turn = SOURCES
+        .iter()
+        .position(|&n| n == number)
+        .unwrap_or(usize::from(number) % SOURCES.len()) as u32;
     let ka = KEEP_ALIVE.as_nanos();
     let wait = (ka + (TURN_INTERVAL * turn).as_nanos() - unix.as_nanos() % ka) % ka;
     let mut wait = Duration::from_nanos(wait as u64);
@@ -526,6 +560,12 @@ mod tests {
         );
         assert_eq!(&id.media_reply()[44..48], [0, b'r', 0, b'e']);
         assert_eq!(id.media_reply()[39], 0x11);
+        // The collection counts, and the waveform colour, ride along.
+        let m = id.media_reply_with(1234, 42);
+        assert_eq!(u16::from_be_bytes([m[166], m[167]]), 1234);
+        assert_eq!(u32::from_be_bytes([m[172], m[173], m[174], m[175]]), 42);
+        assert_eq!(id.link_info_with(4)[50], 4);
+        assert_eq!(id.link_info()[50], 1); // the body's default
     }
 
     #[test]
@@ -613,6 +653,9 @@ mod tests {
         assert_eq!(until_turn(ms(0), 0x12), ms(250));
         assert_eq!(until_turn(ms(3200), 0x12), ms(1550));
         assert_eq!(until_turn(ms(0), 0x2c), ms(1250));
+        // a listener's number has a turn too, and two listeners differ
+        assert_eq!(until_turn(ms(0), 7), ms(250));
+        assert_eq!(until_turn(ms(0), 8), ms(500));
     }
 
     struct Script {

@@ -87,6 +87,17 @@ impl<'a> Decoder<'a> {
         p
     }
 
+    /// Exactly `n` bytes, no length prefix (a fixed-size opaque such as a
+    /// file handle).
+    pub fn bytes(&mut self, n: usize) -> &'a [u8] {
+        self.next(n)
+    }
+
+    /// The bytes not yet read.
+    pub fn remaining(&self) -> &'a [u8] {
+        self.b
+    }
+
     fn handle(&mut self) -> [u8; HANDLE] {
         let mut h = [0u8; HANDLE];
         let p = self.next(HANDLE);
