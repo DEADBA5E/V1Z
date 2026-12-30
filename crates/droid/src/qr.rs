@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_code_draws_in_the_bottom_right_corner() {
-        let px = picture("http://droid:8790/tracker", FRAME).expect("a QR can be made");
+        let px = picture("http://droid:1337/tracker", FRAME).expect("a QR can be made");
         assert_eq!(px.len(), (FRAME.0 * FRAME.1 * 4) as usize);
         let at = |x: u32, y: u32| -> (u8, u8, u8, u8) {
             let i = ((y * FRAME.0 + x) * 4) as usize;
@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn no_address_is_no_code() {
         assert!(picture("", (1920, 1080)).is_none());
-        assert!(picture("http://10.0.0.1:8790/tracker", (1920, 1080)).is_some());
+        assert!(picture("http://10.0.0.1:1337/tracker", (1920, 1080)).is_some());
     }
 
     #[test]
@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn the_corner_says_the_tracker_the_controls_a_link_or_nothing() {
-        let t = "http://10.0.0.1:8790/tracker";
+        let t = "http://10.0.0.1:1337/tracker";
         let mut c = Corner::default();
         assert_eq!(c.shown(t), None);
         c.mode = Mode::Tracker;
@@ -250,7 +250,7 @@ mod tests {
         c.mode = Mode::Controls;
         assert_eq!(
             c.shown(t).unwrap(),
-            ("http://10.0.0.1:8790/play".into(), "CONTROLS".into())
+            ("http://10.0.0.1:1337/play".into(), "CONTROLS".into())
         );
         // custom opens on csquared's site, named by where it goes
         c.mode = Mode::Custom;

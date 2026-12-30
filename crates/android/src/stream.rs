@@ -66,7 +66,10 @@ pub fn watching() -> usize {
     WATCHING.load(Ordering::Relaxed)
 }
 
-pub const PORT: u16 = 8889;
+pub const PORT: u16 = 1338;
+/// MediaMTX's own port: a reader set up for MediaMTX looks here, and the
+/// links handed out before the stream moved point here. Answered too.
+const MEDIAMTX_PORT: u16 = 8889;
 const COLOR_FORMAT_SURFACE: i32 = 0x7F00_0789;
 const BITRATE_MODE_CBR: i32 = 2;
 const FLAG_KEY_FRAME: u32 = 1;
@@ -102,6 +105,25 @@ impl Stream {
         whep::on_udp(crate::wire::media);
         whep::own_socket(crate::wire::own);
         let feed = whep::spawn(SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT)))?;
+        // the same feed on MediaMTX's port; the stream is no worse without it
+        let also = feed.clone();
+        let _ = std::thread::Builder::new()
+            .name("whep-8889".into())
+            .spawn(move || {
+                let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                else {
+                    return;
+                };
+                rt.block_on(async move {
+                    if let Ok(listener) =
+                        tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, MEDIAMTX_PORT)).await
+                    {
+                        let _ = whep::serve(listener, also).await;
+                    }
+                });
+            });
         Ok(Self {
             feed,
             encoders: [None, None],

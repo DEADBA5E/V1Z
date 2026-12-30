@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-pub const PORT: u16 = 8790;
+pub const PORT: u16 = 1337;
 const POLL: Duration = Duration::from_millis(33);
 const IP_REFRESH: Duration = Duration::from_secs(1);
 
