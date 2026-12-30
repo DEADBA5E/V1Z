@@ -1,0 +1,72 @@
+{
+  "base": "ac7df46df8a6436cb1b68066313e861ff1d42767",
+  "commit": "5438ec2c82640dc77a7b0ff04745070b68bbd148",
+  "cost_usd": 4.169335,
+  "findings": [
+    {
+      "file": "crates/android/src/sync.rs",
+      "line": 771,
+      "message": "The inbox loop checks for work with `cmd_rx.try_recv().is_ok()`, which consumes the command and discards it. An online, signed-in phone spends nearly all its time here, so SIGN OUT (or a new claim code) is dropped: the token file stays, the device stays registered on the server and the user remains signed in. Keep the received command and handle it in the outer loop.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/prodjlink/src/store.rs",
+      "line": 479,
+      "message": "When a track's source player is off the link, its kept copy is looked up only the first time (`absent.insert(k)`), but `status()` clears `deck.track` on every load. Load A, then B, then A again, or load A on a second deck later, and A stays \"unknown\" although its copy is on disk. This defeats the change's main feature, and no test covers it. Clear the key from `absent` when a deck loads it.",
+      "severity": "blocking"
+    },
+    {
+      "file": "android/java/com/deadv1z/tv/Keep.java",
+      "line": 43,
+      "message": "`startForeground(int, Notification, int)` exists only from API 29, but build.sh sets min SDK 28 and there is no version check. MainActivity.onStart always starts this service, so on Android 9 the app crashes with NoSuchMethodError at launch. Guard it with SDK_INT or raise the min SDK. Hotspot.java:98 has the same problem with `getSoftApConfiguration()` (API 30) on Android 9 and 10.",
+      "severity": "blocking"
+    },
+    {
+      "file": "android/hud/layer.ts",
+      "line": 234,
+      "message": "With no beat, `dur = (60 / FALLBACK_BPM) * beats` is in seconds, but `now - tr.wall0` is in `performance.now()` milliseconds. A one-bar transition should last 2 s and instead finishes after about 2 ms, so fades, wipes and flashes all become hard cuts whenever no beat is playing. Multiply `dur` by 1000.",
+      "severity": "blocking"
+    },
+    {
+      "file": "android/pictures.sh",
+      "line": 32,
+      "message": "The script builds and runs a `scene-pictures` package, but no crate in the workspace has that name. Under `set -e` it always stops here, after downloading and unpacking the large archive, so the scene pictures that bundle.rs and scenes.rs expect it to push can never be pushed. Add the crate or remove the script.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/sync.rs",
+      "line": 221,
+      "message": "The client sends HTTP/1.1 requests, but `parse_response` returns everything after the headers as the body and ignores `Transfer-Encoding: chunked`. If the server or a proxy in front of it chunks a reply, the library JSON fails to parse and sync stays OFFLINE, or chunk framing is written into a downloaded scene or cut. Truncated bodies are not checked against Content-Length either. Decode chunked replies and verify the length, with tests.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/link.rs",
+      "line": 78,
+      "message": "Kept tracks are stored in `files.root/link-tracks`, and `files.root` is the unpacked bundle directory that `bundle::unpack` deletes whenever the bundle id changes. An app update with a new bundle therefore wipes every kept track. Store them beside `skipped.txt` in the app's internal data directory.",
+      "severity": "advice"
+    },
+    {
+      "file": "android/run.sh",
+      "line": 5,
+      "message": "`sh build.sh | tail -1` returns tail's exit status, so `set -e` does not stop on a failed build. The script then installs and starts the previous APK if one exists, which looks like a successful run of the new code. Run the build without the pipe, or check its status first.",
+      "severity": "advice"
+    },
+    {
+      "file": "5438ec2",
+      "line": 0,
+      "message": "The commit message is only the title \"keep found tracks, add LINK, announce as DEADVIZ\". It does not say what people get or why: tracks stay named after their player leaves or the app restarts, what the LINK view is for, and that other gear on the network now sees the device as DEADVIZ. Add a short release-note body.",
+      "severity": "advice"
+    },
+    {
+      "file": "5438ec2",
+      "line": 0,
+      "message": "The reviewed range covers about 1,320 files and 100k+ added lines across several PRs: the Pro DJ Link client, library sync, hotspot, streaming, transitions, and scene and cut packs. That is far more than one or two vertical slices, so defects like those above are easy to miss. Land and review these features separately.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Moves the Android show to an in-process Pro DJ Link client that keeps found tracks, and adds library sync, a hotspot, cut transitions and many scenes and cuts. Not safe to ship as is: sign-out is dropped while online, kept tracks go missing on reload, and Android 9 crashes at start. Reviewed by reading only; nothing was built or run, and not every file in this very large range was read.",
+  "tree": "2ee476175018b7c8b5c4164053174e6e2754d628",
+  "version": 1
+}
