@@ -256,7 +256,7 @@ pub fn make(device: &wgpu::Device, format: wgpu::TextureFormat) -> anyhow::Resul
         })
     };
     let reads = [read(&views[0]), read(&views[1])];
-    if let Some(e) = pollster::block_on(scope.pop()) {
+    if let Some(e) = crate::caught::check("native/bz", scope) {
         anyhow::bail!("bz: {e}");
     }
     Ok(Box::new(Bz {

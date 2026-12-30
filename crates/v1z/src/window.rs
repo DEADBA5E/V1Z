@@ -1,4 +1,4 @@
-use crate::Resize;
+use crate::Shown;
 use render::Target;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,7 +7,11 @@ use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
+#[cfg(target_os = "macos")]
+use winit::event::{ElementState, KeyEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+#[cfg(target_os = "macos")]
+use winit::keyboard::{Key, ModifiersState};
 use winit::monitor::MonitorHandle;
 use winit::window::{Fullscreen, Window, WindowId};
 
@@ -18,14 +22,21 @@ pub type WebHost = Box<dyn FnOnce() -> anyhow::Result<weblayer::Host>>;
 #[cfg(not(feature = "cef"))]
 pub type WebHost = Box<dyn FnOnce() -> anyhow::Result<()>>;
 
+pub struct Look {
+    pub fullscreen: Option<Option<usize>>,
+    pub page: Option<String>,
+}
+
 struct App {
     quit: Arc<AtomicBool>,
-    resize: Resize,
-    fullscreen: Option<Option<usize>>,
+    shown: Arc<Shown>,
+    look: Look,
     start: Option<Start>,
     window: Option<Arc<Window>>,
     render: Option<JoinHandle<()>>,
     error: Option<anyhow::Error>,
+    #[cfg(target_os = "macos")]
+    command: bool,
     #[cfg(feature = "cef")]
     web: Option<weblayer::Host>,
 }
@@ -37,11 +48,11 @@ impl ApplicationHandler for App {
         }
         let started = (|| -> anyhow::Result<()> {
             let mut attrs = Window::default_attributes().with_title("V1Z").with_inner_size(LogicalSize::new(1280.0, 720.0));
-            if let Some(index) = self.fullscreen {
+            if let Some(index) = self.look.fullscreen {
                 attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(Some(monitor(event_loop, index)?))));
             }
             let window = Arc::new(event_loop.create_window(attrs)?);
-            if self.fullscreen.is_some() {
+            if self.look.fullscreen.is_some() {
                 window.set_cursor_visible(false);
             }
             let instance = render::instance();
@@ -50,6 +61,10 @@ impl ApplicationHandler for App {
             let refresh_mhz = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).unwrap_or(60_000);
             let start = self.start.take().expect("render starts once");
             self.render = Some(start(Target::Window { instance, surface, refresh_mhz }, (size.width, size.height)));
+            #[cfg(target_os = "macos")]
+            if let Some(page) = &self.look.page {
+                crate::mac::lay_over(&window, page)?;
+            }
             self.window = Some(window);
             Ok(())
         })();
@@ -65,7 +80,16 @@ impl ApplicationHandler for App {
                 self.quit.store(true, Ordering::Relaxed);
                 event_loop.exit();
             }
-            WindowEvent::Resized(size) => *self.resize.lock().unwrap() = Some((size.width, size.height)),
+            WindowEvent::Resized(size) => *self.shown.resize.lock().unwrap() = Some((size.width, size.height)),
+            #[cfg(target_os = "macos")]
+            WindowEvent::ModifiersChanged(held) => self.command = !(held.state() - ModifiersState::SHIFT).is_empty(),
+            #[cfg(target_os = "macos")]
+            WindowEvent::KeyboardInput { event: KeyEvent { logical_key: Key::Character(key), state: ElementState::Pressed, repeat: false, .. }, .. } if !self.command => {
+                if let Some(window) = &self.window {
+                    crate::mac::press(window, &key);
+                }
+            }
+            WindowEvent::Occluded(hidden) => self.shown.hidden.store(hidden, Ordering::Relaxed),
             _ => {}
         }
     }
@@ -96,7 +120,9 @@ fn monitor(event_loop: &ActiveEventLoop, index: Option<usize>) -> anyhow::Result
     }
 }
 
-pub fn run(quit: Arc<AtomicBool>, resize: Resize, fullscreen: Option<Option<usize>>, web: Option<WebHost>, start: impl FnOnce(Target, (u32, u32)) -> JoinHandle<()> + 'static) -> anyhow::Result<()> {
+pub fn run(quit: Arc<AtomicBool>, shown: Arc<Shown>, look: Look, web: Option<WebHost>, start: impl FnOnce(Target, (u32, u32)) -> JoinHandle<()> + 'static) -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    crate::mac::stay_awake();
     let event_loop = EventLoop::new()?;
     #[cfg(feature = "cef")]
     let web = web.map(|init| init()).transpose()?;
@@ -104,12 +130,14 @@ pub fn run(quit: Arc<AtomicBool>, resize: Resize, fullscreen: Option<Option<usiz
     let _ = web;
     let mut app = App {
         quit,
-        resize,
-        fullscreen,
+        shown,
+        look,
         start: Some(Box::new(start)),
         window: None,
         render: None,
         error: None,
+        #[cfg(target_os = "macos")]
+        command: false,
         #[cfg(feature = "cef")]
         web,
     };

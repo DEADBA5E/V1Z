@@ -11,6 +11,7 @@
 //! `scene-harness` (src/bin/harness.rs), which renders every scene headless
 //! against a stand-in track and checks it, on any machine with a GPU.
 
+pub mod caught;
 pub mod cymatics;
 pub mod kernel;
 pub mod track;
@@ -56,7 +57,7 @@ pub struct Frame<'a> {
 }
 
 /// A native scene.
-pub trait Native: Send {
+pub trait Native: wgpu::WasmNotSend {
     fn frame(&mut self, f: &mut Frame<'_>);
 }
 

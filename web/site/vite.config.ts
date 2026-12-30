@@ -3,19 +3,28 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
+import { kernel, skip } from "./scenes.json";
 
 const repo = path.resolve(__dirname, "../..");
 const viz = process.env.VIZ_OUT ?? path.join(repo, "web/hud/public/viz");
 const data = path.join(repo, "crates/milkdrop/root/data");
 const textures = path.join(__dirname, "public/milkdrop/textures");
+const native = path.join(repo, "android/scenes");
 const tags = path.join(repo, "assets/presets.json");
 
-const list = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => !n.startsWith(".")).sort() : []);
-const manifest = () => JSON.stringify({ data: list(data), textures: list(textures) });
-const trusted = () => JSON.stringify(fs.existsSync(tags) ? (JSON.parse(fs.readFileSync(tags, "utf8")).trusted ?? []) : []);
+const list = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith(".")).map((e) => e.name).sort() : []);
+const manifest = () => JSON.stringify({ data: list(data), textures: list(textures), native: list(native) });
+const scenes = () => {
+  const tagged: Record<string, string[]> = fs.existsSync(tags) ? JSON.parse(fs.readFileSync(tags, "utf8")).presets : {};
+  const files = list(native).filter((n) => n.endsWith(".wgsl")).map((n) => `native/${n.slice(0, -5)}`);
+  const skipped = Object.keys(tagged).filter((name) => tagged[name].some((t) => skip.includes(t)));
+  return JSON.stringify({ native: [...files, ...kernel].sort(), skipped });
+};
 const mounts: [string, string][] = [
   ["viz/", viz],
   ["milkdrop/data/", data],
+  ["native/", native],
+  ["native/thumbs/", path.join(native, "thumbs")],
 ];
 const served: [string, string][] = [...mounts, ["presets/", path.join(__dirname, "public/presets")]];
 const version = () => {
@@ -35,9 +44,9 @@ function renderer(): Plugin {
           res.setHeader("content-type", "application/json");
           return res.end(manifest());
         }
-        if (url === "milkdrop/trusted.json") {
+        if (url === "milkdrop/scenes.json") {
           res.setHeader("content-type", "application/json");
-          return res.end(trusted());
+          return res.end(scenes());
         }
         for (const [prefix, dir] of served) {
           if (!url.startsWith(prefix)) continue;
@@ -61,7 +70,7 @@ function renderer(): Plugin {
     generateBundle() {
       if (!fs.existsSync(path.join(viz, "web_bg.wasm"))) this.error(`no renderer in ${viz}: run make viz-web`);
       this.emitFile({ type: "asset", fileName: "milkdrop/manifest.json", source: manifest() });
-      this.emitFile({ type: "asset", fileName: "milkdrop/trusted.json", source: trusted() });
+      this.emitFile({ type: "asset", fileName: "milkdrop/scenes.json", source: scenes() });
       for (const [prefix, dir] of mounts) {
         for (const name of list(dir)) this.emitFile({ type: "asset", fileName: prefix + name, source: fs.readFileSync(path.join(dir, name)) });
       }

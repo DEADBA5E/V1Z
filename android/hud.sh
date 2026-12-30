@@ -88,36 +88,4 @@ cat >"$hud/dist/index.html" <<'HTML'
   </body>
 </html>
 HTML
-# The droid's own display page: only the cuts (no HUD), with transitions. It
-# imports V1Z's cut runtime and the transition layer beside it, so a cut change
-# crossfades/wipes/iris's while both cuts keep drawing.
-cat >"$hud/dist/display.html" <<'HTML'
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0d14" />
-    <title>V1Z</title>
-    <style>
-      html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
-      #root { position: relative; width: 100vw; height: 100vh; }
-      #root canvas { position: absolute; inset: 0; }
-    </style>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script>
-      // what a type cut is handed: the face, and the tracker's CUT TEXT
-      (() => {
-        new FontFace("Stencil Gothic", "url(/cuts/font/StencilGothic.ttf)").load().then((f) => document.fonts.add(f)).catch(() => {});
-        const pull = () => fetch("/api/cut-text").then((r) => r.json()).then((j) => { globalThis.CUT_TEXT = j.text; }).catch(() => {});
-        pull();
-        setInterval(pull, 1000);
-      })();
-    </script>
-    <script type="module" src="/assets/display.js"></script>
-  </body>
-</html>
-HTML
 echo "$hud/dist"

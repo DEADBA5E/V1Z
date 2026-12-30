@@ -450,6 +450,19 @@ static void defaultState(DeviceState &s) {
 
 Device::Device(Direct3D *d3d, const D3DPRESENT_PARAMETERS &pp, Backend *backend) : d3d(d3d), pp(pp), backend(backend) {
     defaultState(state);
+    createSwapChain();
+}
+
+HRESULT Device::Reset(D3DPRESENT_PARAMETERS *next) {
+    Surface *oldColor = backBuffer, *oldDepth = autoDepth;
+    pp = *next;
+    createSwapChain();
+    oldColor->Release();
+    oldDepth->Release();
+    return D3D_OK;
+}
+
+void Device::createSwapChain() {
     D3DSURFACE_DESC desc = {};
     desc.Format = pp.BackBufferFormat;
     desc.Type = D3DRTYPE_SURFACE;

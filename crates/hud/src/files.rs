@@ -15,6 +15,8 @@ pub struct Files {
     pub milkdrop_data: PathBuf,
     pub milkdrop_textures: PathBuf,
     pub presets: PathBuf,
+    pub scenes: PathBuf,
+    pub native: Vec<String>,
     pub hidden: HashSet<String>,
     pub art: Vec<PathBuf>,
 }
@@ -31,6 +33,7 @@ pub fn router(files: Files) -> Router {
         .with_state(shared)
         .nest_service("/milkdrop/data", ServeDir::new(&files.milkdrop_data))
         .nest_service("/milkdrop/textures", ServeDir::new(&files.milkdrop_textures))
+        .nest_service("/native", ServeDir::new(&files.scenes))
 }
 
 fn names(dir: &Path) -> Vec<String> {
@@ -47,7 +50,7 @@ fn names(dir: &Path) -> Vec<String> {
 }
 
 async fn manifest(State(files): State<Arc<Files>>) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "data": names(&files.milkdrop_data), "textures": names(&files.milkdrop_textures) }))
+    Json(serde_json::json!({ "data": names(&files.milkdrop_data), "textures": names(&files.milkdrop_textures), "native": names(&files.scenes) }))
 }
 
 pub fn preset_index(root: &Path) -> Vec<String> {
@@ -86,7 +89,7 @@ fn visible(presets: Vec<String>, hidden: &HashSet<String>) -> Vec<String> {
 async fn index(State(files): State<Arc<Files>>, Query(q): Query<HashMap<String, String>>) -> Response {
     let root = files.presets.clone();
     let all = q.contains_key("all");
-    match tokio::task::spawn_blocking(move || preset_index(&root)).await.map(|p| if all { p } else { visible(p, &files.hidden) }) {
+    match tokio::task::spawn_blocking(move || preset_index(&root)).await.map(|p| if all { p } else { visible(p, &files.hidden) }).map(|p| [p, files.native.clone()].concat()) {
         Ok(presets) => Json(serde_json::json!({ "presets": presets, "textures": [] })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }

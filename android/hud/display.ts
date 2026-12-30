@@ -4,6 +4,7 @@
 // patched: its cut runtime (catalog, reading, the controller) is imported as
 // it is.
 
+import { sender } from "./frames";
 import { CutLayer } from "./layer";
 import { HubSocket, type Codec } from "@v1z/ui/socket";
 import type { ServerMessage } from "@v1z/ui/gen/protocol";
@@ -29,6 +30,7 @@ const conn = new HubSocket(
 
 const root = document.getElementById("root")!;
 new CutLayer(conn, {
+  drawn: params.has("frames") ? sender(960, 540, params.get("frames")!) : undefined,
   fps: 30,
   place: (el) => root.append(el),
   report: (text) =>

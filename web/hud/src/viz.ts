@@ -3,7 +3,6 @@ import type { AudioWindow, Telemetry } from "@v1z/ui/gen/protocol";
 import type { HubSocket } from "./socket";
 
 const ROOT = "/milkdrop";
-const SCENE = [1920, 1080] as const;
 const BLEND_SECONDS = 2.7;
 const POINTS = 256;
 
@@ -22,8 +21,11 @@ interface Frame {
 
 interface Viz {
   adapter(): string;
-  load(path: string, blendSeconds: number): void;
+  load(name: string, blendSeconds: number, source?: string): void;
   resize(width: number, height: number): void;
+  sizes(): Uint32Array;
+  tend(changing: boolean): boolean;
+  unseen(): void;
   set_period_ms(ms: number): void;
   set_audio(left?: Uint8Array, right?: Uint8Array): void;
   warp_source(): string;
@@ -39,7 +41,7 @@ interface Module {
   default(): Promise<unknown>;
   add_file(path: string, data: Uint8Array): void;
   has_file(path: string): boolean;
-  Viz: { create(canvas: HTMLCanvasElement, width: number, height: number, seed: number): Promise<Viz> };
+  Viz: { create(canvas: HTMLCanvasElement, gpu: string, touch: boolean, seed: number): Promise<Viz> };
 }
 
 export interface VizView {
@@ -76,10 +78,11 @@ function pick(src: Uint8Array, points: number, max: boolean) {
   return out;
 }
 
-async function loadRoot(wasm: Module) {
-  const manifest: { data: string[]; textures: string[] } = await (await fetch(`${ROOT}/manifest.json`)).json();
+async function loadRoot(wasm: Module): Promise<Set<string>> {
+  const manifest: { data: string[]; textures: string[]; native: string[] } = await (await fetch(`${ROOT}/manifest.json`)).json();
   const files = [...manifest.data.map((n) => `data/${n}`), ...manifest.textures.map((n) => `textures/${n}`)];
   await Promise.all(files.map(async (f) => wasm.add_file(`${ROOT}/${f}`, await bytes(`${ROOT}/${f}`))));
+  return new Set(manifest.native.map((f) => `native/${f}`));
 }
 
 export async function startViz(canvas: HTMLCanvasElement, conn: HubSocket, view: VizView) {
@@ -94,7 +97,7 @@ export async function startViz(canvas: HTMLCanvasElement, conn: HubSocket, view:
   const wasm: Module = await import(/* @vite-ignore */ `${location.origin}/viz/web.js`);
   await wasm.default();
   set({ status: "loading MilkDrop data" });
-  await loadRoot(wasm);
+  const shaders = await loadRoot(wasm);
 
   const fit = () => {
     const dpr = window.devicePixelRatio || 1;
@@ -102,16 +105,20 @@ export async function startViz(canvas: HTMLCanvasElement, conn: HubSocket, view:
   };
   [canvas.width, canvas.height] = fit();
   set({ status: "starting WebGPU" });
-  const viz: Viz = await wasm.Viz.create(canvas, SCENE[0], SCENE[1], (Math.random() * 2 ** 32) >>> 0);
+  const info = (await navigator.gpu.requestAdapter())?.info;
+  const viz: Viz = await wasm.Viz.create(canvas, [info?.vendor, info?.architecture].join(" ").toLowerCase(), matchMedia("(pointer: coarse)").matches, (Math.random() * 2 ** 32) >>> 0);
   const adapter = viz.adapter();
-  const describe = () => set({ output: `${canvas.width}x${canvas.height} · scene ${SCENE[0]}x${SCENE[1]}${adapter ? ` · ${adapter}` : ""}` });
-  describe();
+  const describe = () => {
+    const [w, h, sw, sh] = viz.sizes();
+    const output = `${w}x${h} · scene ${sw}x${sh}${adapter ? ` · ${adapter}` : ""}`;
+    if (output !== view.local.output) set({ output });
+  };
+  document.addEventListener("visibilitychange", () => viz.unseen());
   new ResizeObserver(() => {
     const [w, h] = fit();
     if (w === canvas.width && h === canvas.height) return;
     [canvas.width, canvas.height] = [w, h];
     viz.resize(w, h);
-    describe();
   }).observe(canvas);
 
   const art = new Set<string>();
@@ -122,10 +129,12 @@ export async function startViz(canvas: HTMLCanvasElement, conn: HubSocket, view:
     if (!name || name === loaded || name === pending) return;
     pending = name;
     try {
-      const path = presetUrl(name);
-      if (!wasm.has_file(path)) wasm.add_file(path, await bytes(path));
+      const path = `/presets/${name}.milk`;
+      const native = name.startsWith("native/");
+      const source = shaders.has(`${name}.wgsl`) ? new TextDecoder().decode(await bytes(`/${name}.wgsl`)) : undefined;
+      if (!native && !wasm.has_file(path)) wasm.add_file(path, await bytes(presetUrl(name)));
       if (pending !== name) return;
-      viz.load(path, loaded ? BLEND_SECONDS : 0);
+      viz.load(name, loaded ? BLEND_SECONDS : 0, source);
       loaded = name;
       set({ status: "" });
     } catch (e) {
@@ -188,6 +197,8 @@ export async function startViz(canvas: HTMLCanvasElement, conn: HubSocket, view:
       console.error(e);
       return;
     }
+    viz.tend(false);
+    describe();
     for (const m of viz.messages()) console.warn(`milkdrop: ${m}`);
     const warp = viz.warp_source();
     if (warp !== view.local.art_warp_source) set({ art_warp_source: warp });

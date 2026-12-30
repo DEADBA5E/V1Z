@@ -20,6 +20,7 @@ static void bindD3DX() {
 static LPDIRECT3DDEVICE9 hostDevice;
 static D3DPRESENT_PARAMETERS hostParameters;
 static HWND hostWindow;
+static DXContext *hostContext;
 
 void md2_set_host_device(LPDIRECT3DDEVICE9 device, const D3DPRESENT_PARAMETERS *pp, HWND window) {
     hostDevice = device;
@@ -28,6 +29,7 @@ void md2_set_host_device(LPDIRECT3DDEVICE9 device, const D3DPRESENT_PARAMETERS *
 }
 
 DXContext::DXContext(HWND hWndWinamp, HINSTANCE hInstance, LPCWSTR, LPCSTR, WNDPROC, LONG_PTR uWindowLong, int minimize_winamp, wchar_t *szIniFile) {
+    hostContext = this;
     m_classAtom = 0;
     m_szWindowCaption[0] = 0;
     m_hwnd = hostWindow;
@@ -93,6 +95,12 @@ BOOL DXContext::StartOrRestartDevice(DXCONTEXT_PARAMS *pParams) {
         return FALSE;
     m_ready = FALSE;
     return Internal_Init(pParams, TRUE);
+}
+
+bool md2_resize_host(const D3DPRESENT_PARAMETERS *pp) {
+    hostParameters = *pp;
+    DXCONTEXT_PARAMS mode = hostContext->m_current_mode;
+    return hostContext->StartOrRestartDevice(&mode);
 }
 
 BOOL DXContext::OnUserResizeWindow(RECT *, RECT *) {

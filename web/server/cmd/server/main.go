@@ -22,7 +22,7 @@ import (
 )
 
 var (
-	daily     = regexp.MustCompile(`^/(acts|posters|presets|milkdrop|viz)/|^/(favicon-\d+|apple-touch-icon)\.png$`)
+	daily     = regexp.MustCompile(`^/(acts|milkdrop|native|posters|presets|viz)/|^/(favicon-\d+|apple-touch-icon)\.png$`)
 	immutable = regexp.MustCompile(`^/assets/`)
 )
 

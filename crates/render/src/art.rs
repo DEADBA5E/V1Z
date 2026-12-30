@@ -13,6 +13,14 @@ pub const PALETTES: [(&str, [u32; 4]); 6] = [
     ("mono", [0x0b0b0f, 0x5a5a66, 0xb4b4c0, 0xffffff]),
 ];
 
+/// The three accents of the palette of this name, which a native scene is
+/// colored with.
+pub fn scene_accents(palette: &str) -> [[f32; 3]; 3] {
+    let (_, stops) = PALETTES.iter().find(|(name, _)| *name == palette).unwrap_or(&PALETTES[0]);
+    let rgb = |hex: u32| [16, 8, 0].map(|shift| ((hex >> shift) & 0xff) as f32 / 255.0);
+    [rgb(stops[1]), rgb(stops[2]), rgb(stops[3])]
+}
+
 fn rgb(hex: u32) -> Color {
     [((hex >> 16) & 0xff) as f32 / 255.0, ((hex >> 8) & 0xff) as f32 / 255.0, (hex & 0xff) as f32 / 255.0]
 }
@@ -684,6 +692,11 @@ impl ArtLayer {
             entries.push(wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&t.view) });
         }
         device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("art"), layout, entries: &entries })
+    }
+
+    pub fn set_scene(&mut self, device: &wgpu::Device, scene_view: wgpu::TextureView) {
+        self.scene_view = scene_view;
+        self.rebind(device);
     }
 
     fn rebind(&mut self, device: &wgpu::Device) {

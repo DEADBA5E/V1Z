@@ -53,8 +53,16 @@ interface Transition {
   wall0: number;
 }
 
+// What the page shows, bottom to top: a cut's canvas, or the white burst.
+export interface Layer {
+  alpha: number;
+  canvas?: HTMLCanvasElement;
+  mask?: { kind: string; p: number };
+}
+
 export interface Options {
   fps: number;
+  drawn?(layers: Layer[]): void;
   place(el: HTMLElement): void;
   report(text: string): void;
   size(detail: number): [width: number, height: number];
@@ -179,6 +187,7 @@ export class CutLayer {
   private tick = (now: number) => {
     if (!this.current && !this.leaving && !this.transition) {
       this.running = false;
+      this.options.drawn?.([]);
       return;
     }
     requestAnimationFrame(this.tick);
@@ -215,6 +224,21 @@ export class CutLayer {
     if (this.leaving) this.drawCut(this.leaving, now, time, colors);
     if (this.current) this.drawCut(this.current, now, time, colors);
     this.apply(p);
+    this.options.drawn?.(this.layers(p ?? 1));
+  }
+
+  private layers(p: number): Layer[] {
+    const strength = Math.min(1, this.ctl.state.cut_opacity);
+    const kind = this.transition?.kind ?? "";
+    const layer = (s: Showing, alpha: number): Layer => ({ alpha: strength * (s.cut.strength ?? 1) * alpha, canvas: s.canvas });
+    const out: Layer[] = [];
+    if (this.leaving) out.push(layer(this.leaving, this.transition ? outgoingAlpha(kind, p) : 0));
+    if (this.current?.placed) {
+      const mask = incomingMask(kind, p) ? { kind, p } : undefined;
+      out.push({ ...layer(this.current, this.transition ? incomingOpacity(kind, p) : 1), mask });
+    }
+    if (this.flash) out.push({ alpha: flashAlpha(kind, p) });
+    return out;
   }
 
   private progress(tr: Transition, s: State, now: number, time: number): number {

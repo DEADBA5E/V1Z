@@ -65,7 +65,7 @@ endif
 export VKD3D_SRC SPIRV_INCLUDE
 
 .PHONY: all backend frontend run run-backend projectm install deploy clean distclean help
-.PHONY: hud-web viz-web web-deps site site-dev site-server site-serve site-install site-deploy v1z-rs v1z-app l1nk nuc-rs nuc-restore win-rs win-stop pipeline-gif survey presets-json
+.PHONY: check check-rust check-engine check-web engine-deps hud-web viz-web web-deps site site-dev site-server site-serve site-install site-deploy v1z-rs v1z-app l1nk nuc-rs nuc-restore win-rs win-stop pipeline-gif survey presets-json
 
 all: $(ALL)
 
@@ -85,12 +85,14 @@ help:
 	@printf "  make site-install Build the site, renderer and server here and run them as the deadv1z user service\n"
 	@printf "  make site-deploy  Have $(SITE_HOST) fetch the pushed branch and run make site-install\n"
 	@printf "  make v1z-rs       Build the Rust visualizer ($(V1Z_RS)) with the embedded HUD\n"
+	@printf "  make v1z-app      Build target/release/V1Z.app, which runs on any Mac by itself (CEF=1 for web layers)\n"
 	@printf "  make l1nk         Build the Pro DJ Link listener v1z runs, into $(L1NK_OUT)\n"
 	@printf "  make nuc-rs     Sync to $(NUC), build, take the projector and run the Rust visualizer\n"
 	@printf "  make nuc-restore  Stop the Rust visualizer on $(NUC) and restart the normal stack\n"
 	@printf "  make win-rs       Sync to $(NUC_WIN), build there and run the visualizer on its desktop\n"
 	@printf "  make win-stop     Stop the visualizer on $(NUC_WIN)\n"
 	@printf "  make survey       Profile presets headless (load, switch and frame cost, brightness, flashing) into $(SURVEY)\n"
+	@printf "  make check        Lint and test the Rust crates and the web pages, as CI does (check-rust, check-engine, check-web)\n"
 	@printf "  make presets-json Tag presets from $(SURVEY_RESULTS) into assets/presets.json, read by auto-switch\n"
 	@printf "  make pipeline-gif Render docs/pipeline.gif, the README's stage-by-stage MilkDrop movie\n"
 	@printf "  make clean        Remove app and backend builds (keeps projectM)\n"
@@ -162,11 +164,15 @@ else
 	test -x $(WASI_SDK)/bin/clang || { mkdir -p $(DEPS) && rm -rf $(WASI_SDK) && \
 		curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-$(WASI_SDK_VERSION)/wasi-sdk-$(WASI_SDK_VERSION).0-$(WASI_SDK_ARCH)-linux.tar.gz | tar -xz -C $(DEPS) && \
 		mv $(DEPS)/wasi-sdk-$(WASI_SDK_VERSION).0-$(WASI_SDK_ARCH)-linux $(WASI_SDK); }
-	test -d $(DEPS)/SPIRV-Headers || git clone -q --depth 1 -b $(SPIRV_HEADERS) https://github.com/KhronosGroup/SPIRV-Headers $(DEPS)/SPIRV-Headers
 endif
 	rustup target add wasm32-unknown-unknown
 	cargo install wasm-bindgen-cli --version $(WASM_BINDGEN_VERSION) --locked
-	$(MAKE) $(VKD3D_GEN)
+	$(MAKE) engine-deps
+
+engine-deps: $(VKD3D_GEN)
+ifneq ($(UNAME),Darwin)
+	test -d $(DEPS)/SPIRV-Headers || git clone -q --depth 1 -b $(SPIRV_HEADERS) https://github.com/KhronosGroup/SPIRV-Headers $(DEPS)/SPIRV-Headers
+endif
 
 $(VKD3D_GEN): third_party/vkd3d.patch
 	rm -rf $(VKD3D_SRC)
@@ -178,6 +184,24 @@ $(VKD3D_GEN): third_party/vkd3d.patch
 		$(FLEX) -o libs/vkd3d-shader/$$g.yy.c libs/vkd3d-shader/$$g.l && \
 		$(BISON) -d -o libs/vkd3d-shader/$$g.tab.c libs/vkd3d-shader/$$g.y || exit 1; \
 	done
+
+PURE_CRATES   := autopilot dmx droid hud hudlayer mix prodjlink render scene scenes tracker whep
+ENGINE_CRATES := milkdrop show stage v1z
+
+check: check-rust check-engine check-web
+
+check-rust:
+	cargo clippy --locked $(addprefix -p ,$(PURE_CRATES)) --all-targets -- -D warnings
+	cargo test --locked $(addprefix -p ,$(PURE_CRATES))
+
+check-engine: export VKD3D_STATIC = 1
+check-engine: engine-deps
+	cargo clippy --locked $(addprefix -p ,$(ENGINE_CRATES)) --lib --bins --tests -- -D warnings
+	cargo test --locked $(addprefix -p ,$(ENGINE_CRATES)) --lib --bins
+
+check-web: web/hud/node_modules web/site/node_modules
+	cd web/hud && npx tsc --noEmit && npx vitest run
+	cd web/site && npx tsc --noEmit && npx vitest run
 
 viz-web:
 	cargo build -p web --target wasm32-unknown-unknown --profile web
@@ -229,9 +253,12 @@ l1nk:
 v1z-rs: l1nk
 	PKG_CONFIG_PATH=$(WPE_PREFIX)/lib/pkgconfig cargo build --release -p v1z $(RS_FEATURES)
 
-v1z-app: l1nk
-	cargo build --release -p v1z --features cef
-	crates/weblayer/bundle.sh target/release/v1z target/release/V1Z.app
+v1z-app: export MACOSX_DEPLOYMENT_TARGET ?= 14.0
+v1z-app: export VKD3D_STATIC = 1
+v1z-app: l1nk hud-web $(VKD3D_GEN)
+	cargo build --release -p v1z --target-dir target/app $(if $(filter 1,$(CEF)),--features cef)
+	cp $(L1NK_OUT)/l1nk target/app/release/
+	CEF=$(CEF) crates/v1z/bundle.sh target/app/release/v1z target/release/V1Z.app
 
 nuc-rs: viz-web hud-web
 	rsync -a --delete --exclude .git --exclude /target --exclude node_modules --exclude /build --exclude /run --exclude /third_party/projectm ./ $(NUC):v1z-rust/

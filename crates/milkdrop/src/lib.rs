@@ -23,6 +23,7 @@ unsafe extern "C" {
     fn md_frame(gpu: *mut c_void, now: f64, left: *const u8, right: *const u8) -> c_int;
     fn md_backbuffer(gpu: *mut c_void) -> u32;
     fn md_loading() -> c_int;
+    fn md_resize(gpu: *mut c_void, w: c_int, h: c_int) -> c_int;
     fn md_abandoned() -> u32;
     fn md_levels() -> *const f32;
     fn md_window_size() -> c_int;
@@ -261,6 +262,21 @@ impl Milkdrop {
 
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32) -> anyhow::Result<bool> {
+        if (width, height) == (self.width, self.height) {
+            return Ok(true);
+        }
+        let p = self.ptr();
+        match unsafe { md_resize(p, width as c_int, height as c_int) } {
+            0 => {}
+            75 => return Ok(false),
+            rc => bail!("MilkDrop failed to resize to {width}x{height} ({rc}): {:?}", take_messages()),
+        }
+        (self.width, self.height) = (width, height);
+        self.blit = None;
+        Ok(true)
     }
 
     pub fn backbuffer(&mut self) -> &wgpu::Texture {

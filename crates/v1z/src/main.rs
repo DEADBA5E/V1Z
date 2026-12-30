@@ -1,10 +1,17 @@
 mod audio;
 mod engine;
 mod pointer;
+mod place;
+#[cfg(target_os = "macos")]
+mod mac;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod window;
 
-type Resize = Arc<std::sync::Mutex<Option<(u32, u32)>>>;
+#[derive(Default)]
+struct Shown {
+    resize: std::sync::Mutex<Option<(u32, u32)>>,
+    hidden: AtomicBool,
+}
 
 use clap::{Parser, ValueEnum};
 use hud::{Action, Hub, Level, State};
@@ -53,8 +60,8 @@ struct Args {
     connector: Option<String>,
     #[arg(long, value_parser = size, default_value = "3840x2160")]
     size: (u32, u32),
-    #[arg(long, value_parser = size, default_value = "1920x1080")]
-    scene: (u32, u32),
+    #[arg(long, value_parser = size, help = "Draw the scenes at this size (default: what this GPU keeps up with)")]
+    scene: Option<(u32, u32)>,
     #[arg(long, default_value_t = 8790)]
     port: u16,
     #[arg(long, help = "Remote URL for the HUD QR code (default: http://<LAN IP>:<port>/)")]
@@ -67,15 +74,15 @@ struct Args {
     no_webview: bool,
     #[arg(long)]
     frames: Option<u64>,
-    #[arg(long, default_value = "shots")]
+    #[arg(long, default_value_os_t = place::shots())]
     shots: PathBuf,
     #[arg(long, value_enum, default_value_t = Visual::Milkdrop)]
     engine: Visual,
-    #[arg(long, default_value_os_t = default_presets())]
+    #[arg(long, default_value_os_t = place::presets())]
     presets: PathBuf,
     #[arg(long, help = "MilkDrop textures (default: Textures next to the presets)")]
     textures: Option<PathBuf>,
-    #[arg(long, default_value_os_t = home().join("Music/DEADCA7/onair/pcm.sock"))]
+    #[arg(long, default_value_os_t = place::home().join("Music/DEADCA7/onair/pcm.sock"))]
     pcm: PathBuf,
     #[arg(long, help = "Start on this input device (name substring) instead of the DEADCA7 recorder (macOS, Linux) or system audio (Windows); the HUD can switch it later")]
     audio_device: Option<String>,
@@ -87,9 +94,9 @@ struct Args {
     blend: f32,
     #[arg(long, help = "Start in autopilot: change the preset and the look when the master deck plays a cue point (needs L1NK)")]
     autopilot: bool,
-    #[arg(long, help = "Artwork image or directory of images (repeatable)", default_values_os_t = vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/artwork"))])]
+    #[arg(long, help = "Artwork image or directory of images (repeatable)", default_values_os_t = vec![place::artwork()])]
     art: Vec<PathBuf>,
-    #[arg(long, help = "Preset tags from the survey, used to keep presets out of auto-switch", default_value_os_t = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets.json")))]
+    #[arg(long, help = "Preset tags from the survey, used to keep presets out of auto-switch", default_value_os_t = place::preset_tags())]
     preset_tags: PathBuf,
     #[arg(long, value_delimiter = ',', default_value = "strobe,empty,broken,transition,slow", help = "Tags that keep a preset out of auto-switch and the HUD picker; open the HUD with ?all to pick one by hand")]
     skip: Vec<String>,
@@ -105,7 +112,7 @@ struct Args {
     link_mode: LinkMode,
     #[arg(long, help = "Don't advertise the hub over mDNS")]
     no_mdns: bool,
-    #[arg(long, default_value_os_t = default_art_cache(), help = "Where to keep cover art fetched from L1NK")]
+    #[arg(long, default_value_os_t = place::cache().join("art"), help = "Where to keep cover art fetched from L1NK")]
     art_cache: PathBuf,
     #[arg(long = "layer", value_name = "URL", help = "Web page to draw over the visuals, such as https://deadv1z.com/play/?embed&layers=rings (repeatable; needs the cef feature)")]
     layers: Vec<String>,
@@ -121,41 +128,11 @@ impl Output {
     }
 }
 
-fn home() -> PathBuf {
-    PathBuf::from(std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default())
-}
-
-fn env_dir(var: &str, fallback: &str) -> PathBuf {
-    std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| home().join(fallback))
-}
-
-fn default_presets() -> PathBuf {
-    let base = if cfg!(target_os = "macos") {
-        home().join("Library/Application Support/DEADCA7")
-    } else if cfg!(windows) {
-        env_dir("APPDATA", "AppData/Roaming").join("DEADCA7")
-    } else {
-        home().join(".local/share/deadca7/visualizer")
-    };
-    base.join("CreamOfTheCrop/Presets")
-}
-
 fn avoid(args: &Args, hub: &Hub) -> engine::Avoid {
     engine::Avoid::load(&args.preset_tags, args.skip.clone()).unwrap_or_else(|e| {
         hub.log("milkdrop", Level::Warn, format!("no preset tags from {}: {e:#}", args.preset_tags.display()));
         engine::Avoid::default()
     })
-}
-
-fn default_art_cache() -> PathBuf {
-    let base = if cfg!(target_os = "macos") {
-        home().join("Library/Caches")
-    } else if cfg!(windows) {
-        env_dir("LOCALAPPDATA", "AppData/Local")
-    } else {
-        env_dir("XDG_CACHE_HOME", ".cache")
-    };
-    base.join("v1z/art")
 }
 
 fn hostname() -> Option<String> {
@@ -177,7 +154,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(code) = weblayer::subprocess() {
         std::process::exit(code);
     }
-    let args = Args::parse();
+    let args = Args::parse_from(std::env::args_os().filter(|a| !a.to_string_lossy().starts_with("-psn_")));
     if !args.layers.is_empty() && !cfg!(feature = "cef") {
         anyhow::bail!("--layer needs v1z built with the cef feature");
     }
@@ -204,15 +181,19 @@ fn main() -> anyhow::Result<()> {
         art_follow: true,
         palettes: render::art::PALETTES.iter().map(|(name, stops)| hud::protocol::Palette { name: (*name).into(), colors: stops.iter().map(|c| format!("#{c:06x}")).collect() }).collect(),
         web: true,
+        mode: if cfg!(target_os = "macos") { hud::HudMode::Full } else { hud::HudMode::default() },
         web_layers: args.layers.len() as u32,
         ..Default::default()
     });
+    hub.set_cuts(hud::bundled_cuts(engine::seed()?));
     hub.art().set_dir(args.art_cache.clone());
     let avoid = avoid(&args, &hub);
     let files = hud::Files {
-        milkdrop_data: PathBuf::from(milkdrop::DATA_DIR).join("data"),
+        milkdrop_data: place::milkdrop().join("data"),
         milkdrop_textures: textures(&args),
         presets: args.presets.clone(),
+        native: stage::native::names(&place::scenes()),
+        scenes: place::scenes(),
         hidden: avoid.hidden(),
         art: art_files(&args.art),
     };
@@ -257,14 +238,14 @@ fn main() -> anyhow::Result<()> {
     let overlay = overlay(webview, &mailbox);
     #[cfg(feature = "cef")]
     let web = (!args.layers.is_empty() && !matches!(args.output, Output::Window)).then(|| weblayer::Host::init(&web_log(&hub))).transpose()?;
-    let resize: Resize = Arc::default();
+    let shown: Arc<Shown> = Arc::default();
     let start = {
-        let (args, hub, quit, resize) = (args.clone(), hub.clone(), quit.clone(), resize.clone());
+        let (args, hub, quit, shown) = (args.clone(), hub.clone(), quit.clone(), shown.clone());
         move |target: Target, size: (u32, u32)| {
             std::thread::Builder::new()
                 .name("render".into())
                 .spawn(move || {
-                    if let Err(e) = run(&args, &hub, &avoid, actions, overlay, ready_tx, &quit, target, size, &resize) {
+                    if let Err(e) = run(&args, &hub, &avoid, actions, overlay, ready_tx, &quit, target, size, &shown) {
                         eprintln!("v1z: {e:#}");
                         hub.log("v1z", Level::Error, format!("render stopped: {e:#}"));
                     }
@@ -278,7 +259,7 @@ fn main() -> anyhow::Result<()> {
         Output::Kms => start(Target::Kms { connector: args.connector.clone() }, args.size),
         Output::Headless => start(Target::Headless, args.size),
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        Output::Window => return window::run(quit, resize, args.fullscreen, web_host(&args, &hub), start),
+        Output::Window => return window::run(quit, shown, window::Look { fullscreen: args.fullscreen, page: (!args.no_webview).then(|| format!("http://127.0.0.1:{}/?view=display", args.port)) }, web_host(&args, &hub), start),
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         Output::Window => anyhow::bail!("--output window is only available on macOS and Windows"),
     };
@@ -416,9 +397,9 @@ fn run(
     quit: &AtomicBool,
     target: Target,
     size: (u32, u32),
-    resize: &Resize,
+    shown: &Shown,
 ) -> anyhow::Result<()> {
-    let mut comp = Compositor::new(Options { target, size, scene_size: args.scene, frame_latency: args.frame_latency, grade_table: false })?;
+    let mut comp = Compositor::new(Options { target, size, scene_size: args.scene.unwrap_or((1920, 1080)), frame_latency: args.frame_latency, grade_table: false })?;
     let _ = ready.send(comp.dmabuf_modifiers().to_vec());
     #[cfg(target_os = "linux")]
     let has_overlay = overlay.is_some();
@@ -426,20 +407,19 @@ fn run(
         comp.attach_overlay(mailbox, sink);
     }
     let (w, h) = comp.size();
-    let (sw, sh) = comp.scene_size();
     let hz = 1000.0 / comp.period_ms();
-    hub.update(|s| s.output = format!("{w}x{h}@{hz:.0} · scene {sw}x{sh}"));
-    hub.log("render", Level::Info, format!("output {w}x{h}@{hz:.2}, scene {sw}x{sh}"));
 
     let mut scene = match args.engine {
         Visual::Placeholder => Engine::Placeholder(Placeholder::new()),
         Visual::Milkdrop => {
             let pcm = audio::Pcm::start(hub.clone(), args.pcm.clone(), args.audio_device.as_deref());
-            let root = engine::milkdrop_root(&std::env::current_dir()?, &textures(args))?;
             hub.update(|s| s.audio = audio::TEST_PULSE.into());
-            Engine::Milkdrop(Box::new(MilkScene::new(comp.gpu(), root, &args.presets, comp.scene_size(), pcm, hub.clone(), args.switch_seconds, args.blend, args.preset_seed, avoid)?))
+            let library = engine::Library { presets: args.presets.clone(), textures: textures(args), milkdrop: place::milkdrop(), scenes: place::scenes(), state: place::state() };
+            let opts = engine::Options { library: &library, avoid, scene: args.scene, switch_seconds: args.switch_seconds, blend: args.blend, seed: args.preset_seed };
+            Engine::Milkdrop(Box::new(MilkScene::new(&mut comp, opts, pcm, hub.clone())?))
         }
     };
+    let mut sizes = ((0, 0), (0, 0));
     if args.autopilot {
         hub.set_autopilot(true);
     }
@@ -504,7 +484,7 @@ fn run(
         if let Engine::Placeholder(p) = &mut scene {
             p.level = hud::meter::synthetic(time).levels[0];
         }
-        if let Some((w, h)) = resize.lock().unwrap().take() {
+        if let Some((w, h)) = shown.resize.lock().unwrap().take() {
             comp.resize(w, h);
             #[cfg(feature = "cef")]
             for layer in &layers {
@@ -514,10 +494,24 @@ fn run(
         let cue = hub.fly();
         let state = hub.state();
         if let Engine::Milkdrop(m) = &mut scene {
+            if shown.hidden.load(Ordering::Relaxed) {
+                m.unseen();
+            }
+            m.resize(&mut comp);
             m.tick(hud::track_key(&state.now).as_deref());
             if cue && m.rotation.auto {
                 m.switch(false, hud::CUE_BLEND);
             }
+        }
+        let drawn = match &scene {
+            Engine::Milkdrop(m) => m.drawn(),
+            Engine::Placeholder(_) => comp.scene_size(),
+        };
+        if (comp.size(), drawn) != sizes {
+            sizes = (comp.size(), drawn);
+            let ((w, h), (sw, sh)) = sizes;
+            hub.update(|s| s.output = format!("{w}x{h}@{hz:.0} · scene {sw}x{sh}"));
+            hub.log("render", Level::Info, format!("output {w}x{h}@{hz:.2}, scene {sw}x{sh}"));
         }
         let want = state.art_follow.then(|| hub.followed()).flatten();
         if want.as_ref().map(|i| &i.path) != followed.as_ref() {
@@ -552,6 +546,7 @@ fn run(
         }
         if let Engine::Milkdrop(m) = &mut scene {
             m.observe(stats.missed);
+            std::thread::sleep(m.tend());
         }
         let sound = scene.sound(time);
         #[cfg(feature = "cef")]

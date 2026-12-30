@@ -4,7 +4,7 @@
 # App Store Connect key under ~/.hive/var.
 #   --check    ask App Store Connect (app ID, profile, record); no archive
 #   --archive  sign and archive, read the entitlements back; no upload
-# The project keeps com.deadba5e.v1z.spike and automatic signing for Xcode; everything for the
+# The project keeps com.deadba5e.v1z and automatic signing for Xcode; everything for the
 # record is passed to xcodebuild here. The build carries the multicast entitlement when the
 # profile grants it. V1Z_BUILD and V1Z_SHA name the build where there is no git (a copied tree);
 # VKD3D_SRC and SPIRV_INCLUDE pass through to build-rust.sh.

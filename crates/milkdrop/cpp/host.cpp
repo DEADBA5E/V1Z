@@ -168,6 +168,28 @@ int md_loading() {
     return Loading::of(g_plugin) != 0;
 }
 
+int md_resize(void *gpu, int width, int height) {
+    if (md_loading())
+        return 75;
+    bridge_set_context(gpu);
+    struct Resize : CPlugin {
+        static void release(CPlugin &p) { (p.*(&Resize::CleanUpMyDX9Stuff))(0); }
+        static int allocate(CPlugin &p) { return (p.*(&Resize::AllocateMyDX9Stuff))(); }
+    };
+    for (int i = 0; i < 16; i++)
+        device->SetTexture(i, nullptr);
+    Resize::release(g_plugin);
+    pp.BackBufferWidth = width;
+    pp.BackBufferHeight = height;
+    device->Reset(&pp);
+    if (!md2_resize_host(&pp) || !Resize::allocate(g_plugin)) {
+        reportErrors();
+        return 70;
+    }
+    reportErrors();
+    return 0;
+}
+
 unsigned md_abandoned() {
     return compiler_abandoned();
 }

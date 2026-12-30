@@ -15,9 +15,10 @@ cpal = "0.18"
 hud = { path = "../hud" }
 milkdrop = { path = "../milkdrop" }
 render = { path = "../render" }
-serde_bytes = "0.11"
-serde.workspace = true
 serde_json.workspace = true
+scene = { path = "../scene" }
+stage = { path = "../stage" }
+serde_bytes = "0.11"
 weblayer = { path = "../weblayer", optional = true }
 ctrlc = { version = "3", features = ["termination"] }
 wgpu.workspace = true
@@ -28,6 +29,13 @@ libc = "0.2"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 winit = "0.30"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSResponder", "NSWindow", "objc2-quartz-core"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSProcessInfo", "NSString", "NSURL", "NSURLRequest", "NSValue"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["block2", "std", "objc2-app-kit", "objc2-core-foundation", "WKNavigation", "WKWebView", "WKWebViewConfiguration"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 junction = "2"

@@ -1,5 +1,5 @@
 import { type Palette, parsePalettes } from "@v1z/ui";
-import { BASE, bytes, encodePath, type Frame, loadRenderer, type Module, seed, type Viz } from "./viz";
+import { BASE, bytes, createViz, encodePath, type Frame, loadRenderer, type Module, type Viz } from "./viz";
 
 export interface Look {
   viz: number;
@@ -72,7 +72,8 @@ export class Stage {
   async start() {
     const wasm = await loadRenderer();
     this.fit();
-    this.viz = await wasm.Viz.create(this.canvas, this.scene[0], this.scene[1], seed());
+    this.viz = await createViz(wasm, this.canvas);
+    this.viz.pin_scene(...this.scene);
     this.wasm = wasm;
     this.schedule();
   }
@@ -129,11 +130,12 @@ export class Stage {
     return this.loaded;
   }
 
-  private async loadPreset(name: string, cut = false) {
+  private async loadPreset(file: string, cut = false) {
+    const name = file.replace(/\.milk$/, "");
     if (!this.viz || !this.wasm || name === this.loaded) return;
-    const path = `/presets/${name}`;
-    if (!this.wasm.has_file(path)) this.wasm.add_file(path, await bytes(`${BASE}presets/${encodePath(name)}`));
-    this.viz.load(path, this.loaded && !cut ? BLEND_SECONDS : 0);
+    const path = `/presets/${name}.milk`;
+    if (!this.wasm.has_file(path)) this.wasm.add_file(path, await bytes(`${BASE}presets/${encodePath(name)}.milk`));
+    this.viz.load(name, this.loaded && !cut ? BLEND_SECONDS : 0);
     this.loaded = name;
   }
 

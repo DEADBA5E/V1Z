@@ -15,7 +15,7 @@ pub struct OnAir {
     pub wgsl: std::sync::Arc<str>,
     pub uniform: scene::SceneUniform,
     /// When that frame was drawn: an old one means the scene is off air.
-    pub at: std::time::Instant,
+    pub at: web_time::Instant,
 }
 
 static ON_AIR: std::sync::Mutex<Option<OnAir>> = std::sync::Mutex::new(None);
@@ -117,7 +117,7 @@ impl Wgsl {
             multiview_mask: None,
             cache: None,
         });
-        let scope_error = pollster::block_on(scope.pop());
+        let scope_error = crate::caught::check(name, scope);
         if let Some(e) = scope_error {
             // say what: the shader's own messages. They count lines from the
             // top of the prologue, so say where the scene's file starts.
@@ -205,7 +205,7 @@ impl Native for Wgsl {
                 name: self.name.clone(),
                 wgsl: self.module.clone(),
                 uniform,
-                at: std::time::Instant::now(),
+                at: web_time::Instant::now(),
             });
         }
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {

@@ -262,17 +262,7 @@ impl Compositor {
 
         let cursor = Cursor::new(&gpu.device, format);
         let scene_size = if scene_size.0 == 0 { (w, h) } else { scene_size };
-        let scene = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("scene"),
-            size: extent(scene_size.0, scene_size.1),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SCENE_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let scene = scene_texture(&gpu.device, scene_size);
         let copy = (fullscreen_pipeline(&gpu.device, &layout, blit, "fs", format, None), pass::texture_bind(&gpu.device, &layout, &scene, &linear));
         let art = art::ArtLayer::new(&gpu.device, &gpu.queue, format, scene.create_view(&Default::default()), grade_table);
         let timer = Timer::new(&gpu);
@@ -377,14 +367,29 @@ impl Compositor {
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
-        let (Some(s), Some(c)) = (&self.surface, &mut self.config) else { return };
-        if (w, h) == (c.width, c.height) || w == 0 || h == 0 {
+        if (w, h) == self.size || w == 0 || h == 0 {
             return;
         }
+        if let Some(offscreen) = &mut self.offscreen {
+            *offscreen = target_texture(&self.gpu.device, self.format, w, h);
+            self.size = (w, h);
+            return;
+        }
+        let (Some(s), Some(c)) = (&self.surface, &mut self.config) else { return };
         c.width = w;
         c.height = h;
         s.configure(&self.gpu.device, c);
         self.size = (w, h);
+    }
+
+    pub fn resize_scene(&mut self, w: u32, h: u32) {
+        if (w, h) == self.scene_size || w == 0 || h == 0 {
+            return;
+        }
+        self.scene_size = (w, h);
+        self.scene = scene_texture(&self.gpu.device, self.scene_size);
+        self.copy.1 = pass::texture_bind(&self.gpu.device, &self.layout, &self.scene, &self.linear);
+        self.art.set_scene(&self.gpu.device, self.scene.create_view(&Default::default()));
     }
 
     pub fn detach_surface(&mut self) {
@@ -520,10 +525,10 @@ impl Compositor {
         let gpu_ms = self.timer.as_mut().map(|t| t.collect()).unwrap_or(0.0);
 
         #[cfg(target_os = "linux")]
-        if self.index == 1 {
-            if let Some(k) = &mut self.kms {
-                k.resolve_crtc();
-            }
+        if self.index == 1
+            && let Some(k) = &mut self.kms
+        {
+            k.resolve_crtc();
         }
         let stats = FrameStats {
             index: self.index,
@@ -790,6 +795,20 @@ pub fn extent(width: u32, height: u32) -> wgpu::Extent3d {
     wgpu::Extent3d { width, height, depth_or_array_layers: 1 }
 }
 
+fn scene_texture(device: &wgpu::Device, (w, h): (u32, u32)) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("scene"),
+        size: extent(w, h),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: SCENE_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
 fn target_texture(device: &wgpu::Device, format: wgpu::TextureFormat, w: u32, h: u32) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("target"),
@@ -861,6 +880,21 @@ mod tests {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+        }
+    }
+
+    #[test]
+    fn resizes_the_output_and_the_scene() {
+        for grade_table in [false, true] {
+            let mut comp = Compositor::new(Options { target: Target::Headless, size: (64, 36), scene_size: (32, 18), frame_latency: 2, grade_table }).unwrap();
+            comp.frame(&mut Gray).unwrap();
+            comp.resize(36, 64);
+            comp.resize_scene(18, 32);
+            assert_eq!((comp.size(), comp.scene_size()), ((36, 64), (18, 32)));
+            comp.frame(&mut Gray).unwrap();
+            assert_eq!(comp.read_scene().len(), 18 * 32 * 4);
+            let out = comp.output_texture().unwrap();
+            assert_eq!((out.width(), out.height()), (36, 64));
         }
     }
 

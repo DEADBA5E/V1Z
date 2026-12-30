@@ -1,11 +1,14 @@
-import { bytes, loadRenderer, type Module, type Rules, seed, type Viz } from "../viz";
+import type { Playable } from "../playable";
+import { bytes, createViz, loadRenderer, type Module, type Rules, seed, shaderOf, type Viz } from "../viz";
 import type { Audio, Layer, LayerContext, LayerFrame } from "./layers";
-import { effectIndex, type HudState, type Library, parsePalettes, presetUrl, type Telemetry, textureUrl } from "@v1z/ui";
+import { effectIndex, type HudState, isNative, parsePalettes, presetUrl, type Telemetry, textureUrl } from "@v1z/ui";
 
 const BLEND_SECONDS = 2.7;
 const FATAL_WINDOW_MS = 3000;
 const PERIOD_SAMPLES = 120;
 const POINTS = 128;
+const BANNED_KEY = "v1z-too-slow";
+const LEARNED_KEY = "v1z-resolution";
 
 function pick(src: Uint8Array, points: number, max: boolean) {
   if (src.length <= points) return src;
@@ -26,15 +29,19 @@ export function supported(): string {
   return "";
 }
 
-function sceneSize(canvas: HTMLCanvasElement): [number, number] {
-  const coarse = matchMedia("(pointer: coarse)").matches;
-  const budget = coarse ? 1280 * 720 : 1920 * 1080;
-  const w = Math.max(1, canvas.clientWidth);
-  const h = Math.max(1, canvas.clientHeight);
-  const k = Math.sqrt(budget / (w * h));
-  const even = (n: number) => Math.max(16, Math.round(n / 2) * 2);
-  return [even(w * k), even(h * k)];
-}
+const kept = (key: string) => {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+};
+
+const keep = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+};
 
 export class Renderer implements Layer {
   readonly id = "milkdrop";
@@ -44,8 +51,10 @@ export class Renderer implements Layer {
 
   onError?: (preset: string, message: string, compile: boolean) => void;
   onFrame?: (t: Telemetry) => void;
+  onOver?: () => void;
+  onSize?: (output: string) => void;
+  changing: () => boolean = () => false;
   audio?: (samples: number) => [Uint8Array, Uint8Array] | undefined;
-  scene: [number, number] = [0, 0];
 
   private intervals: number[] = [];
   private frames = 0;
@@ -54,6 +63,8 @@ export class Renderer implements Layer {
   private presented = "";
   private cover?: () => Promise<Uint8Array>;
   private fps = 0;
+  private learned = "";
+  private size = "";
   private started = performance.now();
   private loaded = "";
   private loadedAt = 0;
@@ -63,7 +74,7 @@ export class Renderer implements Layer {
   private wasm?: Module;
 
   constructor(
-    private lib: Promise<Library>,
+    private playable: Promise<Playable>,
     private status: (s: string) => void,
   ) {}
 
@@ -71,9 +82,9 @@ export class Renderer implements Layer {
     this.status("Loading the renderer…");
     const wasm = await loadRenderer();
     this.status("Loading textures…");
-    const { textures } = await this.lib;
+    const { lib, every, skipped } = await this.playable;
     await Promise.all(
-      textures.map(async (t) => {
+      lib.textures.map(async (t) => {
         try {
           wasm.add_file(`/milkdrop/textures/${t}`, await bytes(textureUrl(t)));
         } catch (e) {
@@ -82,14 +93,26 @@ export class Renderer implements Layer {
       }),
     );
     this.status("Starting WebGPU…");
-    this.scene = sceneSize(canvas);
-    this.viz = await wasm.Viz.create(canvas, this.scene[0], this.scene[1], seed());
-    this.viz.set_look(1, 0, 0, 0, 0);
+    const viz = await createViz(wasm, canvas);
+    viz.set_scenes(every, [...skipped, ...kept(BANNED_KEY).split("\n").filter(Boolean)]);
+    this.learned = kept(LEARNED_KEY);
+    viz.recall(this.learned);
+    document.addEventListener("visibilitychange", this.unseen);
+    this.viz = viz;
+    viz.set_look(1, 0, 0, 0, 0);
     this.wasm = wasm;
   }
 
   get preset() {
     return this.loaded;
+  }
+
+  get output() {
+    return this.size;
+  }
+
+  deal() {
+    return this.viz?.deal();
   }
 
   rules(cuts: readonly string[], switchSeconds: number): Rules {
@@ -159,9 +182,10 @@ export class Renderer implements Layer {
     this.pending = preset;
     const path = `/presets/${preset}.milk`;
     try {
-      if (!wasm.has_file(path)) wasm.add_file(path, await bytes(presetUrl(preset)));
+      const source = isNative(preset) ? await shaderOf(preset) : undefined;
+      if (!isNative(preset) && !wasm.has_file(path)) wasm.add_file(path, await bytes(presetUrl(preset)));
       if (this.pending !== preset) return false;
-      viz.load(path, this.loaded ? BLEND_SECONDS : 0);
+      viz.load(preset, this.loaded ? BLEND_SECONDS : 0, source);
       this.loaded = preset;
       this.loadedAt = performance.now();
       return true;
@@ -202,6 +226,7 @@ export class Renderer implements Layer {
       spectrum: pick(f.spectrum, POINTS, true),
     });
     f.free();
+    this.tend(viz);
     for (const m of viz.messages()) {
       console.warn(`milkdrop: ${m}`);
       if (m.startsWith("error:") && this.loaded && performance.now() - this.loadedAt < FATAL_WINDOW_MS) this.onError?.(this.loaded, m.slice(6).trim(), true);
@@ -213,7 +238,22 @@ export class Renderer implements Layer {
     return out;
   }
 
+  private tend(viz: Viz) {
+    const over = viz.tend(this.changing());
+    const banned = viz.banned();
+    if (banned.length) keep(BANNED_KEY, [...new Set([...kept(BANNED_KEY).split("\n").filter(Boolean), ...banned])].join("\n"));
+    const learned = viz.learned();
+    if (learned !== this.learned) keep(LEARNED_KEY, (this.learned = learned));
+    const [w, h, sw, sh] = viz.sizes();
+    const size = `${w}x${h} · scene ${sw}x${sh}`;
+    if (size !== this.size) this.onSize?.((this.size = size));
+    if (over) this.onOver?.();
+  }
+
+  private unseen = () => this.viz?.unseen();
+
   dispose() {
+    document.removeEventListener("visibilitychange", this.unseen);
     this.viz?.free();
     this.viz = undefined;
   }

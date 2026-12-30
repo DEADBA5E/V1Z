@@ -8,22 +8,24 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000101 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* App.swift */; };
-		A10000000000000000000102 /* Viz.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* Viz.swift */; };
-		A10000000000000000000103 /* PhoneViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* PhoneViewController.swift */; };
-		A10000000000000000000104 /* root in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* root */; };
-		A10000000000000000000105 /* presets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* presets */; };
-		A10000000000000000000106 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000009 /* Assets.xcassets */; };
+		A10000000000000000000102 /* H264.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* H264.swift */; };
+		A10000000000000000000103 /* TrackerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* TrackerController.swift */; };
+		A10000000000000000000106 /* Microphone.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000009 /* Microphone.swift */; };
+		A10000000000000000000107 /* Battery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000010 /* Battery.swift */; };
+		A10000000000000000000104 /* bundle in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* bundle */; };
+		A10000000000000000000108 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000B /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000001 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
-		A10000000000000000000002 /* Viz.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Viz.swift; sourceTree = "<group>"; };
-		A10000000000000000000003 /* PhoneViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneViewController.swift; sourceTree = "<group>"; };
-		A10000000000000000000004 /* root */ = {isa = PBXFileReference; lastKnownFileType = folder; name = root; path = ../../crates/milkdrop/root; sourceTree = SOURCE_ROOT; };
-		A10000000000000000000005 /* presets */ = {isa = PBXFileReference; lastKnownFileType = folder; name = presets; path = ../../web/site/public/presets; sourceTree = SOURCE_ROOT; };
+		A10000000000000000000002 /* H264.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264.swift; sourceTree = "<group>"; };
+		A10000000000000000000003 /* TrackerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackerController.swift; sourceTree = "<group>"; };
+		A10000000000000000000009 /* Microphone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Microphone.swift; sourceTree = "<group>"; };
+		A10000000000000000000010 /* Battery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Battery.swift; sourceTree = "<group>"; };
+		A10000000000000000000004 /* bundle */ = {isa = PBXFileReference; lastKnownFileType = folder; name = bundle; path = ../../target/ios/bundle; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000007 /* V1Z-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "V1Z-Bridging-Header.h"; sourceTree = "<group>"; };
-		A10000000000000000000009 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A1000000000000000000000B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1000000000000000000000A /* Multicast.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Multicast.entitlements; sourceTree = "<group>"; };
 		A10000000000000000000008 /* V1Z.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = V1Z.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -52,9 +54,11 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000001 /* App.swift */,
-				A10000000000000000000003 /* PhoneViewController.swift */,
-				A10000000000000000000002 /* Viz.swift */,
-				A10000000000000000000009 /* Assets.xcassets */,
+				A10000000000000000000003 /* TrackerController.swift */,
+				A10000000000000000000009 /* Microphone.swift */,
+				A10000000000000000000010 /* Battery.swift */,
+				A10000000000000000000002 /* H264.swift */,
+				A1000000000000000000000B /* Assets.xcassets */,
 				A10000000000000000000006 /* Info.plist */,
 				A1000000000000000000000A /* Multicast.entitlements */,
 				A10000000000000000000007 /* V1Z-Bridging-Header.h */,
@@ -65,8 +69,7 @@
 		A10000000000000000000303 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000004 /* root */,
-				A10000000000000000000005 /* presets */,
+				A10000000000000000000004 /* bundle */,
 			);
 			name = Resources;
 			sourceTree = "<group>";
@@ -132,9 +135,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A10000000000000000000104 /* root in Resources */,
-				A10000000000000000000105 /* presets in Resources */,
-				A10000000000000000000106 /* Assets.xcassets in Resources */,
+				A10000000000000000000104 /* bundle in Resources */,
+				A10000000000000000000108 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -151,6 +153,7 @@
 			);
 			name = "Build Rust engine";
 			outputPaths = (
+				"$(SRCROOT)/../../target/ios/bundle",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -164,8 +167,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000101 /* App.swift in Sources */,
-				A10000000000000000000103 /* PhoneViewController.swift in Sources */,
-				A10000000000000000000102 /* Viz.swift in Sources */,
+				A10000000000000000000103 /* TrackerController.swift in Sources */,
+				A10000000000000000000106 /* Microphone.swift in Sources */,
+				A10000000000000000000107 /* Battery.swift in Sources */,
+				A10000000000000000000102 /* H264.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -200,15 +205,16 @@
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "$(V1Z_TEAM)";
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = "$(SRCROOT)/../../crates/apple/include";
 				INFOPLIST_FILE = V1Z/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../../target/ios/aarch64-apple-ios/release";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../../target/ios/aarch64-apple-ios-sim/release";
 				MARKETING_VERSION = 0.1;
-				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../../target/aarch64-apple-ios/release";
-				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../../target/aarch64-apple-ios-sim/release";
 				OTHER_LDFLAGS = (
 					"-lv1z_engine",
 					"-lc++",
@@ -216,8 +222,10 @@
 					Metal,
 					"-framework",
 					QuartzCore,
+					"-framework",
+					IOSurface,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.deadba5e.v1z.spike;
+				PRODUCT_BUNDLE_IDENTIFIER = com.deadba5e.v1z;
 				PRODUCT_NAME = V1Z;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_OBJC_BRIDGING_HEADER = "V1Z/V1Z-Bridging-Header.h";
@@ -231,15 +239,16 @@
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "$(V1Z_TEAM)";
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = "$(SRCROOT)/../../crates/apple/include";
 				INFOPLIST_FILE = V1Z/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../../target/ios/aarch64-apple-ios/release";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../../target/ios/aarch64-apple-ios-sim/release";
 				MARKETING_VERSION = 0.1;
-				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../../target/aarch64-apple-ios/release";
-				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../../target/aarch64-apple-ios-sim/release";
 				OTHER_LDFLAGS = (
 					"-lv1z_engine",
 					"-lc++",
@@ -247,8 +256,10 @@
 					Metal,
 					"-framework",
 					QuartzCore,
+					"-framework",
+					IOSurface,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.deadba5e.v1z.spike;
+				PRODUCT_BUNDLE_IDENTIFIER = com.deadba5e.v1z;
 				PRODUCT_NAME = V1Z;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_OBJC_BRIDGING_HEADER = "V1Z/V1Z-Bridging-Header.h";
