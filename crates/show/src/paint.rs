@@ -227,7 +227,6 @@ pub struct Painter {
     textures: HashMap<TextureId, (Option<wgpu::Texture>, wgpu::BindGroup)>,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    next_user: u64,
 }
 
 fn buffer(device: &wgpu::Device, usage: wgpu::BufferUsages, size: u64) -> wgpu::Buffer {
@@ -313,18 +312,16 @@ impl Painter {
             textures: HashMap::new(),
             vertices: buffer(device, wgpu::BufferUsages::VERTEX, 1 << 16),
             indices: buffer(device, wgpu::BufferUsages::INDEX, 1 << 16),
-            next_user: 0,
-        }
+                }
     }
 
     pub fn format(&self) -> wgpu::TextureFormat {
         self.format
     }
 
-    /// Make a texture of the app's own drawable by egui (the output preview).
-    pub fn register(&mut self, device: &wgpu::Device, texture: &wgpu::Texture) -> TextureId {
-        let id = TextureId::User(self.next_user);
-        self.next_user += 1;
+    /// Make the renderer's finished frame drawable by egui, in place of the last.
+    pub fn preview(&mut self, device: &wgpu::Device, texture: &wgpu::Texture) -> TextureId {
+        let id = TextureId::User(0);
         self.textures.insert(
             id,
             (

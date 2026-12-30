@@ -187,7 +187,7 @@ public:
     HRESULT STDMETHODCALLTYPE GetDirect3D(IDirect3D9 **out) override;
     HRESULT STDMETHODCALLTYPE GetDeviceCaps(D3DCAPS9 *out) override;
     HRESULT STDMETHODCALLTYPE GetDisplayMode(UINT, D3DDISPLAYMODE *out) override;
-    HRESULT STDMETHODCALLTYPE Reset(D3DPRESENT_PARAMETERS *) override { return D3D_OK; }
+    HRESULT STDMETHODCALLTYPE Reset(D3DPRESENT_PARAMETERS *) override;
     HRESULT STDMETHODCALLTYPE Present(const RECT *, const RECT *, HWND, const RGNDATA *) override;
     HRESULT STDMETHODCALLTYPE GetBackBuffer(UINT, UINT, D3DBACKBUFFER_TYPE, IDirect3DSurface9 **out) override;
     HRESULT STDMETHODCALLTYPE CreateTexture(UINT w, UINT h, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool, IDirect3DTexture9 **out, HANDLE *) override;
@@ -245,6 +245,7 @@ public:
     Direct3D *d3d;
     D3DPRESENT_PARAMETERS pp;
     Backend *backend;
+    void createSwapChain();
     Surface *backBuffer;
     Surface *autoDepth;
     DeviceState state;

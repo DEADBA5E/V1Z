@@ -11,7 +11,6 @@
 
 use droid::device::{Curve, Generator, Source};
 use droid::mic::Tape;
-use std::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -306,11 +305,8 @@ pub fn tap() {
     keep();
 }
 
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_Mic_awaitWanted(
-    _env: *mut c_void,
-    _class: *mut c_void,
-) -> bool {
+/// Wait for the microphone to be switched: whether it should record now.
+pub fn await_wanted() -> bool {
     let mut wanted = WANTED
         .1
         .wait_while(WANTED.0.lock().unwrap(), |w| !w.1)
@@ -319,30 +315,11 @@ extern "system" fn Java_com_deadv1z_tv_Mic_awaitWanted(
     wanted.0
 }
 
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_Mic_state(
-    _env: *mut c_void,
-    _class: *mut c_void,
-    state: c_int,
-) {
+pub fn report(state: i32) {
     tape(|t| t.state(state));
 }
 
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_Mic_pcm(
-    env: *mut jni_sys::JNIEnv,
-    _class: *mut c_void,
-    block: jni_sys::jobject,
-    bytes: c_int,
-) {
-    // ! `block` is the direct buffer Mic.java allocated and filled: `bytes` of it are samples.
-    let Some(address) = (unsafe { (**env).GetDirectBufferAddress }) else {
-        return;
-    };
-    let at = unsafe { address(env, block) } as *const i16;
-    if at.is_null() || bytes <= 0 {
-        return;
-    }
-    let samples = unsafe { std::slice::from_raw_parts(at, bytes as usize / 2) };
+/// The microphone's next samples: one channel at 48 kHz.
+pub fn hear(samples: &[i16]) {
     tape(|t| t.hear(samples, boost(), now_ms()));
 }

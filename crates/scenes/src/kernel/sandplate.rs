@@ -173,11 +173,16 @@ impl Sand {
             *out = v * peak;
         }
         let (live, hop) = (&self.live, note.hop);
+        let step = |lot| {
+            plate::step(lot, live, false, hop, MODEL.gref, MODEL.floor);
+        };
+        if cfg!(target_arch = "wasm32") {
+            self.grains.iter_mut().for_each(step);
+            return;
+        }
         std::thread::scope(|crew| {
             for lot in &mut self.grains {
-                crew.spawn(move || {
-                    plate::step(lot, live, false, hop, MODEL.gref, MODEL.floor);
-                });
+                crew.spawn(move || step(lot));
             }
         });
     }
@@ -223,7 +228,7 @@ impl Sand {
         // on a slow phone the sand runs a little slow, and the frame holds.
         // (Owing them instead feeds itself: a late frame owes more steps,
         // which make the next one later.)
-        let began = std::time::Instant::now();
+        let began = web_time::Instant::now();
         while self.owed >= 1.0 {
             self.owed -= 1.0;
             self.step(bands);
@@ -324,7 +329,7 @@ pub fn make(device: &wgpu::Device, format: wgpu::TextureFormat) -> anyhow::Resul
         &grains,
         wgpu::PrimitiveTopology::TriangleStrip,
     );
-    if let Some(e) = pollster::block_on(scope.pop()) {
+    if let Some(e) = crate::caught::check("native/sandplate", scope) {
         anyhow::bail!("sandplate: {e}");
     }
     let uniform = device.create_buffer(&wgpu::BufferDescriptor {

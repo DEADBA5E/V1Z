@@ -1,22 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { buildLibrary, neighbor, trustedLibrary } from "./library";
+import { buildLibrary, neighbor, thumbUrl, without } from "./library";
 
-describe("trustedLibrary", () => {
+describe("without", () => {
   const all = buildLibrary(["a/one", "a/two", "b/three"], ["tex.jpg"], "/lib");
   const cases: [string, string[], string[]][] = [
-    ["keeps trusted presets", ["a/two", "b/three"], ["a/two", "b/three"]],
-    ["ignores names outside the library", ["a/one", "c/missing"], ["a/one"]],
+    ["leaves out skipped presets", ["a/one"], ["a/two", "b/three"]],
+    ["ignores names outside the library", ["a/two", "c/missing"], ["a/one", "b/three"]],
     ["no list keeps everything", [], ["a/one", "a/two", "b/three"]],
-    ["no overlap keeps everything", ["c/missing"], ["a/one", "a/two", "b/three"]],
+    ["everything skipped keeps everything", ["a/one", "a/two", "b/three"], ["a/one", "a/two", "b/three"]],
   ];
-  for (const [name, trusted, want] of cases) {
+  for (const [name, skipped, want] of cases) {
     it(name, () => {
-      const lib = trustedLibrary(all, trusted);
+      const lib = without(all, skipped);
       expect(lib.presets).toEqual(want);
       expect(lib.textures).toEqual(["tex.jpg"]);
       expect(lib.base).toBe("/lib");
     });
   }
+});
+
+describe("thumbUrl", () => {
+  it.each([
+    ["a/one", "/library/thumbs/a/one.jpg"],
+    ["native/bz", "/native/thumbs/bz.jpg"],
+  ])("%s is at %s", (name, want) => expect(thumbUrl(name)).toBe(want));
 });
 
 describe("neighbor", () => {

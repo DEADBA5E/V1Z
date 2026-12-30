@@ -1,7 +1,7 @@
 //! The decks, read natively by `prodjlink`, published into the hub that the
 //! web admin and the tracker both read. No sidecar.
 
-use crate::bundle::Files;
+use crate::files::Files;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use hud::link::{Feed, Show as _};
@@ -61,6 +61,8 @@ impl Link {
             milkdrop_data: files.root.join("data"),
             milkdrop_textures: files.root.join("textures"),
             presets: files.presets.clone(),
+            native: stage::native::scan(&files.root),
+            scenes: files.root.join(scene::DIR),
             hidden: hidden.into_iter().collect(),
             art: vec![],
         };

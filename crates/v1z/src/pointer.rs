@@ -5,7 +5,7 @@ const HIDE_AFTER: Duration = Duration::from_secs(3);
 const FADE: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(all(feature = "wpe", target_os = "linux")), allow(dead_code))]
 pub enum Event {
     Move(f32, f32),
     Down(f32, f32),
@@ -29,7 +29,7 @@ impl Pointer {
         (Some((x, y)), alpha)
     }
 
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(not(all(feature = "wpe", target_os = "linux")), allow(dead_code))]
     fn update(&self, f: impl FnOnce(&mut f32, &mut f32)) -> (f32, f32) {
         let mut s = self.state.lock().unwrap();
         let (x, y, moved) = &mut *s;

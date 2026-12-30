@@ -388,7 +388,7 @@ fn make(
     };
     let bg = pipeline("bg_vs", "bg_fs");
     let surf = pipeline("surf_vs", "surf_fs");
-    if let Some(e) = pollster::block_on(scope.pop()) {
+    if let Some(e) = crate::caught::check(&format!("native/{}", cam.name()), scope) {
         anyhow::bail!("{}: {e}", cam.name());
     }
     let uniform = device.create_buffer(&wgpu::BufferDescriptor {

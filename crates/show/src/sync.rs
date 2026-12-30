@@ -122,7 +122,6 @@ fn parse_url(url: &str) -> Result<(String, String, u16, String), Error> {
 // ring: built without a C toolchain for the phone; its deprecation is about
 // post-quantum key exchange, which this library sync does not need.
 #[allow(deprecated)]
-#[cfg(target_os = "android")]
 fn tls_config() -> Result<std::sync::Arc<rustls::ClientConfig>, Error> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -160,25 +159,16 @@ fn request(
         }
     };
     let mut stream: Box<dyn ReadWrite + Send> = if scheme == "https" {
-        #[cfg(target_os = "android")]
-        {
-            let tcp = TcpStream::connect((host.as_str(), port))?;
-            if let Some(t) = read_timeout {
-                tcp.set_read_timeout(Some(t))?;
-            }
-            let name = rustls::pki_types::ServerName::try_from(host.clone())
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
-            let config = tls_config().map_err(|e| std::io::Error::other(format!("{e:?}")))?;
-            let conn = rustls::ClientConnection::new(config, name)
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
-            Box::new(rustls::StreamOwned::new(conn, tcp))
+        let tcp = TcpStream::connect((host.as_str(), port))?;
+        if let Some(t) = read_timeout {
+            tcp.set_read_timeout(Some(t))?;
         }
-        #[cfg(not(target_os = "android"))]
-        {
-            return Err(std::io::Error::other(
-                "https needs the android build (no TLS roots on a host check)",
-            ));
-        }
+        let name = rustls::pki_types::ServerName::try_from(host.clone())
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        let config = tls_config().map_err(|e| std::io::Error::other(format!("{e:?}")))?;
+        let conn = rustls::ClientConnection::new(config, name)
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        Box::new(rustls::StreamOwned::new(conn, tcp))
     } else {
         let tcp = TcpStream::connect((host.as_str(), port))?;
         if let Some(t) = read_timeout {

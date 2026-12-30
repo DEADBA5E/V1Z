@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 const SETTLE: Duration = Duration::from_secs(3);
 const SLACK: f64 = 1.05;
@@ -49,6 +49,10 @@ impl Pace {
             self.due = now;
         }
         self.strikes >= STRIKES
+    }
+
+    pub fn held(&self) -> bool {
+        self.holding
     }
 
     pub fn wait(&mut self, now: Instant) -> Duration {

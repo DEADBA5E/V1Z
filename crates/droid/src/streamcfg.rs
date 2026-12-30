@@ -189,6 +189,6 @@ mod tests {
         assert!(!c.pick("size", "4K"));
         assert!(!c.pick("colour", "RED"));
         assert_eq!(c, Config::default());
-        assert_eq!(Config::parse("size=4K\nnonsense\non=false\n").on, false);
+        assert!(!Config::parse("size=4K\nnonsense\non=false\n").on);
     }
 }

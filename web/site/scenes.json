@@ -1,0 +1,19 @@
+{
+  "kernel": [
+    "native/bz",
+    "native/sandplate",
+    "native/spectr3-flyover",
+    "native/spectr3-cliff",
+    "native/spectr3-topdown",
+    "native/spectr3-orbit",
+    "native/spectr3-pushin",
+    "native/spectr3-canyon"
+  ],
+  "skip": [
+    "strobe",
+    "empty",
+    "broken",
+    "transition",
+    "slow"
+  ]
+}

@@ -1,0 +1,37 @@
+[package]
+name = "show"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+base64 = "0.23"
+bytemuck.workspace = true
+dmx = { path = "../dmx" }
+droid = { path = "../droid" }
+egui = { version = "0.38", default-features = false, features = ["default_fonts", "bytemuck"] }
+hud = { path = "../hud" }
+hudlayer = { path = "../hudlayer" }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+libc.workspace = true
+milkdrop = { path = "../milkdrop" }
+mix = { path = "../mix" }
+prodjlink = { path = "../prodjlink" }
+qrcode = { version = "0.14", default-features = false }
+rcgen = "0.13"
+render = { path = "../render" }
+rustls = "0.23"
+scene = { path = "../scene" }
+scenes = { path = "../scenes" }
+serde.workspace = true
+serde_json.workspace = true
+socket2 = "0.6"
+stage = { path = "../stage" }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util"] }
+tokio-rustls = "0.26"
+tracker = { path = "../tracker" }
+webpki-roots = "1"
+wgpu.workspace = true
+whep = { path = "../whep" }

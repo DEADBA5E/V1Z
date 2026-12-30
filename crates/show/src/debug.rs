@@ -7,13 +7,9 @@ use tracker::{Control, Setting};
 
 static REPORT: Mutex<String> = Mutex::new(String::new());
 
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_Debug_debug(
-    env: *mut jni_sys::JNIEnv,
-    _class: *mut std::ffi::c_void,
-    report: jni_sys::jstring,
-) {
-    *REPORT.lock().unwrap() = crate::hotspot::string(env, report);
+/// What the device says it is plugged into, as lines of text.
+pub fn report(report: String) {
+    *REPORT.lock().unwrap() = report;
 }
 
 /// The LINK page: where this device stands on the decks' network, the

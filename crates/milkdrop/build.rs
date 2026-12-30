@@ -107,7 +107,9 @@ fn main() {
     let eval = third.join("projectm-eval");
     let ios = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios");
     let android = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android");
-    let system = if wasm || ios || windows || android { None } else { vkd3d_lib() };
+    let bundled = std::env::var_os("VKD3D_STATIC").is_some();
+    println!("cargo:rerun-if-env-changed=VKD3D_STATIC");
+    let system = if wasm || ios || windows || android || bundled { None } else { vkd3d_lib() };
     let vkd3d = match &system {
         Some(lib) => vkd3d_include(lib),
         None => env_path("VKD3D_SRC", &format!("{}/src/V1Z-deps/vkd3d-dl/vkd3d-2.2", home())).join("include"),

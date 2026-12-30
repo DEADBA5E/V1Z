@@ -16,6 +16,7 @@ const LINK_HELP_MS = 12_000;
 const MODES = ["full", "compact", "hidden"] as const;
 type Mode = (typeof MODES)[number];
 const NOW_MS = 4000;
+const DEAL_TRIES = 5;
 const SWIPE_PX = 50;
 const SWITCH_SECONDS = 30;
 const TICK_MS = 1000;
@@ -130,7 +131,7 @@ async function start() {
   const specs = parseLayers(query.get("layers"), [{ id: "milkdrop" }, { blend: "screen", id: "rings", opacity: 0.8, visible: false }]);
   const library = specs.some((s) => s.id === "milkdrop") ? loadPlayable(query.has("all")) : undefined;
   const make: Record<string, () => Layer> = {
-    milkdrop: () => new Renderer(library!.then((l) => l.lib), setStatus),
+    milkdrop: () => new Renderer(library!, setStatus),
     rings: () => new Rings(),
   };
   const stack = new Stack(screen);
@@ -155,7 +156,7 @@ async function start() {
   if (renderer && library) {
     api.preset = () => renderer.preset;
     const { lib, every } = await library;
-    wire(lib, every, renderer, layers(stack), query);
+    wire(lib, new Set(every), renderer, layers(stack), query);
   } else {
     hud.hidden = true;
     mini.hidden = true;
@@ -204,7 +205,7 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
       auto_switch: true,
       engine: "MilkDrop 2.25c · WebGPU",
       mode: mode() as HudMode,
-      output: `${renderer.scene[0]}x${renderer.scene[1]}`,
+      output: renderer.output,
       palettes: renderer.palettes(),
       presets: lib.presets.length,
       switch_seconds: switchSeconds,
@@ -437,18 +438,24 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
   shape();
 
   const go = async (preset: string) => {
-    if (!known.has(preset) || !(await renderer.load(preset))) return;
+    if (!known.has(preset) || !(await renderer.load(preset))) return false;
     rules.switched();
     controller.update({ preset });
     if (controller.state.autopilot) nextCut();
     announce(preset);
     history.replaceState(null, "", `#${preset.split("/").map(encodeURIComponent).join("/")}`);
+    return true;
   };
   const nextCut = () => {
     const cut = rules.deal_cut(controller.state.cut);
     if (cut) controller.update({ cut });
   };
-  const random = () => go(lib.presets[Math.floor(Math.random() * lib.presets.length)]);
+  const random = async () => {
+    for (let tries = 0; tries < DEAL_TRIES; tries++) {
+      const scene = renderer.deal();
+      if (!scene || (await go(scene))) return;
+    }
+  };
   const step = (by: number) => {
     const current = renderer.preset;
     if (!current) return random();
@@ -468,6 +475,9 @@ function wire(lib: Library, known: Set<string>, renderer: Renderer, web: ReturnT
     if (!document.fullscreenElement && mode() !== "full") setMode("full");
   });
 
+  renderer.changing = () => controller.state.auto_switch || controller.state.autopilot;
+  renderer.onOver = () => void random();
+  renderer.onSize = (output) => controller.update({ output });
   renderer.onError = (preset, message, compile) => {
     console.warn(`${preset}: ${message}`);
     if (compile) picker.markBroken(preset);

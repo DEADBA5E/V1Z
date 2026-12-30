@@ -24,6 +24,19 @@
 	<string>1</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_v1z._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>V1Z follows the decks and serves its remote on this network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>V1Z draws the visuals from what the microphone hears, when you switch it on.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

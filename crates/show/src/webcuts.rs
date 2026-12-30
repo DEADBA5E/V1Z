@@ -4,7 +4,6 @@
 //! MilkDrop, so a cut is in everything the renderer puts out.
 
 use render::LayerSlot;
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -25,40 +24,24 @@ static HUES: Mutex<Option<[[u8; 3]; 256]>> = Mutex::new(None);
 /// The page's frames carry real alpha (seen once, believed from then on).
 static ALPHA: AtomicBool = AtomicBool::new(false);
 
-/// `MainActivity.cut(ByteBuffer pixels, int width, int height, int stride)`.
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_MainActivity_cut(
-    env: *mut jni_sys::JNIEnv,
-    _this: *mut c_void,
-    pixels: jni_sys::jobject,
-    width: i32,
-    height: i32,
-    stride: i32,
-) {
-    let (Ok(w), Ok(h), Ok(stride)) = (
-        usize::try_from(width),
-        usize::try_from(height),
-        usize::try_from(stride),
-    ) else {
-        return;
-    };
-    if env.is_null() || pixels.is_null() || w == 0 || h == 0 || stride < w * 4 {
+/// A frame the page sent itself: RGBA as a canvas reads it back, with alpha
+/// that is not in the colors yet.
+pub fn sent(mut pixels: Vec<u8>, w: usize, h: usize) {
+    ALPHA.store(true, Ordering::Relaxed);
+    for p in pixels.as_chunks_mut::<4>().0 {
+        let a = u32::from(p[3]);
+        for c in &mut p[..3] {
+            *c = ((u32::from(*c) * a + 127) / 255) as u8;
+        }
+    }
+    give(&pixels, w, h, w * 4);
+}
+
+/// The page's newest frame: RGBA rows `stride` bytes apart.
+pub fn give(rows: &[u8], w: usize, h: usize, stride: usize) {
+    if w == 0 || h == 0 || stride < w * 4 || rows.len() < stride * (h - 1) + w * 4 {
         return;
     }
-    // ! Safety: the buffer is the image plane Java holds open for the length of this call.
-    let rows = unsafe {
-        let (Some(address), Some(capacity)) = (
-            (**env).GetDirectBufferAddress,
-            (**env).GetDirectBufferCapacity,
-        ) else {
-            return;
-        };
-        let (at, len) = (address(env, pixels), capacity(env, pixels));
-        if at.is_null() || len < 0 || (len as usize) < stride * (h - 1) + w * 4 {
-            return;
-        }
-        std::slice::from_raw_parts(at.cast::<u8>(), len as usize)
-    };
     // a buffer the loop has finished with, else the frame it never took
     let spare = SPARE.lock().unwrap().take();
     let mut frame = spare
@@ -135,6 +118,7 @@ pub struct WebCuts {
 }
 
 impl WebCuts {
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         Self {
             slot: LayerSlot::new(),
@@ -198,6 +182,13 @@ fn tint(pixels: &mut [u8], hues: &[[u8; 3]; 256]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sent_frame_has_its_alpha_in_its_colors() {
+        sent(vec![200, 100, 0, 128, 255, 255, 255, 0], 2, 1);
+        let frame = NEWEST.lock().unwrap().take().unwrap();
+        assert_eq!(frame.pixels, [100, 50, 0, 128, 0, 0, 0, 0]);
+    }
 
     #[test]
     fn a_tinted_pixel_keeps_its_brightness_and_alpha() {

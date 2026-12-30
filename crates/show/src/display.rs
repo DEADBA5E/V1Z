@@ -5,7 +5,6 @@
 //! `droid::display`.
 
 use droid::display::{Kept, Seen, Status};
-use std::ffi::{c_int, c_void};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -13,10 +12,10 @@ use tracker::{Control, Setting};
 
 /// What `awaitOutput` answers besides a mode id (0 leaves the mode to
 /// Android): take the presentation down and present again.
-const AGAIN: c_int = -1;
+const AGAIN: i32 = -1;
 
 /// What MainActivity.java's thread is told next: a mode id, or [`AGAIN`].
-static ASKS: (Mutex<Vec<c_int>>, Condvar) = (Mutex::new(Vec::new()), Condvar::new());
+static ASKS: (Mutex<Vec<i32>>, Condvar) = (Mutex::new(Vec::new()), Condvar::new());
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 /// This device's own screen is the picture (a TV, a projector): with no other
 /// display there is no output to speak of.
@@ -33,7 +32,7 @@ fn with<T>(f: impl FnOnce(&mut State) -> T) -> T {
     f(STATE.lock().unwrap().get_or_insert_with(State::default))
 }
 
-fn ask(what: c_int) {
+fn ask(what: i32) {
     ASKS.0.lock().unwrap().push(what);
     ASKS.1.notify_one();
 }
@@ -102,11 +101,9 @@ pub fn apply(key: &str, value: &Setting) -> bool {
     true
 }
 
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_MainActivity_awaitOutput(
-    _env: *mut c_void,
-    _class: *mut c_void,
-) -> c_int {
+/// Wait for the drawer to ask something of the display: a mode id, or -1 to
+/// present again.
+pub fn await_ask() -> i32 {
     let mut asks = ASKS
         .1
         .wait_while(ASKS.0.lock().unwrap(), |a| a.is_empty())
@@ -114,31 +111,30 @@ extern "system" fn Java_com_deadv1z_tv_MainActivity_awaitOutput(
     asks.remove(0)
 }
 
-/// `MainActivity.display(int status, String name, int mode, String modes)`:
-/// status 0 no display, 1 presenting, 2 refused; `mode` the id of the mode
-/// the display is in; `modes` each as `id:width:height:rate;`. Answers the
-/// mode id to prefer on this display (0 leaves it to Android).
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_MainActivity_display(
-    env: *mut jni_sys::JNIEnv,
-    _class: *mut c_void,
-    status: c_int,
-    name: jni_sys::jstring,
-    mode: c_int,
-    modes: jni_sys::jstring,
-) -> c_int {
+/// What the system says of the display: `status` 0 no display, 1 presenting,
+/// 2 refused; `mode` the id of the mode it is in; `modes` each as
+/// `id:width:height:rate;`. Answers the mode id to prefer (0 for any).
+pub fn report(status: i32, name: String, mode: i32, modes: &str) -> i32 {
     let seen = Seen {
         status: match status {
             1 => Status::Up,
             2 => Status::Refused,
             _ => Status::None,
         },
-        name: crate::hotspot::string(env, name),
+        name,
         mode,
-        modes: droid::display::parse_modes(&crate::hotspot::string(env, modes)),
+        modes: droid::display::parse_modes(modes),
     };
     with(|s| {
         s.seen = seen;
         s.seen.wanted(&s.kept)
+    })
+}
+
+/// The refresh rate of the mode the display is in.
+pub fn hz() -> Option<f64> {
+    with(|s| {
+        let mode = s.seen.modes.iter().find(|m| m.id == s.seen.mode)?;
+        Some(f64::from(mode.rate))
     })
 }

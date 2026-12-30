@@ -32,6 +32,9 @@ fn control(key: &str, label: &str, value: Setting) -> Control {
     }
 }
 
+/// What only Android lets an app do.
+const ANDROID_ONLY: [&str; 4] = ["lights.usb", "net.hotspot", "net.tether", "output.again"];
+
 pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> Vec<Control> {
     let effect = EFFECTS
         .iter()
@@ -463,6 +466,7 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         control("live.faster", "BPM +", Setting::Press),
         control("live.tap", "TAP", Setting::Press),
     ]);
+    list.retain(|c| cfg!(target_os = "android") || !ANDROID_ONLY.contains(&c.key.as_str()));
     list
 }
 

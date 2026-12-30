@@ -78,6 +78,25 @@ if (view === "display") {
   });
 }
 
+const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+
+if (display) {
+  const keys: Record<string, () => unknown> = {
+    h: () => conn.send({ action: "hud.mode", value: MODES[(MODES.indexOf(conn.state.mode) + 1) % MODES.length] }),
+    n: () => conn.send({ action: "preset.next" }),
+    r: () => conn.send({ action: "preset.random" }),
+    a: () => conn.send({ action: "art.next" }),
+    q: () => conn.send({ action: "hud.qr", value: !conn.state.qr }),
+    i: () => conn.send({ action: "hud.id", value: !conn.state.id }),
+    ...(viz ? { f: fullscreen } : {}),
+  };
+  addEventListener("keydown", (e) => {
+    const target = e.composedPath()[0];
+    if (e.metaKey || e.ctrlKey || e.altKey || target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
+    void keys[e.key.toLowerCase()]?.();
+  });
+}
+
 if (viz) {
   const canvas = document.createElement("canvas");
   canvas.className = "viz";
@@ -95,21 +114,6 @@ if (viz) {
     changed();
   };
   showStatus(vizView.status);
-  const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
-  const keys: Record<string, () => unknown> = {
-    h: () => conn.send({ action: "hud.mode", value: MODES[(MODES.indexOf(conn.state.mode) + 1) % MODES.length] }),
-    n: () => conn.send({ action: "preset.next" }),
-    r: () => conn.send({ action: "preset.random" }),
-    a: () => conn.send({ action: "art.next" }),
-    q: () => conn.send({ action: "hud.qr", value: !conn.state.qr }),
-    i: () => conn.send({ action: "hud.id", value: !conn.state.id }),
-    f: fullscreen,
-  };
-  addEventListener("keydown", (e) => {
-    const target = e.composedPath()[0];
-    if (e.metaKey || e.ctrlKey || e.altKey || target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
-    void keys[e.key.toLowerCase()]?.();
-  });
   canvas.addEventListener("dblclick", () => void fullscreen());
   startViz(canvas, conn, vizView).catch((e) => showStatus(String(e?.message ?? e), true));
 }

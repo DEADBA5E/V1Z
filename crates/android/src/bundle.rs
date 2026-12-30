@@ -1,22 +1,9 @@
 use android_activity::AndroidApp;
 use anyhow::Context;
+use show::Files;
 use std::ffi::CStr;
 use std::io::Read;
-use std::path::PathBuf;
 use std::time::Instant;
-
-pub struct Files {
-    pub presets: PathBuf,
-    /// Where the droid keeps the pictures it takes of scenes.
-    pub pictures: PathBuf,
-    /// The scene pictures pushed to the droid (`android/pictures.sh`), read
-    /// after the droid's own: a folder adb made, so the droid never writes here.
-    pub pushed_pictures: PathBuf,
-    pub root: PathBuf,
-    pub skipped: PathBuf,
-    /// The pilot's taste file: what csquared does, learned on the phone.
-    pub pilot: PathBuf,
-}
 
 pub fn unpack(app: &AndroidApp) -> anyhow::Result<Files> {
     let base = app
@@ -53,6 +40,7 @@ pub fn unpack(app: &AndroidApp) -> anyhow::Result<Files> {
         pushed_pictures: external.join("scene-pictures"),
         presets: pushed.unwrap_or_else(|| dir.join("presets")),
         root: dir,
+        dir: external,
         skipped: base.join("skipped.txt"),
         pilot: base.join("pilot.txt"),
     })

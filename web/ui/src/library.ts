@@ -23,7 +23,11 @@ export const LIBRARY = "/library";
 
 export const encodePath = (p: string) => p.split("/").map(encodeURIComponent).join("/");
 export const presetUrl = (p: string, base = LIBRARY) => `${base}/presets/${encodePath(p)}.milk`;
-export const thumbUrl = (p: string, base = LIBRARY) => (base === CUTS ? cutThumb(p) : `${base}/thumbs/${encodePath(p)}.jpg`);
+export const isNative = (p: string) => p.startsWith("native/");
+export const thumbUrl = (p: string, base = LIBRARY) => {
+  if (base === CUTS) return cutThumb(p);
+  return isNative(p) ? `/native/thumbs/${encodePath(nameOf(p))}.jpg` : `${base}/thumbs/${encodePath(p)}.jpg`;
+};
 export const textureUrl = (t: string, base = LIBRARY) => `${base}/textures/${encodeURIComponent(t)}`;
 export const folderOf = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf("/")));
 export const nameOf = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -60,9 +64,9 @@ export function neighbor(list: readonly string[], current: string, by: number): 
   return list[(((at + by) % list.length) + list.length) % list.length];
 }
 
-export function trustedLibrary(lib: Library, trusted: string[]): Library {
-  const keep = new Set(trusted);
-  const presets = lib.presets.filter((p) => keep.has(p));
+export function without(lib: Library, skipped: string[]): Library {
+  const skip = new Set(skipped);
+  const presets = lib.presets.filter((p) => !skip.has(p));
   return presets.length ? buildLibrary(presets, lib.textures, lib.base) : lib;
 }
 

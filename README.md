@@ -124,6 +124,8 @@ make hud-web             # the HUD, embedded in the app
 make v1z-rs              # target/release/v1z
 target/release/v1z       # opens a window; presets from ~/Library/Application Support/DEADCA7/CreamOfTheCrop/Presets
 VKD3D_PREFIX=~/src/V1Z-deps/prefix cargo test -p milkdrop   # 12 presets compared with native MilkDrop renders
+make v1z-app             # target/release/V1Z.app: open it from Finder, or copy it to another Mac
+make check               # lint and test the Rust crates and the web pages, as CI does
 make site-dev            # the browser build (WebAssembly + WebGPU) on the landing page
 make site-serve          # the site and /play, with every Cream of the Crop preset, on :8000
 make site-deploy         # deadv1z.exe.xyz fetches the pushed branch, builds and installs the site
@@ -242,6 +244,21 @@ first run.
 From the Mac, `make win-rs` syncs to `nuc-win`, builds there and starts V1Z on
 its desktop. SSH sessions can't open windows, so it starts V1Z through a
 scheduled task in the signed-in session. `make win-stop` closes it.
+
+### iPhone
+
+The same app as on an Android phone: the tracker, the live picture, the
+microphone, the remote on port 1337 and the H.264 stream.
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim wasm32-unknown-unknown
+open apple/ios/V1Z.xcodeproj              # run it on a simulator
+cd apple/ios && xcodebuild -scheme V1Z -configuration Release -destination generic/platform=iOS -allowProvisioningUpdates V1Z_TEAM=<team id>
+```
+
+It needs what the Android build does, less Java and the Android SDK. The app
+ships the small preset set; add `PRESETS=<dir> TEXTURES=<dir>` to that last
+command for another.
 
 ### Android
 

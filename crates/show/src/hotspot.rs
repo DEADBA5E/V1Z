@@ -4,14 +4,13 @@
 
 use crate::link::PORT;
 use droid::net::Interface;
-use std::ffi::{c_int, c_void};
 use std::net::Ipv4Addr;
 use std::sync::{Condvar, Mutex};
 use tracker::{Control, Setting};
 
 /// What Hotspot.java's thread is told next: 0 off, 1 on, 2 open the system's
 /// tethering page.
-static ASKS: (Mutex<Vec<c_int>>, Condvar) = (Mutex::new(Vec::new()), Condvar::new());
+static ASKS: (Mutex<Vec<i32>>, Condvar) = (Mutex::new(Vec::new()), Condvar::new());
 static STATE: Mutex<State> = Mutex::new(State::new());
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,7 +40,7 @@ impl State {
     }
 }
 
-fn ask(what: c_int) {
+fn ask(what: i32) {
     ASKS.0.lock().unwrap().push(what);
     ASKS.1.notify_one();
 }
@@ -58,7 +57,7 @@ pub fn want(on: bool) {
     s.status = if on { Status::Asked } else { Status::Off };
     s.shown = None;
     drop(s);
-    ask(c_int::from(on));
+    ask(i32::from(on));
 }
 
 /// Open the system's tethering page (ethernet tethering is switched there).
@@ -87,7 +86,8 @@ pub(crate) fn code(key: &str, caption: String, text: &str) -> Control {
     // The controls are listed every frame and a code costs milliseconds to
     // lay out: each text's code is made once and kept (a handful of
     // addresses in a show).
-    static MADE: Mutex<Vec<(String, (u16, Vec<bool>))>> = Mutex::new(Vec::new());
+    type Code = (u16, Vec<bool>);
+    static MADE: Mutex<Vec<(String, Code)>> = Mutex::new(Vec::new());
     let mut made = MADE.lock().unwrap();
     let at = match made.iter().position(|(t, _)| t == text) {
         Some(at) => at,
@@ -171,11 +171,7 @@ pub fn apply(key: &str, value: &Setting) -> bool {
     true
 }
 
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_Hotspot_awaitWanted(
-    _env: *mut c_void,
-    _class: *mut c_void,
-) -> c_int {
+pub fn await_wanted() -> i32 {
     let mut asks = ASKS
         .1
         .wait_while(ASKS.0.lock().unwrap(), |a| a.is_empty())
@@ -183,39 +179,7 @@ extern "system" fn Java_com_deadv1z_tv_Hotspot_awaitWanted(
     asks.remove(0)
 }
 
-/// A Java string as a Rust one; empty when it is null.
-pub(crate) fn string(env: *mut jni_sys::JNIEnv, s: jni_sys::jstring) -> String {
-    if s.is_null() {
-        return String::new();
-    }
-    // ! `env` is the calling thread's JNI environment and `s` a live local reference.
-    unsafe {
-        let (Some(get), Some(release)) = ((**env).GetStringUTFChars, (**env).ReleaseStringUTFChars)
-        else {
-            return String::new();
-        };
-        let chars = get(env, s, std::ptr::null_mut());
-        if chars.is_null() {
-            return String::new();
-        }
-        let out = std::ffi::CStr::from_ptr(chars)
-            .to_string_lossy()
-            .into_owned();
-        release(env, s, chars);
-        out
-    }
-}
-
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_Hotspot_state(
-    env: *mut jni_sys::JNIEnv,
-    _class: *mut c_void,
-    up: c_int,
-    ssid: jni_sys::jstring,
-    passphrase: jni_sys::jstring,
-    why: c_int,
-) {
-    let (ssid, passphrase) = (string(env, ssid), string(env, passphrase));
+pub fn report(up: i32, ssid: String, passphrase: String, why: i32) {
     let mut s = STATE.lock().unwrap();
     s.status = match (up, &s.status) {
         // it was switched off meanwhile

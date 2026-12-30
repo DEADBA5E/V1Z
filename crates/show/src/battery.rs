@@ -2,7 +2,6 @@
 //! and whether anything feeds it. The tracker's header says it, loudly while
 //! the show runs on the battery alone.
 
-use std::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicI32, Ordering};
 
 /// Nothing read yet.
@@ -21,18 +20,10 @@ pub fn read() -> Option<tracker::Battery> {
     })
 }
 
-/// `percent` is negative when Android did not say.
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_Battery_battery(
-    _env: *mut c_void,
-    _class: *mut c_void,
-    percent: c_int,
-    plugged: jni_sys::jboolean,
-) {
-    let read = if percent < 0 {
-        UNKNOWN
-    } else {
-        percent.min(100) | if plugged != 0 { PLUGGED } else { 0 }
-    };
+/// `percent` is `None` when the system did not say.
+pub fn report(percent: Option<u8>, plugged: bool) {
+    let read = percent.map_or(UNKNOWN, |percent| {
+        i32::from(percent.min(100)) | if plugged { PLUGGED } else { 0 }
+    });
     READ.store(read, Ordering::Relaxed);
 }

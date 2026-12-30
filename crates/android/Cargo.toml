@@ -11,37 +11,14 @@ crate-type = ["cdylib"]
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6", features = ["native-activity"] }
-anyhow = "1"
-base64 = "0.23"
-bytemuck = { version = "1", features = ["derive"] }
+anyhow.workspace = true
 droid = { path = "../droid" }
-egui = { version = "0.38", default-features = false, features = ["default_fonts", "bytemuck"] }
-axum = "0.8"
-dmx = { path = "../dmx" }
-qrcode = { version = "0.14", default-features = false }
-hud = { path = "../hud" }
-hudlayer = { path = "../hudlayer" }
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+egui = { version = "0.38", default-features = false }
 jni-sys = "0.3"
-libc = "0.2"
-milkdrop = { path = "../milkdrop" }
-mix = { path = "../mix" }
 ndk = { version = "0.9", features = ["media", "api-level-28"] }
-pollster = "0.4"
-prodjlink = { path = "../prodjlink" }
 raw-window-handle = "0.6"
 render = { path = "../render" }
-rustls = "0.23"
-rcgen = "0.13"
-tokio-rustls = "0.26"
-serde = { version = "1", features = ["derive"] }
-socket2 = "0.6"
-serde_json = "1"
-scene = { path = "../scene" }
-scenes = { path = "../scenes" }
+show = { path = "../show" }
 tar = { version = "0.4", default-features = false }
-tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util"] }
-tracker = { path = "../tracker" }
-webpki-roots = "1"
-wgpu = "31"
+wgpu.workspace = true
 whep = { path = "../whep" }

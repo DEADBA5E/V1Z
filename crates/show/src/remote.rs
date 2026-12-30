@@ -2,6 +2,7 @@
 //! compiled for a browser (crates/trackweb); these routes feed it the model
 //! this app draws from and take back what was touched there.
 
+use axum::extract::ws::{Message, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -12,16 +13,17 @@ use std::time::{Duration, Instant};
 use tracker::wire::{Heavy, Live};
 use tracker::{Intent, Model, Sheet, Tracker, stamp_of};
 
-const PAGE: &str = include_str!("../../../target/trackweb/dist/index.html");
-const MANAGER: &str = include_str!("../../../target/trackweb/dist/manager.html");
-const GLUE: &str = include_str!("../../../target/trackweb/dist/trackweb.js");
-const WASM: &[u8] = include_bytes!("../../../target/trackweb/dist/trackweb_bg.wasm");
+const PAGE: &str = include_str!("../../trackweb/index.html");
+const MANAGER: &str = include_str!("../../trackweb/manager.html");
+include!(concat!(env!("OUT_DIR"), "/trackweb.rs"));
 /// The droid's cut page (built by android/hud.sh beside V1Z's HUD).
 const WEBGPU: &str = include_str!("webgpu.html");
 const LITE: &str = include_str!("lite.html");
-const DISPLAY: &str = include_str!("../../../web/hud/dist/display.html");
+const DISPLAY: &str = include_str!("display.html");
 /// How often the live half is written out for whoever asks.
 const EVERY: Duration = Duration::from_millis(50);
+/// The largest cut page frame taken: 1920x1080 RGBA and its size.
+const FRAME_LIMIT: usize = 1920 * 1080 * 4 + 4;
 
 /// What came in from a browser, for the render loop to act on.
 pub enum Msg {
@@ -137,6 +139,7 @@ impl Remote {
             // the droid's cut page, with transitions
             .route("/display", get(|| async { html(DISPLAY) }))
             .route("/display/", get(|| async { html(DISPLAY) }))
+            .route("/display/frames", get(frames))
             .route("/tracker/scene/{*name}", get(scene))
             .route(
                 "/tracker/trackweb.js",
@@ -262,6 +265,30 @@ impl Publisher {
 /// Pass a request to the stream's server on this phone and hand back what it
 /// says. The Host header goes with it: the stream answers a viewer on the
 /// address the viewer used.
+/// The cut page's own frames, where no system draws the page for the show:
+/// each a little-endian width and height, then RGBA rows.
+async fn frames(upgrade: WebSocketUpgrade) -> Response {
+    upgrade
+        .max_message_size(FRAME_LIMIT)
+        .max_frame_size(FRAME_LIMIT)
+        .on_upgrade(|mut page| async move {
+            while let Some(Ok(message)) = page.recv().await {
+                let Message::Binary(frame) = message else {
+                    continue;
+                };
+                let Some((size, pixels)) = frame.split_first_chunk::<4>() else {
+                    continue;
+                };
+                let [w, h] = [[size[0], size[1]], [size[2], size[3]]]
+                    .map(|side| usize::from(u16::from_le_bytes(side)));
+                if pixels.len() == w * h * 4 {
+                    crate::webcuts::sent(pixels.to_vec(), w, h);
+                }
+                let _ = page.send(Message::Text("next".into())).await;
+            }
+        })
+}
+
 async fn stream(req: axum::extract::Request) -> Response {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let (parts, body) = req.into_parts();

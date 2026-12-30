@@ -81,11 +81,16 @@ export function incomingAlpha(kind, p, x, y) {
   return incomingOpacity(kind, p) * spatialFactor(kind, p, x, y);
 }
 
+// Where the incoming cut's soft edge starts and ends, along the wipe or out
+// from the iris's centre to the corner.
+export function maskEdge(p) {
+  return [clamp(edge(p) - SOFT / 2, 0, 1), clamp(edge(p) + SOFT / 2, 0, 1)];
+}
+
 // The CSS mask-image for the incoming cut's spatial part ("" when uniform).
 export function incomingMask(kind, p) {
   if (kind !== "wipe" && kind !== "iris") return "";
-  const a = clamp((edge(p) - SOFT / 2) * 100, 0, 100);
-  const b = clamp((edge(p) + SOFT / 2) * 100, 0, 100);
+  const [a, b] = maskEdge(p).map((v) => v * 100);
   const shape = kind === "wipe" ? "linear-gradient(to right" : "radial-gradient(circle at 50% 50%";
   if (a <= 0 && b <= 0) return `${shape}, transparent 0%, transparent 100%)`;
   if (a >= 100 && b >= 100) return `${shape}, black 0%, black 100%)`;

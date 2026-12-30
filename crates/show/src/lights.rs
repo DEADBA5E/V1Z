@@ -1,12 +1,10 @@
 //! The DMX adapter, as Java hands it over (`Dmx.java`): V1Z's own lights, lit
 //! from the show by `hud`. Taken from V1Z (MIT).
 
-use dmx::OpenDmx;
 use hud::protocol::LightsStatus;
 use hud::{Hub, Level};
-use std::ffi::{c_int, c_void};
 use std::io;
-use std::os::fd::{BorrowedFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -305,7 +303,7 @@ fn music(hub: &Hub, now: Instant) -> Option<dmx::Music> {
     });
     let mic = Some(crate::mic::live()).map(|live| {
         // on CLOCK the generator's low band drives the lights, not the mic
-        let low = crate::mic::generated().map_or_else(|| crate::mic::low(), |g| g.low);
+        let low = crate::mic::generated().map_or_else(crate::mic::low, |g| g.low);
         droid::lights::mic_music(
             droid::mic::beats(live.bpm, live.anchor, f64::from(live.position_ms)),
             live.bpm,
@@ -470,6 +468,7 @@ pub fn start_artnet(hub: Arc<Hub>, file: std::path::PathBuf) {
         });
 }
 
+#[cfg(any(target_os = "android", target_os = "linux"))]
 fn light(hub: &Arc<Hub>, port: impl dmx::Port) -> io::Result<()> {
     let mut sender = SENDER.lock().unwrap();
     sender.take();
@@ -485,6 +484,16 @@ fn light(hub: &Arc<Hub>, port: impl dmx::Port) -> io::Result<()> {
     hub.log("lights", Level::Info, "DMX adapter connected");
     hub.update(|s| s.lights = LightsStatus::Connected);
     Ok(())
+}
+
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn light_usb(hub: &Arc<Hub>, usb: OwnedFd) -> std::io::Result<()> {
+    light(hub, dmx::OpenDmx::new(usb)?)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
+fn light_usb(_hub: &Arc<Hub>, _usb: OwnedFd) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 fn connect(hub: &Arc<Hub>, plugged: Plugged) {
@@ -505,7 +514,7 @@ fn connect(hub: &Arc<Hub>, plugged: Plugged) {
             );
             return;
         }
-        Plugged::Usb(usb) => usb.and_then(OpenDmx::new).and_then(|port| light(hub, port)),
+        Plugged::Usb(usb) => usb.and_then(|usb| light_usb(hub, usb)),
     };
     if let Err(e) = connected {
         hub.log(
@@ -517,11 +526,9 @@ fn connect(hub: &Arc<Hub>, plugged: Plugged) {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_Dmx_awaitAsk(
-    _env: *mut c_void,
-    _class: *mut c_void,
-) -> bool {
+/// Wait for the show to ask for the DMX adapter: whether it may ask the user
+/// for permission.
+pub fn await_ask() -> bool {
     ASKED
         .1
         .wait_while(ASKED.0.lock().unwrap(), |asked| asked.is_none())
@@ -530,17 +537,7 @@ extern "system" fn Java_com_deadv1z_tv_Dmx_awaitAsk(
         == Some(Ask::Permission)
 }
 
-// ! Java closes its descriptor after this. The copy keeps the claimed interface.
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_Dmx_connect(
-    _env: *mut c_void,
-    _class: *mut c_void,
-    fd: c_int,
-) {
-    let plugged = if fd < 0 {
-        Plugged::Blocked
-    } else {
-        Plugged::Usb(unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned())
-    };
-    *PLUGGED.lock().unwrap() = Some(plugged);
+/// The DMX adapter's open device, or `None` when the user refused it.
+pub fn plug(usb: Option<std::io::Result<OwnedFd>>) {
+    *PLUGGED.lock().unwrap() = Some(usb.map_or(Plugged::Blocked, Plugged::Usb));
 }

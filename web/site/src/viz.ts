@@ -13,8 +13,17 @@ export interface Frame {
 
 export interface Viz {
   adapter(): string;
-  load(path: string, blendSeconds: number): void;
+  banned(): string[];
+  deal(): string | undefined;
+  learned(): string;
+  load(name: string, blendSeconds: number, source?: string): void;
+  pin_scene(width: number, height: number): void;
+  recall(learned: string): void;
   resize(width: number, height: number): void;
+  set_scenes(names: string[], skipped: string[]): void;
+  sizes(): Uint32Array;
+  tend(changing: boolean): boolean;
+  unseen(): void;
   set_period_ms(ms: number): void;
   set_audio(left?: Uint8Array, right?: Uint8Array): void;
   set_look(viz: number, art: number, warp: number, grade: number, effect: number): void;
@@ -52,7 +61,7 @@ export interface Module {
   has_file(path: string): boolean;
   window_size(): number;
   Rules: new (cuts: string[], switchSeconds: number, seed: number) => Rules;
-  Viz: { create(canvas: HTMLCanvasElement, width: number, height: number, seed: number): Promise<Viz>; palettes(): string[] };
+  Viz: { create(canvas: HTMLCanvasElement, gpu: string, touch: boolean, seed: number): Promise<Viz>; palettes(): string[] };
 }
 
 export const BASE = import.meta.env.BASE_URL;
@@ -67,11 +76,24 @@ export function encodePath(p: string): string {
   return p.split("/").map(encodeURIComponent).join("/");
 }
 
+const shaders = new Set<string>();
+
+export async function shaderOf(name: string): Promise<string | undefined> {
+  const file = `${name}.wgsl`;
+  return shaders.has(file) ? new TextDecoder().decode(await bytes(`${BASE}${encodePath(file)}`)) : undefined;
+}
+
+export async function createViz(wasm: Module, canvas: HTMLCanvasElement): Promise<Viz> {
+  const info = (await navigator.gpu.requestAdapter())?.info;
+  return wasm.Viz.create(canvas, [info?.vendor, info?.architecture].join(" ").toLowerCase(), matchMedia("(pointer: coarse)").matches, seed());
+}
+
 export async function loadRenderer(): Promise<Module> {
   const v = `?v=${import.meta.env.VITE_VIZ_VERSION}`;
   const wasm: Module = await import(/* @vite-ignore */ new URL(`${BASE}viz/web.js${v}`, location.href).href);
   await wasm.default({ module_or_path: new URL(`${BASE}viz/web_bg.wasm${v}`, location.href) });
-  const manifest: { data: string[]; textures: string[] } = await (await fetch(`${BASE}milkdrop/manifest.json`)).json();
+  const manifest: { data: string[]; textures: string[]; native?: string[] } = await (await fetch(`${BASE}milkdrop/manifest.json`)).json();
+  for (const file of manifest.native ?? []) shaders.add(`native/${file}`);
   const files = [...manifest.data.map((n) => `data/${n}`), ...manifest.textures.map((n) => `textures/${n}`)];
   await Promise.all(files.map(async (f) => wasm.add_file(`/milkdrop/${f}`, await bytes(`${BASE}milkdrop/${f}`))));
   return wasm;

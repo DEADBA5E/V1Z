@@ -67,4 +67,15 @@ fn a_lower_resolution_keeps_the_picture() {
         assert_eq!(md.read_rgb(&gpu).len(), W * H * 3, "{name}");
     }
     assert!(checked >= 4, "only {checked} presets loaded");
+
+    for (w, h) in [(540, 960), (1280, 554), (W as u32, H as u32)] {
+        while !md.resize(w, h).unwrap() {
+            run(&mut md, 1);
+        }
+        assert_eq!(md.size(), (w, h));
+        run(&mut md, 60);
+        let rgb = md.read_rgb(&gpu);
+        assert_eq!(rgb.len(), (w * h * 3) as usize, "{w}x{h}");
+        assert!(cells(&rgb, w as usize, h as usize).iter().any(|&c| c > 8.0), "{w}x{h} is black");
+    }
 }

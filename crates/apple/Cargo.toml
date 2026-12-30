@@ -8,8 +8,14 @@ license.workspace = true
 name = "v1z_engine"
 crate-type = ["staticlib"]
 
-[target.'cfg(target_vendor = "apple")'.dependencies]
+[target.'cfg(target_os = "ios")'.dependencies]
 anyhow.workspace = true
-milkdrop = { path = "../milkdrop" }
+droid = { path = "../droid" }
+egui = { version = "0.38", default-features = false }
+objc2 = "0.6"
+objc2-io-surface = "0.3"
+objc2-metal = { version = "0.3", features = ["objc2-io-surface"] }
 render = { path = "../render" }
+show = { path = "../show" }
 wgpu.workspace = true
+whep = { path = "../whep" }

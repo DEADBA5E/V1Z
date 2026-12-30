@@ -208,7 +208,7 @@ pub fn media(socket: &UdpSocket) {
 }
 
 /// The wire's network has come (`handle`) or gone (0).
-fn set(handle: u64) {
+pub fn set(handle: u64) {
     let live = LIVE.lock().unwrap().upgrade();
     let was = HANDLE.swap(handle, Ordering::Relaxed);
     tie_media();
@@ -216,13 +216,4 @@ fn set(handle: u64) {
     if wire.tie_all(handle) && (was != 0) != (handle != 0) {
         wire.say(handle != 0);
     }
-}
-
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_deadv1z_tv_Wire_wire(
-    _env: *mut std::ffi::c_void,
-    _class: *mut std::ffi::c_void,
-    handle: i64,
-) {
-    set(handle as u64);
 }

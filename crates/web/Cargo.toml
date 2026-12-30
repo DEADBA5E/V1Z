@@ -13,6 +13,9 @@ autopilot = { path = "../autopilot" }
 js-sys = "0.3"
 milkdrop = { path = "../milkdrop" }
 render = { path = "../render" }
+scene = { path = "../scene" }
+scenes = { path = "../scenes" }
+stage = { path = "../stage" }
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement", "console"] }

@@ -68,11 +68,9 @@ fn main() -> anyhow::Result<()> {
     for tag in all.values().flatten() {
         *counts.entry(*tag).or_insert(0) += 1;
     }
-    let trusted: Vec<&String> = all.iter().filter(|(_, t)| t.is_empty()).map(|(k, _)| k).collect();
-    eprintln!("md-classify: {} presets, {} trusted, {counts:?}", all.len(), trusted.len());
     let tagged: Vec<String> = all.iter().filter(|(_, t)| !t.is_empty()).map(|(k, v)| Ok(format!("    {}: {}", serde_json::to_string(k)?, serde_json::to_string(v)?))).collect::<serde_json::Result<_>>()?;
-    let trusted: Vec<String> = trusted.iter().map(|k| Ok(format!("    {}", serde_json::to_string(k)?))).collect::<serde_json::Result<_>>()?;
-    println!("{{\n  \"presets\": {{\n{}\n  }},\n  \"trusted\": [\n{}\n  ]\n}}", tagged.join(",\n"), trusted.join(",\n"));
+    eprintln!("md-classify: {} presets, {} tagged, {counts:?}", all.len(), tagged.len());
+    println!("{{\n  \"presets\": {{\n{}\n  }}\n}}", tagged.join(",\n"));
     Ok(())
 }
 
