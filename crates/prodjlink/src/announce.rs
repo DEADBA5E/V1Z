@@ -26,7 +26,28 @@ pub const DEVICE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const NUMBERS: [u8; 6] = [0x11, 0x12, 0x29, 0x2a, 0x2b, 0x2c];
 /// The first of rekordbox's numbers.
 pub const FIRST_REKORDBOX: u8 = 0x29;
+/// The name every packet of this host carries where a deck carries its
+/// model ("CDJ-3000"). It was rekordbox's, as L1NK sends; a host says its
+/// own with [`set_model`].
 const DEVICE_NAME: &[u8] = b"rekordbox";
+static MODEL: std::sync::OnceLock<[u8; 20]> = std::sync::OnceLock::new();
+
+/// Name this host on the link, in place of "rekordbox": up to 19 bytes of
+/// ASCII, set once, before the link is made.
+pub fn set_model(name: &str) {
+    let mut b = [0u8; 20];
+    let ascii: Vec<u8> = name.bytes().filter(u8::is_ascii_graphic).take(19).collect();
+    b[..ascii.len()].copy_from_slice(&ascii);
+    let _ = MODEL.set(b);
+}
+
+fn model() -> [u8; 20] {
+    *MODEL.get_or_init(|| {
+        let mut b = [0u8; 20];
+        b[..DEVICE_NAME.len()].copy_from_slice(DEVICE_NAME);
+        b
+    })
+}
 const REKORDBOX_SLOT: u8 = 4;
 const CLAIM_INTERVAL: Duration = Duration::from_millis(300);
 const CLAIMS: u8 = 4;
@@ -72,9 +93,7 @@ fn header(kind: u8, subtype: bool) -> Vec<u8> {
     if subtype {
         b.push(0);
     }
-    let mut name = [0u8; 20];
-    name[..DEVICE_NAME.len()].copy_from_slice(DEVICE_NAME);
-    b.extend(name);
+    b.extend(model());
     b
 }
 

@@ -75,6 +75,9 @@ impl Link {
             Ok(mdns) => std::mem::forget(mdns),
             Err(e) => hub.log("mdns", Level::Warn, format!("{e:#}")),
         }
+        crate::wire::keep_tracks_in(files.root.join("link-tracks"));
+        // on the decks' network this is DEADVIZ, not a rekordbox
+        prodjlink::announce::set_model("DEADVIZ");
         let decks = match prodjlink::Link::spawn_with(crate::wire::config(&name, &hub)) {
             Ok(link) => {
                 let link = Arc::new(link);
@@ -172,6 +175,29 @@ fn feed(snap: &prodjlink::Snapshot) -> Feed {
     }
 }
 
+/// The LINK page's text, refreshed each second: the link's report and its
+/// last words.
+static PAGE: std::sync::Mutex<(Vec<String>, Vec<String>)> =
+    std::sync::Mutex::new((Vec::new(), Vec::new()));
+
+/// The link's report and its last log lines, for the drawer.
+pub fn page() -> (Vec<String>, Vec<String>) {
+    PAGE.lock().unwrap().clone()
+}
+
+fn refresh_page(link: &prodjlink::Link, hub: &Hub) {
+    let logs = hub.logs();
+    let mut said: Vec<String> = logs
+        .iter()
+        .rev()
+        .filter(|l| l.source == "link")
+        .take(8)
+        .map(|l| l.text.clone())
+        .collect();
+    said.reverse();
+    *PAGE.lock().unwrap() = (link.report(), said);
+}
+
 /// The player the show runs on, as the tracker's model last had it; 0 until
 /// it says (the link's own choice then).
 pub static SHOWN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -180,8 +206,13 @@ pub static SHOWN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new
 fn publish(link: &prodjlink::Link, hub: &Hub) {
     let mut lead = hud::LeadTracker::default();
     let (mut art, mut wave): (String, (usize, String)) = (String::new(), (0, String::new()));
+    let mut paged: Option<Instant> = None;
     loop {
         std::thread::sleep(POLL);
+        if paged.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+            paged = Some(Instant::now());
+            refresh_page(link, hub);
+        }
         let mut snap = link.snapshot();
         // The show runs on the tracker's deck (the pick there, else the
         // link's own choice). The DEVICE deck is no deck of the link's: with

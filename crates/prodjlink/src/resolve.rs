@@ -34,7 +34,7 @@ const MENU_ARTWORK: u8 = 8;
 const MENU_DATA: u8 = 2;
 const REKORDBOX_PORTMAP: u16 = 50111;
 const REPLY_LENGTH: usize = 4;
-const SLOT_REKORDBOX: u8 = 4;
+pub(crate) const SLOT_REKORDBOX: u8 = 4;
 const SLOT_SD: u8 = 2;
 const SLOT_USB: u8 = 3;
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -285,6 +285,11 @@ impl Resolver {
             return (self.keep(blob), "dbserver");
         }
         (String::new(), "none")
+    }
+
+    /// Hold a cover's bytes; its key.
+    pub(crate) fn keep_art(&self, b: Vec<u8>) -> String {
+        self.keep(b)
     }
 
     fn keep(&self, b: Vec<u8>) -> String {

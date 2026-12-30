@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const ANALYSIS_RETRIES: u32 = 3;
+/// The model this host is listed under among the devices.
+pub(crate) const OWN_MODEL: &str = "L1NK";
 const BEAT_LAG: Duration = Duration::from_millis(100);
 const BEAT_TIMEOUT: Duration = Duration::from_secs(2);
 const PRECISE_FRESH: Duration = Duration::from_secs(1);
@@ -241,6 +243,13 @@ impl Held {
 #[derive(Debug, Default)]
 pub struct Store {
     addrs: BTreeMap<u8, Ipv4Addr>,
+    /// Tracks whose player is not on the link, already looked for among the
+    /// kept copies.
+    absent: BTreeSet<Key>,
+    /// Tracks shown from the cache: their player did not answer.
+    cached: BTreeSet<Key>,
+    /// When each device last said it is here.
+    heard: BTreeMap<u8, Instant>,
     decks: BTreeMap<u8, Held>,
     failed: BTreeMap<Key, Instant>,
     focus: u8,
@@ -280,12 +289,24 @@ impl Store {
     pub fn device(&mut self, number: u8, address: Ipv4Addr, model: &str, now: Instant) {
         if self.addrs.get(&number) != Some(&address) {
             self.failed.retain(|k, _| k.source != number);
+            self.absent.retain(|k| k.source != number);
         }
         self.addrs.insert(number, address);
+        self.heard.insert(number, now);
         self.models.insert(number, model.to_string());
         if let Some(d) = self.decks.get_mut(&number) {
             d.deck.address = address.to_string();
         }
+        self.publish(now);
+    }
+
+    /// A device is known to be gone (this host giving up its number): its
+    /// address is no place to ask any more.
+    pub fn forget(&mut self, number: u8, now: Instant) {
+        self.addrs.remove(&number);
+        self.heard.remove(&number);
+        self.models.remove(&number);
+        self.failed.retain(|k, _| k.source != number);
         self.publish(now);
     }
 
@@ -378,6 +399,23 @@ impl Store {
     /// Forget decks not heard for ten seconds. Call it every second.
     pub fn expire(&mut self, now: Instant) {
         self.decks.retain(|_, d| now - d.seen < DEVICE_TIMEOUT);
+        // a device that stopped announcing is gone: its address is no place
+        // to ask for a track any more
+        let gone: Vec<u8> = self
+            .heard
+            .iter()
+            .filter(|(_, at)| now - **at >= DEVICE_TIMEOUT)
+            .map(|(n, _)| *n)
+            .collect();
+        for n in gone {
+            // this host's own entry is made once, at joining, and stays
+            if self.models.get(&n).is_some_and(|m| m == OWN_MODEL) {
+                continue;
+            }
+            self.heard.remove(&n);
+            self.addrs.remove(&n);
+            self.models.remove(&n);
+        }
         for d in self.decks.values_mut() {
             if !d.status && d.deck.playing && d.beat_at.is_none_or(|at| now - at >= BEAT_TIMEOUT) {
                 d.deck.playing = false;
@@ -434,9 +472,14 @@ impl Store {
                     self.pending.insert(k);
                     self.wanted.push((k, addr));
                 }
+                // no such player on the link: the lookup has only the
+                // kept copies to go to, says so by this address, and is
+                // made once (the player announcing asks it properly)
                 None => {
-                    self.failed.insert(k, now);
-                    self.retried(k, now);
+                    if self.absent.insert(k) {
+                        self.wanted.push((k, Ipv4Addr::UNSPECIFIED));
+                        self.retried(k, now);
+                    }
                 }
             }
         }
@@ -451,6 +494,7 @@ impl Store {
     /// The answer to a lookup: the track, or `None` when it failed.
     pub fn resolved(&mut self, k: Key, found: Option<Resolved>, now: Instant) {
         self.pending.remove(&k);
+        self.cached.remove(&k);
         let Some(r) = found else {
             self.failed.insert(k, now);
             self.retried(k, now);
@@ -532,6 +576,94 @@ impl Store {
             None if self.decks.contains_key(&self.focus) => self.focus,
             None => 0,
         }
+    }
+
+    /// The track a lookup could only take from the cache: shown, and marked.
+    pub fn from_cache(&mut self, k: Key, r: Resolved, now: Instant) {
+        self.resolved(k, Some(r), now);
+        self.cached.insert(k);
+    }
+
+    /// The players the decks name as where their tracks came from. A number
+    /// among them is another device's, on the link now or not: its tracks
+    /// can only be asked of it.
+    pub fn sources(&self) -> BTreeSet<u8> {
+        self.decks
+            .values()
+            .map(Held::key)
+            .filter(|k| k.track != 0)
+            .map(|k| k.source)
+            .collect()
+    }
+
+    /// The rekordboxes on the link other than `source`: a rekordbox that
+    /// left and came back takes another number, and the tracks loaded from
+    /// it still name the old one.
+    pub fn other_rekordboxes(&self, source: u8) -> Vec<(u8, Ipv4Addr)> {
+        self.addrs
+            .iter()
+            .filter(|(n, _)| **n != source)
+            .filter(|(n, _)| self.models.get(n).is_some_and(|m| m == "rekordbox"))
+            .map(|(n, a)| (*n, *a))
+            .collect()
+    }
+
+    /// The track tempo a deck holding `k` reports; 0 when none does.
+    pub fn track_bpm_of(&self, k: Key) -> f64 {
+        self.decks
+            .values()
+            .find(|d| d.key() == k)
+            .map_or(0.0, |d| d.deck.track_bpm)
+    }
+
+    /// The link as lines of text: the devices announcing, then each deck's
+    /// track and where it came from.
+    pub fn report(&self, own: Option<u8>) -> Vec<String> {
+        let mut out = vec!["DEVICES".to_string()];
+        for (n, addr) in &self.addrs {
+            let model = self.models.get(n).map_or("", String::as_str);
+            if model == OWN_MODEL {
+                continue; // said above, as this device
+            }
+            out.push(format!("  {n:>2}  {model}  {addr}"));
+        }
+        if self.addrs.is_empty() {
+            out.push("  none heard".into());
+        }
+        out.push("DECKS".into());
+        for d in self.decks.values() {
+            let k = d.key();
+            let what = if k.track == 0 {
+                "nothing loaded".to_string()
+            } else {
+                let from = match k.slot {
+                    1 => "CD".to_string(),
+                    2 => format!("SD of {}", k.source),
+                    3 => format!("USB of {}", k.source),
+                    4 => format!("rekordbox on {}", k.source),
+                    s => format!("slot {s} of {}", k.source),
+                };
+                let gone = !self.addrs.contains_key(&k.source);
+                let state = match &d.deck.track {
+                    Some(t) if self.cached.contains(&k) => {
+                        format!("{} (kept copy: {} is not answering)", t.title, k.source)
+                    }
+                    Some(t) => t.title.clone(),
+                    None if Some(k.source) == own => {
+                        format!("unknown: this device holds number {}", k.source)
+                    }
+                    None if gone => format!("unknown: {} is not on the link", k.source),
+                    None if self.pending.contains(&k) => "asking".to_string(),
+                    None => format!("unknown: {} does not answer", k.source),
+                };
+                format!("{state}\n      {from}, id {}", k.track)
+            };
+            out.push(format!("  {:>2}  {what}", d.deck.player));
+        }
+        if self.decks.is_empty() {
+            out.push("  none heard".into());
+        }
+        out
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -773,7 +905,10 @@ mod tests {
             track: 665,
         };
         let mut s = Store::default();
-        // The source player's address is not known yet: nothing to ask.
+        // The source player's address is not known yet: only the kept
+        // copies can be asked, once.
+        s.status(&st, t0);
+        assert_eq!(s.take_wanted(), [(k, Ipv4Addr::UNSPECIFIED)]);
         s.status(&st, t0);
         assert!(s.take_wanted().is_empty());
         // Learning the address lets the lookup happen at once.

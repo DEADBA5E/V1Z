@@ -33,6 +33,7 @@
 
 pub mod analysis;
 pub mod announce;
+mod cache;
 pub mod dbserver;
 pub mod fader;
 mod json;

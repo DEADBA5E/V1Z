@@ -386,7 +386,9 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         });
     }
     list.push(control("stream.reset", "BACK TO DEFAULTS", Setting::Press));
-    list.extend(crate::debug::controls(s.decks.len()));
+    let (link, said) = crate::link::page();
+    list.extend(crate::debug::link(&link, &said));
+    list.extend(crate::debug::controls(s.decks.len(), &link));
     // the output's page: the display the picture goes to, and its mode
     list.extend(crate::display::controls());
     // the DEVICE deck's own page, opened from its deck: the source (CLOCK or
