@@ -21,6 +21,9 @@ const LINE: Color32 = Color32::from_rgb(0x24, 0x2d, 0x39);
 const TEXT: Color32 = Color32::from_rgb(0xc8, 0xd3, 0xe0);
 const DIM: Color32 = Color32::from_rgb(0x6f, 0x7c, 0x8c);
 const TEAL: Color32 = Color32::from_rgb(0x2a, 0xa1, 0x98);
+/// What is on air, in the drawer: the drawer is the output, and its chosen
+/// tile is lit in this. A cue's sheet lights its choice in the cue's colour.
+const ON_AIR: Color32 = Color32::WHITE;
 const ORANGE: Color32 = Color32::from_rgb(0xcb, 0x4b, 0x16);
 const RED: Color32 = Color32::from_rgb(0xff, 0x45, 0x3a);
 const GREEN: Color32 = Color32::from_rgb(0x30, 0xd1, 0x58);
@@ -1442,9 +1445,9 @@ fn drawer_ui(
                             if c.key == "cut" {
                                 let names: Vec<&String> = c.options.iter().collect();
                                 let on = |o: &str| o == now;
-                                if let Some(o) =
-                                    tiles(t, ui, w, PER, &names, &on, model, None, None, "cut")
-                                {
+                                if let Some(o) = tiles(
+                                    t, ui, w, PER, &names, &on, ON_AIR, model, None, None, "cut",
+                                ) {
                                     set(out, c, Setting::Pick(o));
                                 }
                                 continue;
@@ -1631,6 +1634,7 @@ fn drawer_ui(
                         model,
                         &mut nav,
                         &on,
+                        ON_AIR,
                         &mut wanted,
                         &mut visible,
                     ) {
@@ -1738,6 +1742,7 @@ fn tiles(
     per: usize,
     names: &[&String],
     on: &dyn Fn(&str) -> bool,
+    lit: Color32,
     model: &Model,
     mut wanted: Option<&mut Vec<String>>,
     mut visible: Option<&mut HashSet<String>>,
@@ -1788,15 +1793,22 @@ fn tiles(
                 Some("") | None => "off",
                 Some(last) => last,
             };
+            // the chosen tile is lit: its name on a strip of the colour, and
+            // a heavy edge of it
+            let chosen = on(name);
+            if chosen {
+                let strip = Rect::from_min_max(pos2(at.left(), pic.bottom()), at.max);
+                p.rect_filled(strip, 0.0, lit);
+            }
             p.text(
                 pos2(at.left() + 3.0, at.bottom() - 9.0),
                 Align2::LEFT_CENTER,
                 fit(p, label, &font, tile - 6.0),
                 font,
-                Color32::WHITE,
+                if chosen { ink_on(lit) } else { Color32::WHITE },
             );
-            let edge = if on(name) {
-                Stroke::new(2.0, TEAL)
+            let edge = if chosen {
+                Stroke::new(3.0, lit)
             } else {
                 Stroke::new(1.0, LINE)
             };
@@ -1817,6 +1829,7 @@ fn scenes_browser(
     model: &Model,
     nav: &mut SceneNav,
     on: &str,
+    lit: Color32,
     wanted: &mut Vec<String>,
     visible: &mut HashSet<String>,
 ) -> Option<String> {
@@ -1887,14 +1900,15 @@ fn scenes_browser(
         .iter()
         .filter(|n| nav.open && scene_dir(n) == nav.dir)
         .collect();
-    let lit = |name: &str| name == on;
+    let chosen = |name: &str| name == on;
     tiles(
         t,
         ui,
         w,
         per,
         &here,
-        &lit,
+        &chosen,
+        lit,
         model,
         Some(wanted),
         Some(visible),
@@ -2058,7 +2072,23 @@ fn sheet_ui(
         }
     }
 
-    let list = Rect::from_min_max(pos2(inner.left(), inner.top() + LINE_H + GAP), inner.max);
+    // when the cue fires, the sheet's one caption
+    const WHEN_H: f32 = 18.0;
+    let (bar, beat) = Grid::bar_of(cue.beat.max(1));
+    p.text(
+        pos2(
+            inner.left() + 2.0,
+            inner.top() + LINE_H + GAP + WHEN_H / 2.0,
+        ),
+        Align2::LEFT_CENTER,
+        format!("BAR {bar}.{beat}"),
+        FontId::monospace(12.0),
+        color,
+    );
+    let list = Rect::from_min_max(
+        pos2(inner.left(), inner.top() + LINE_H + GAP + WHEN_H),
+        inner.max,
+    );
     if scope == Scope::Lights {
         // the lights lane's actions, as text buttons: no pictures
         let mut actions: Vec<(String, CueAction)> = vec![("NEXT LOOK".into(), CueAction::NextLook)];
@@ -2123,9 +2153,9 @@ fn sheet_ui(
                             matches!(&cue.action, CueAction::Cut(c) if c == name)
                                 || cue.cut.as_deref() == Some(name)
                         };
-                        if let Some(name) =
-                            tiles(t, ui, w, PER, &names, &on, model, None, None, "cue-cut")
-                        {
+                        if let Some(name) = tiles(
+                            t, ui, w, PER, &names, &on, color, model, None, None, "cue-cut",
+                        ) {
                             hit = Some(Act::Set(CueAction::Cut(name)));
                         }
                     }
@@ -2142,6 +2172,7 @@ fn sheet_ui(
                             model,
                             &mut nav,
                             &on,
+                            color,
                             &mut wanted,
                             &mut visible,
                         ) {

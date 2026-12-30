@@ -279,6 +279,9 @@ impl Stage {
         {
             mic::restore(dir.join("mic"));
             copilot::restore(dir.join("copilot"));
+            let pilot = copilot::kept_mode();
+            copilot::set(pilot == "CUES");
+            show.hub().update(|s| s.autopilot = pilot == "AUTO");
             words::restore(dir.join("cut-text"));
             qr::restore(dir.join("qr"));
             stream::restore(dir.join("stream"));

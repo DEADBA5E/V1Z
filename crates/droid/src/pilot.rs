@@ -552,6 +552,8 @@ pub struct Pilot {
     last_scene_beat: Option<u32>,
     next_scene_beat: Option<u32>,
     current_context: Option<Context>,
+    /// The beat of the pilot's last cut change: the next keeps its distance.
+    last_cut_beat: Option<u32>,
     /// When the last timer-driven scene change happened (no beat): wall-clock
     /// nanos, the caller's clock.
     last_timer_nanos: Option<u64>,
@@ -600,6 +602,7 @@ impl Pilot {
             last_scene_beat: None,
             next_scene_beat: None,
             current_context: None,
+            last_cut_beat: None,
             last_timer_nanos: None,
         }
     }
@@ -701,7 +704,7 @@ impl Pilot {
         // a beat is leading again: the timer restarts fresh next time it is needed
         self.last_timer_nanos = None;
         let mut out = Vec::new();
-        if let Some(cut) = self.cut_decision(clock.context, &clock.cut) {
+        if let Some(cut) = self.cut_decision(clock.beat, clock.context, &clock.cut) {
             out.push(cut);
         }
         if let Some(scene) = self.scene_decision(clock.beat, clock.context) {
@@ -767,12 +770,30 @@ impl Pilot {
         })
     }
 
-    fn cut_decision(&mut self, ctx: Context, current_cut: &str) -> Option<Action> {
+    fn cut_decision(&mut self, beat: u32, ctx: Context, current_cut: &str) -> Option<Action> {
+        // The context is read from the levels of one frame, and a kick
+        // alone swings it into a drop and out again on every beat. A cut
+        // change keeps its distance from the last one (16 bars before the
+        // next goes on, 8 before one comes off), so the pilot changes cuts
+        // at the pace of the music and not of its meters.
+        if self.last_cut_beat.is_some_and(|l| beat < l) {
+            self.last_cut_beat = None; // the beat ran back: another track
+        }
+        let since = self.last_cut_beat.map(|l| beat - l);
+        if since.is_some_and(|s| s < MIN_GAP / 2) {
+            return None;
+        }
         let was = self.current_context;
         self.current_context = Some(ctx);
         // into a drop: put a cut on (a fresh one, never the one already on)
         if ctx == Context::Drop && was != Some(Context::Drop) {
+            if since.is_some_and(|s| s < MIN_GAP) {
+                // too soon: wait here, and take the drop when the time is up
+                self.current_context = was;
+                return None;
+            }
             let name = self.choose_cut(current_cut)?;
+            self.last_cut_beat = Some(beat);
             let why = format!("cut {name} because drop");
             return Some(Action {
                 scene: None,
@@ -782,6 +803,7 @@ impl Pilot {
         }
         // into a break: take it off
         if ctx == Context::Quiet && was != Some(Context::Quiet) && !current_cut.is_empty() {
+            self.last_cut_beat = Some(beat);
             return Some(Action {
                 scene: None,
                 cut: Some(String::new()),
@@ -1177,7 +1199,16 @@ mod tests {
         c.context = Context::Build;
         assert!(p.step(&c, 0).is_empty(), "a build keeps the cut on");
         c.context = Context::Quiet;
-        let off = p.step(&c, 0);
+        assert!(p.step(&c, 0).is_empty(), "not within 8 bars of going on");
+        c.beat += MIN_GAP / 2;
+        c.context = Context::Build;
+        p.step(&c, 0);
+        c.context = Context::Quiet;
+        let off: Vec<Action> = p
+            .step(&c, 0)
+            .into_iter()
+            .filter(|a| a.cut.is_some())
+            .collect();
         assert_eq!(
             off[0].cut.as_deref(),
             Some(""),
@@ -1334,5 +1365,30 @@ mod tests {
         for cue in &again {
             assert!(!existing.contains(&cue.beat));
         }
+    }
+
+    #[test]
+    fn a_kick_swinging_the_context_does_not_change_the_cut_every_beat() {
+        let cuts: Vec<String> = vec!["a".into(), "b".into(), "c".into()];
+        let mut p = Pilot::new(&[], &cuts, 7);
+        let mut changes = 0;
+        let mut cut = String::new();
+        // 64 bars of a context that is a drop on the beat and steady off it
+        for frame in 0..(256 * 4) {
+            let beat = 1 + frame / 4;
+            let ctx = if frame % 4 == 0 {
+                Context::Drop
+            } else {
+                Context::Steady
+            };
+            if let Some(a) = p.cut_decision(beat, ctx, &cut) {
+                cut = a.cut.unwrap_or_default();
+                changes += 1;
+            }
+        }
+        assert!(
+            (1..=5).contains(&changes),
+            "{changes} cut changes in 64 bars"
+        );
     }
 }
