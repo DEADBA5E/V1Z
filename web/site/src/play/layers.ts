@@ -77,6 +77,7 @@ interface Entry {
   layer: Layer;
   params: Params;
   placement: Placement;
+  size: [number, number];
   stats: LayerStats;
 }
 
@@ -110,6 +111,7 @@ export class Stack {
       layer,
       params: Object.fromEntries(layer.params.map((p) => [p.id, p.value])),
       placement: { blend: "normal", opacity: 1, visible: true, ...placement },
+      size: [width, height],
       stats: { blend: "normal", cpu_ms: 0, error: "", gpu_ms: 0, opacity: 1, visible: true },
     };
     try {
@@ -189,9 +191,8 @@ export class Stack {
     for (const e of this.entries) {
       if (!e.placement.visible) continue;
       const [w, h] = size(e.canvas);
-      if (w === e.canvas.width && h === e.canvas.height) continue;
-      e.canvas.width = w;
-      e.canvas.height = h;
+      if (w === e.size[0] && h === e.size[1]) continue;
+      e.size = [w, h];
       e.layer.resize(w, h);
     }
   }

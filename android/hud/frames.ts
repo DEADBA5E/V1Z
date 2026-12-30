@@ -57,7 +57,10 @@ export function sender(width: number, height: number, key: string) {
 
   const open = () => {
     socket = new WebSocket(`ws://${location.host}/display/frames?key=${key}`);
-    socket.onopen = () => (ready = true);
+    socket.onopen = () => {
+      ready = true;
+      if (latest) send(latest);
+    };
     socket.onmessage = () => {
       ready = true;
       if (latest?.length === 0) send(latest);

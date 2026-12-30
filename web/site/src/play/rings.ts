@@ -74,6 +74,7 @@ export class Rings implements Layer {
 
   resize(width: number, height: number) {
     this.size = [width, height];
+    if (this.context) Object.assign(this.context.canvas, { height, width });
   }
 
   frame(audio: Audio, params: Params) {

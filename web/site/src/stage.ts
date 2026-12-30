@@ -49,6 +49,7 @@ export class Stage {
   private covers = new Map<string, () => Promise<Uint8Array>>();
   private added = new Set<string>();
   private slot?: HTMLElement;
+  private size = [0, 0];
   private onScreen = false;
   private fresh = true;
   private warmUntil = 0;
@@ -154,10 +155,10 @@ export class Stage {
     const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
     const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
     const h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
-    if (w === this.canvas.width && h === this.canvas.height) return;
-    this.canvas.width = w;
-    this.canvas.height = h;
-    this.viz?.resize(w, h);
+    if (w === this.size[0] && h === this.size[1]) return;
+    this.size = [w, h];
+    if (this.viz) this.viz.resize(w, h);
+    else [this.canvas.width, this.canvas.height] = [w, h];
   }
 
   private schedule() {

@@ -291,6 +291,7 @@ async fn frames(Query(FramesKey { key }): Query<FramesKey>, upgrade: WebSocketUp
                 crate::webcuts::sent(pixels.to_vec(), w, h);
                 let _ = page.send(Message::Text("next".into())).await;
             }
+            crate::webcuts::sent(vec![0; 4], 1, 1);
         })
 }
 

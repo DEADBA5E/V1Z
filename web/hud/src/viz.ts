@@ -103,7 +103,8 @@ export async function startViz(canvas: HTMLCanvasElement, conn: HubSocket, view:
     const dpr = window.devicePixelRatio || 1;
     return [Math.max(1, Math.round(canvas.clientWidth * dpr)), Math.max(1, Math.round(canvas.clientHeight * dpr))] as const;
   };
-  [canvas.width, canvas.height] = fit();
+  let size = fit();
+  [canvas.width, canvas.height] = size;
   set({ status: "starting WebGPU" });
   const info = (await navigator.gpu.requestAdapter())?.info;
   const viz: Viz = await wasm.Viz.create(canvas, [info?.vendor, info?.architecture].join(" ").toLowerCase(), matchMedia("(pointer: coarse)").matches, (Math.random() * 2 ** 32) >>> 0);
@@ -116,8 +117,8 @@ export async function startViz(canvas: HTMLCanvasElement, conn: HubSocket, view:
   document.addEventListener("visibilitychange", () => viz.unseen());
   new ResizeObserver(() => {
     const [w, h] = fit();
-    if (w === canvas.width && h === canvas.height) return;
-    [canvas.width, canvas.height] = [w, h];
+    if (w === size[0] && h === size[1]) return;
+    size = [w, h];
     viz.resize(w, h);
   }).observe(canvas);
 
