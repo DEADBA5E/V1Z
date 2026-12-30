@@ -195,12 +195,14 @@ impl Registry {
         self.history.last().map(|&i| &self.scenes[i])
     }
 
-    pub fn back(&mut self) -> Option<Scene> {
-        if self.history.len() < 2 {
-            return None;
+    pub fn before(&self) -> Option<Scene> {
+        self.history.iter().rev().nth(1).map(|&i| self.scenes[i].clone())
+    }
+
+    pub fn forget_before(&mut self) {
+        if let Some(at) = self.history.len().checked_sub(2) {
+            self.history.remove(at);
         }
-        self.history.pop();
-        self.current().cloned()
     }
 
     pub fn forget_current(&mut self) {
@@ -344,12 +346,17 @@ mod tests {
     #[test]
     fn steps_within_a_folder_and_back_through_history() {
         let mut r = registry(&["a/1", "a/2", "a/3", "b/1"], &[]);
-        assert!(r.sibling(1).is_none() && r.back().is_none());
+        assert!(r.sibling(1).is_none() && r.before().is_none());
         for (from, by, want) in [("a/1", 1, "a/2"), ("a/1", -1, "a/3"), ("a/3", 1, "a/1"), ("b/1", 1, "b/1")] {
             r.played(from);
             assert_eq!(r.sibling(by).unwrap().name, want, "{from} {by}");
         }
-        assert_eq!(r.back().unwrap().name, "a/3");
+        assert_eq!(r.before().unwrap().name, "a/3");
+        r.forget_before();
+        assert_eq!((r.current().unwrap().name.as_str(), r.before().unwrap().name.as_str()), ("b/1", "a/1"));
+        r.forget_current();
+        assert_eq!(r.current().unwrap().name, "a/1");
+        assert!(r.before().is_some());
         assert_eq!(r.find("a/2.milk").unwrap().name, "a/2");
         assert!(r.find("a/4").is_none());
     }

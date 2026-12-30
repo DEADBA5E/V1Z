@@ -303,18 +303,13 @@ impl Show {
         self.advance(false, BLEND);
     }
 
-    pub fn back(&mut self) {
+    pub fn back(&mut self) -> bool {
         let start = Instant::now();
         self.rotation.switched(start);
-        match self.stage.player.back(BLEND) {
-            Some(Ok(scene)) => {
-                self.loaded(&scene, Ok(()), start, BLEND);
-            }
-            Some(Err(Refused { why, .. })) => {
-                self.hub().log("milkdrop", Level::Warn, format!("{why:#}"));
-            }
-            None => {}
-        }
+        let Some((scene, played)) = self.stage.player.back(BLEND) else {
+            return false;
+        };
+        self.loaded(&scene, played, start, BLEND)
     }
 
     fn say_output(&self) {
@@ -595,8 +590,9 @@ impl Show {
                 self.next();
             }
             Action::PresetPrev => {
-                self.back();
-                if let Some(now) = self.stage.player.playing() {
+                if self.back()
+                    && let Some(now) = self.stage.player.playing()
+                {
                     let ctx = self.context_now();
                     self.pilot.picked_scene(&now, ctx);
                     let _ = self.pilot.save(&self.pilot_file);

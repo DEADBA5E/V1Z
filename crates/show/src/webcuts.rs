@@ -24,9 +24,15 @@ static HUES: Mutex<Option<[[u8; 3]; 256]>> = Mutex::new(None);
 /// The page's frames carry real alpha (seen once, believed from then on).
 static ALPHA: AtomicBool = AtomicBool::new(false);
 
+/// The widest texture every GPU takes.
+const SIDE: usize = 2048;
+
 /// A frame the page sent itself: RGBA as a canvas reads it back, with alpha
 /// that is not in the colors yet.
 pub fn sent(mut pixels: Vec<u8>, w: usize, h: usize) {
+    if w > SIDE || h > SIDE || pixels.len() != w * h * 4 {
+        return;
+    }
     ALPHA.store(true, Ordering::Relaxed);
     for p in pixels.as_chunks_mut::<4>().0 {
         let a = u32::from(p[3]);
@@ -188,6 +194,8 @@ mod tests {
         sent(vec![200, 100, 0, 128, 255, 255, 255, 0], 2, 1);
         let frame = NEWEST.lock().unwrap().take().unwrap();
         assert_eq!(frame.pixels, [100, 50, 0, 128, 0, 0, 0, 0]);
+        sent(vec![255; (SIDE + 1) * 4], SIDE + 1, 1);
+        assert!(NEWEST.lock().unwrap().is_none(), "wider than a GPU takes");
     }
 
     #[test]

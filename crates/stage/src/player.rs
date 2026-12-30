@@ -67,9 +67,15 @@ impl Player {
         Ok(())
     }
 
-    pub fn back(&mut self, blend: f32) -> Option<Result<Scene, Refused>> {
-        let scene = self.registry.back()?;
-        Some(self.load(&scene, blend).map(|()| scene))
+    /// Play the scene before this one; if it is refused, this one stays.
+    pub fn back(&mut self, blend: f32) -> Option<(Scene, Result<(), Refused>)> {
+        let scene = self.registry.before()?;
+        let loaded = self.load(&scene, blend);
+        match loaded {
+            Ok(()) => self.registry.forget_current(),
+            Err(_) => self.registry.forget_before(),
+        }
+        Some((scene, loaded))
     }
 
     fn load(&mut self, scene: &Scene, blend: f32) -> Result<(), Refused> {
@@ -184,7 +190,7 @@ impl Player {
         }
         let (scene, verdict) = self.registry.slow()?;
         self.struggled = true;
-        if self.resolution.slow_scene() {
+        if self.resolution.slow_scene(&scene.name) {
             self.registry.forgive_heavy();
             self.picture.set_reduced(false);
             self.resize = true;

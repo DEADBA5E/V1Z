@@ -609,7 +609,9 @@ impl Host {
             let (mode, auto) = stage.show.hub().read(|s| (s.mode, s.autopilot));
             match press {
                 Press::Next => stage.show.next(),
-                Press::Back => stage.show.back(),
+                Press::Back => {
+                    stage.show.back();
+                }
                 Press::Hud => {
                     let next = match mode {
                         hud::HudMode::Hidden => "compact",

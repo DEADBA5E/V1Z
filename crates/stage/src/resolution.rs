@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 const STEPS: [(u32, u32); 6] = [(640, 360), (960, 540), (1280, 720), (1600, 900), (1920, 1080), (2560, 1440)];
-const SLOW_SCENES: u32 = 3;
+const SLOW_SCENES: usize = 3;
 const FORGIVEN_AFTER: u32 = 2;
 const CLEAN_SCENES: u32 = 8;
 
@@ -70,7 +70,7 @@ pub struct Resolution {
     step: usize,
     ceiling: usize,
     clean: u32,
-    slow: u32,
+    slow: Vec<String>,
     kept: Option<PathBuf>,
     learned: String,
     pinned: [Option<(u32, u32)>; 2],
@@ -92,7 +92,7 @@ fn fit(display: (u32, u32), budget: (u32, u32)) -> (u32, u32) {
 impl Resolution {
     pub fn new(display: (u32, u32), tier: Tier, kept: Option<PathBuf>) -> Self {
         let learned = kept.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
-        let mut me = Self { display: (display.0.max(1), display.1.max(1)), tier, step: 0, ceiling: 0, clean: 0, slow: 0, kept, learned, pinned: [None; 2] };
+        let mut me = Self { display: (display.0.max(1), display.1.max(1)), tier, step: 0, ceiling: 0, clean: 0, slow: vec![], kept, learned, pinned: [None; 2] };
         me.recall();
         me
     }
@@ -126,7 +126,8 @@ impl Resolution {
         let (step, ceiling) = learned.unwrap_or((self.tier.step(), top));
         self.ceiling = ceiling.min(top);
         self.step = step.min(self.ceiling);
-        (self.clean, self.slow) = (0, 0);
+        self.clean = 0;
+        self.slow.clear();
     }
 
     fn keep(&mut self) {
@@ -159,15 +160,18 @@ impl Resolution {
         self.pinned = [output, scene];
     }
 
-    pub fn slow_scene(&mut self) -> bool {
+    /// Lower the resolution once enough different scenes were too slow at it.
+    pub fn slow_scene(&mut self, name: &str) -> bool {
         self.clean = 0;
-        self.slow += 1;
-        if self.slow < SLOW_SCENES || self.step == 0 || self.pinned[1].is_some() {
+        if !self.slow.iter().any(|n| n == name) {
+            self.slow.push(name.to_owned());
+        }
+        if self.slow.len() < SLOW_SCENES || self.step == 0 || self.pinned[1].is_some() {
             return false;
         }
         self.step -= 1;
         self.ceiling = self.step;
-        self.slow = 0;
+        self.slow.clear();
         self.keep();
         true
     }
@@ -175,7 +179,7 @@ impl Resolution {
     pub fn clean_scene(&mut self) -> bool {
         self.clean += 1;
         if self.clean >= FORGIVEN_AFTER {
-            self.slow = 0;
+            self.slow.clear();
         }
         if self.clean < CLEAN_SCENES || self.step >= self.ceiling || self.pinned[1].is_some() {
             return false;
@@ -232,8 +236,8 @@ mod tests {
     #[test]
     fn steps_down_when_scenes_keep_being_slow() {
         let mut r = Resolution::new((1920, 1080), Tier::Mid, None);
-        assert!(!r.slow_scene() && !r.slow_scene());
-        assert!(r.slow_scene());
+        assert!(!r.slow_scene("a") && !r.slow_scene("b"));
+        assert!(r.slow_scene("c"));
         assert_eq!(r.plan().scene, (960, 540));
         for _ in 0..30 {
             assert!(!r.clean_scene(), "a step that was too slow is not tried again");
@@ -243,10 +247,16 @@ mod tests {
     #[test]
     fn one_slow_scene_among_good_ones_changes_nothing() {
         let mut r = Resolution::new((1920, 1080), Tier::High, None);
-        for _ in 0..10 {
-            assert!(!r.slow_scene());
+        for i in 0..10 {
+            assert!(!r.slow_scene(&i.to_string()));
             assert!(!r.clean_scene() && !r.clean_scene());
         }
+    }
+
+    #[test]
+    fn one_slow_scene_held_on_air_changes_nothing() {
+        let mut r = Resolution::new((1920, 1080), Tier::High, None);
+        assert!((0..50).all(|_| !r.slow_scene("held")));
     }
 
     #[test]
@@ -261,7 +271,9 @@ mod tests {
         let file = std::env::temp_dir().join(format!("stage-resolution-{}", std::process::id()));
         let _ = std::fs::remove_file(&file);
         let mut r = Resolution::new((1920, 1080), Tier::Mid, Some(file.clone()));
-        while !r.slow_scene() {}
+        for name in ["a", "b", "c"] {
+            r.slow_scene(name);
+        }
         assert!(r.set_display((3840, 2160)));
         assert_eq!(r.plan().scene, (1280, 720));
         let again = Resolution::new((1920, 1080), Tier::Mid, Some(file.clone()));

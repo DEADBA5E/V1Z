@@ -3,11 +3,12 @@
 //! this app draws from and take back what was touched there.
 
 use axum::extract::ws::{Message, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracker::wire::{Heavy, Live};
@@ -262,12 +263,13 @@ impl Publisher {
     }
 }
 
-/// Pass a request to the stream's server on this phone and hand back what it
-/// says. The Host header goes with it: the stream answers a viewer on the
-/// address the viewer used.
 /// The cut page's own frames, where no system draws the page for the show:
-/// each a little-endian width and height, then RGBA rows.
-async fn frames(upgrade: WebSocketUpgrade) -> Response {
+/// each a little-endian width and height, then RGBA rows. Only this device's
+/// own page may send them.
+async fn frames(ConnectInfo(from): ConnectInfo<SocketAddr>, upgrade: WebSocketUpgrade) -> Response {
+    if !from.ip().to_canonical().is_loopback() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     upgrade
         .max_message_size(FRAME_LIMIT)
         .max_frame_size(FRAME_LIMIT)
@@ -281,14 +283,15 @@ async fn frames(upgrade: WebSocketUpgrade) -> Response {
                 };
                 let [w, h] = [[size[0], size[1]], [size[2], size[3]]]
                     .map(|side| usize::from(u16::from_le_bytes(side)));
-                if pixels.len() == w * h * 4 {
-                    crate::webcuts::sent(pixels.to_vec(), w, h);
-                }
+                crate::webcuts::sent(pixels.to_vec(), w, h);
                 let _ = page.send(Message::Text("next".into())).await;
             }
         })
 }
 
+/// Pass a request to the stream's server on this phone and hand back what it
+/// says. The Host header goes with it: the stream answers a viewer on the
+/// address the viewer used.
 async fn stream(req: axum::extract::Request) -> Response {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let (parts, body) = req.into_parts();
@@ -381,7 +384,7 @@ async fn scene(axum::extract::Path(name): axum::extract::Path<String>) -> axum::
 
 pub fn spawn(
     hub: Arc<hud::Hub>,
-    addr: std::net::SocketAddr,
+    addr: SocketAddr,
     files: hud::Files,
     remote: &Remote,
 ) -> anyhow::Result<()> {
@@ -394,7 +397,8 @@ pub fn spawn(
     let app = remote
         .router()
         .merge(hud::router(hub, files))
-        .merge(crate::library::router());
+        .merge(crate::library::router())
+        .into_make_service_with_connect_info::<SocketAddr>();
     std::thread::Builder::new()
         .name("hud-server".into())
         .spawn(move || {
