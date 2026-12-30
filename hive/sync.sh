@@ -27,9 +27,9 @@ trap 'git worktree remove --force "$W" > /dev/null 2>&1 || true' EXIT
 git worktree add -q --detach "$W" origin/main
 for c in $(git rev-list --reverse --first-parent "$AT..$NEW"); do
   if [ "$(git rev-list --parents -n 1 "$c" | wc -w)" -gt 2 ]; then
-    git -C "$W" cherry-pick -q --allow-empty -m 1 "$c"
+    git -C "$W" cherry-pick --allow-empty -m 1 "$c" > /dev/null
   else
-    git -C "$W" cherry-pick -q --allow-empty "$c"
+    git -C "$W" cherry-pick --allow-empty "$c" > /dev/null
   fi
 done
 [ "$(git -C "$W" rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$NEW^{tree}")" ] ||
