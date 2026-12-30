@@ -1,0 +1,18 @@
+{
+  "base": "b2a45906b4fe8bcba804e208955cb60d691ddc32",
+  "commit": "f2b22613add366c6e1e5876eeb68e67c2b73ec54",
+  "cost_usd": 0.5870835999999999,
+  "findings": [
+    {
+      "file": "crates/scenes/src/bin/harness.rs",
+      "line": 708,
+      "message": "The HTML report's header still formats the limit as `{GPU_TIMES:.0}x`, so it keeps saying a scene's GPU cost may be \"2x the yardstick's\" while the check and the per-scene line now say 1.5x. Use `:.1` here too, or the report contradicts itself and the commit only half does what its title says.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-fable-5-2",
+  "summary": "Adds three Android scenes reworked to pass the harness on Metal, and fixes the rounding of the GPU limit in the harness's \"fast enough\" line. The scenes look sound; the rounding fix misses the same mistake in the HTML report's header.",
+  "tree": "dad92f509c3728bc30317ce03a0ebb08eb5c3c65",
+  "version": 1
+}
