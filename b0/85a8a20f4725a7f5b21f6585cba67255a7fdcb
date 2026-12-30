@@ -1,0 +1,36 @@
+{
+  "base": "e3fd8b082ffc245e17c52077eb4f9a30573bc035",
+  "commit": "c5f2c8e8b447e5f48d4199ce27007d010d1393ca",
+  "cost_usd": 3.9164031999999995,
+  "findings": [
+    {
+      "file": "android/hud/frames.ts",
+      "line": 60,
+      "message": "onopen only sets ready and never sends a waiting empty frame, and CutLayer.tick calls drawn([]) just once before stopping. If a cut ends while the socket is reconnecting, the clear is never sent; the server (remote.rs frames) keeps the last layer on disconnect, so the old cut stays frozen over the show until another cut plays. Flush an empty latest on open, or clear the layer when the socket closes, which also covers a reloaded page.",
+      "severity": "blocking"
+    },
+    {
+      "file": "web/hud/src/viz.ts",
+      "line": 119,
+      "message": "The observer compares the full display size with canvas.width, but wgpu should have set that to the capped plan.output (from memory of wgpu, not checked). Its first callback would then reset the canvas to full size, and viz.resize ignores the unchanged display, so the surface is not reconfigured. On touch or mid-tier GPUs above 1080p the output cap is lost and sizes() reports the wrong output. Compare with the last requested size instead.",
+      "severity": "advice"
+    },
+    {
+      "file": "c5f2c8e",
+      "line": 0,
+      "message": "The message narrates a merge (\"Merges main\", \"bring in TestFlight shipping, link serving and new scenes\") rather than saying what changes for people using the app and why, as AGENTS.md asks. A reader cannot tell from it what behaves differently.",
+      "severity": "advice"
+    },
+    {
+      "file": "c5f2c8e",
+      "line": 0,
+      "message": "The range touches 131 files across the shared player, a new iOS show host and encoder, the Mac app, the web renderer, CI and preset data. That is far more than one or two vertical slices, so a regression on one platform is hard to isolate or revert; land the shared crates first, then each platform's move onto them.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Moves Android, iOS, Mac and web onto one shared show and scene player, adds the iPhone app's cut frames, stream and TestFlight shipping. Mostly sound by reading only (nothing was built or run), but on iPhone a cleared cut can stay frozen over the show after the frame socket drops.",
+  "tree": "b085a8a20f4725a7f5b21f6585cba67255a7fdcb",
+  "version": 1
+}
