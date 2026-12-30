@@ -1,0 +1,30 @@
+{
+  "base": "5438ec2c82640dc77a7b0ff04745070b68bbd148",
+  "commit": "797e57a12d4c53797214e0ef41c5d24f17c426ce",
+  "cost_usd": 4.0844186,
+  "findings": [
+    {
+      "file": "Makefile",
+      "line": 189,
+      "message": "The new `apple` crate is in neither PURE_CRATES nor ENGINE_CRATES, and no workflow builds an iOS target or the Xcode project. The crate is also `#![cfg(target_os = \"ios\")]`, so listing it for a host build would check nothing. A change to `show`, `stage` or the C interface can break the iPhone app while `make check` and CI stay green. Add at least a clippy or build step for aarch64-apple-ios-sim on a macOS runner.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/apple/src/files.rs",
+      "line": 30,
+      "message": "`lay_out` decides what survives an app update: it replaces old links, drops dead ones and keeps synced files. It has no test, and none can run on the host because the whole crate is iOS-only. Only the `cuts.txt` list is tested, in `show::cuts`. A mistake here would lose synced scenes or leave stale links after an update. Move this plain filesystem code into `show`, beside `cuts::list`, and test a second launch from a moved bundle.",
+      "severity": "advice"
+    },
+    {
+      "file": "ddbb7bb",
+      "line": 0,
+      "message": "This commit combines several separate slices: the shared `stage` and `show` crates, the move out of `crates/android`, a new iOS app with its own encoder and microphone, a self-contained Mac app bundle, and the web player's switch to the shared rules. A regression on one platform cannot be reverted or bisected without the others. Split it into the shared-crate move, then one commit per platform.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "The range moves the show into shared crates used by Android, a new iOS app, the Mac/desktop app and the web, then restricts cut frames to the iPhone app and keeps one slow scene from lowering the resolution. By reading only (nothing was built or run), I found no incorrect behavior; the gaps are iOS coverage and commit size.",
+  "tree": "098cfdee6db6333a6f8082255415d80c5a8d7690",
+  "version": 1
+}
