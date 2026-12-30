@@ -31,7 +31,9 @@ if [ -z "${V1Z_SHIPPING:-}" ]; then
 	trap - EXIT
 	V1Z_SHIPPING=1 exec /usr/bin/lockf "$(getconf DARWIN_USER_TEMP_DIR)/.v1z-ship.lock" sh ./ship.sh "$@"
 fi
-export PATH=/opt/homebrew/bin:$PATH LANG=en_US.UTF-8
+# rustup's cargo ahead of Homebrew's: build-rust.sh takes the first cargo on PATH, and a Mac
+# with Homebrew's rust has an older one there.
+export PATH=$HOME/.cargo/bin:/opt/homebrew/bin:$PATH LANG=en_US.UTF-8
 V=${HIVE_VAR:-$HOME/.hive/var}
 KC=${V1Z_KEYCHAIN:-$HOME/Library/Keychains/hive-build.keychain-db}
 RUBY=${RUBY:-$HOME/.rbenv/versions/3.4.5/bin/ruby}

@@ -16,4 +16,10 @@ csquared merge, and the hive's `v1z`, which builds it. The two mains are the sam
   builds with `sh android/build.sh` on a Mac with the NDK.
 - **A checkout carries two remotes**: `origin`, the hive's v1z, and `github`.
 
+What the Mac build box needs for the iPhone app, once: the rustup targets `aarch64-apple-ios` and
+`wasm32-unknown-unknown`, `wasm-bindgen` 0.2.131 (`cargo install wasm-bindgen-cli --version
+0.2.131 --locked`), `esbuild` (brew), and `~/build/v1z-deps` holding the patched vkd3d source
+(`vkd3d-dl/vkd3d-2.2`, made by the Makefile's rule) and the SPIR-V headers (`spirv-include`).
+`hive/build.sh` points `VKD3D_SRC` and `SPIRV_INCLUDE` at them.
+
 `sh test.sh` is the hive's test: the kit's files and the crates that build on any host.
