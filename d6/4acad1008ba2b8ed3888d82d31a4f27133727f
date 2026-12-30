@@ -1,0 +1,54 @@
+{
+  "base": "9cc3107c6e3059710ed7d421f0bd29ba865e0d50",
+  "commit": "575b2d6933e1f407c939643c8b4a5ef730afde57",
+  "cost_usd": 1.7792913999999997,
+  "findings": [
+    {
+      "file": "crates/droid/src/model.rs",
+      "line": 174,
+      "message": "With the DEVICE deck picked while a link deck plays, `focus` falls back to the link's deck, so `on_air()` is still that deck and `Air::fire` (air.rs:57, tape leads only while no deck plays) fires its cues, not the DEVICE lane's. link.rs meanwhile puts the beat, cover and pilot on the DEVICE clock, so the show is split across two decks. The new test only covers a stopped deck.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/controls.rs",
+      "line": 519,
+      "message": "The comment and the commit message say a saved look's old `autopilot`/`copilot` keys still set the pilot, but `apply_look` (line 491) only applies keys found in the drawer's list, which no longer has them. Existing looks silently stop setting the pilot. Mapping them naively would also be wrong: they apply in key order, so `autopilot: true` then `copilot: false` ends on OFF.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/show.rs",
+      "line": 1004,
+      "message": "`Action::PresetAuto` (the hud's `autopilot` action) still calls `set_autopilot` directly, bypassing the one-pilot path. From CUES this leaves the co-pilot on under an AUTO label, still laying cues, and the mode is not kept for the next run. Route it through the same mode setter as the `pilot` key.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/droid/src/model.rs",
+      "line": 165,
+      "message": "If the link ranked no deck when the pick was made (`snap.focus == 0`), `rank` is held as 0 and the link's first ranking of any deck counts as the mix moving on. The pick is dropped although no transition happened. Take the rank from the first non-zero focus seen instead.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/copilot.rs",
+      "line": 44,
+      "message": "The three-state mapping has no test: `kept_mode` (first run AUTO, old `copilot` file migrating to CUES, unknown text), `mode`, and the legacy-key mapping in `controls::apply`. These decide what the show does at start-up, so a regression would go unnoticed.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/controls.rs",
+      "line": 98,
+      "message": "The comment kept above the new control still says \"AUTOPILOT is the one switch ... There is no separate AUTO control\", as does the doc on `Show::set_autopilot`. Both now describe the control this commit replaced with PILOT.",
+      "severity": "advice"
+    },
+    {
+      "file": "575b2d6",
+      "line": 0,
+      "message": "The commit carries three independent changes: lit tiles and the cue sheet's bar caption, the merged PILOT control with its start-up default, and the cut pacing. Each would be easier to revert or bisect alone. \"The older two keys still set it\" is also only true for the remote's OK key, not for saved looks.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-fable-5-2",
+  "summary": "Makes the tracker's picked deck the show's deck, folds AUTOPILOT and CO-PILOT into one kept PILOT control, paces the pilot's cut changes and lights the chosen tiles. The pacing and tile changes look sound; the DEVICE pick and the legacy pilot keys have gaps to fix before merging.",
+  "tree": "d64acad1008ba2b8ed3888d82d31a4f27133727f",
+  "version": 1
+}
