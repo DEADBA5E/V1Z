@@ -1,0 +1,30 @@
+{
+  "base": "0c3e6ac20e2de045241efaf72fc76665f1b24b84",
+  "commit": "9380fa6786157e54d89d5c944aa622af2f21d758",
+  "cost_usd": 0.5685124,
+  "findings": [
+    {
+      "file": "crates/android/src/display.rs",
+      "line": 142,
+      "message": "Only the pick is removed; a mode already kept in the `output` file is still read by `restore` and answered by `seen.wanted(\u0026s.kept)` here, which MainActivity.report passes to `prefer`. A device that picked a mode under #37 still asks for it on every present, and SEND AGAIN clears `modeLost` first, so it re-triggers the three-second disconnect, with no control left to go back to AUTO. Answer 0 (and drop the ask in `restore`), or stop loading the kept file.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/display.rs",
+      "line": 7,
+      "message": "`AUTO` was only used by the removed `pick`, so this import is now unused and the crate builds with a warning (a failure wherever warnings are denied). Drop it from the `use`.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/display.rs",
+      "line": 3,
+      "message": "The module doc still says the drawer \"picks a mode (kept in a file, by the display's name)\" and the doc on `controls` still lists \"the display's mode\"; both now describe a control that is gone. `droid::display::options` and `Seen::picked` are also left with no caller outside their own tests, and tracker tests still name `output.mode`: retire them here or say they are kept on purpose.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-fable-5-2",
+  "summary": "Removes the MODE pick from the Android OUTPUT tab, but leaves the path that applies a previously kept mode in place, so a device that already picked one keeps asking for it with no way to clear it. Otherwise the removal is small and safe; it leaves an unused import and stale docs behind.",
+  "tree": "6966380c31c2c94825f4565e44250874794b4882",
+  "version": 1
+}

@@ -1,0 +1,90 @@
+{
+  "base": "c9be285bb4ceff2b8b0121831b09927d9d743052",
+  "commit": "ff8e6accac25a81380b321d9676a3e411512b75e",
+  "cost_usd": 6.161748000000001,
+  "findings": [
+    {
+      "file": "crates/android/src/sync.rs",
+      "line": 771,
+      "message": "The inbox-wait loop calls `cmd_rx.try_recv()` only to break, which consumes and discards the command. A `SignOut` (or `Claim`) sent while the sync is online is therefore lost: the token stays on disk and the device stays registered, with no error shown. Keep the received command and handle it, rather than dropping it.",
+      "severity": "blocking"
+    },
+    {
+      "file": "android/java/com/deadv1z/tv/Keep.java",
+      "line": 42,
+      "message": "`startForeground(id, notification, types)` is API 29, but the APK is linked with `--min-sdk-version 28` and `Keep.start` runs unconditionally from `onStart`. On an Android 9 device (many Nebula projectors, which the README names) this throws NoSuchMethodError at launch. `Hotspot` likewise calls `getSoftApConfiguration()` (API 30) unguarded. Guard on `Build.VERSION.SDK_INT` or raise the minimum.",
+      "severity": "blocking"
+    },
+    {
+      "file": "android/pictures.sh",
+      "line": 32,
+      "message": "The script runs `cargo build --release -p scene-pictures`, but no package or binary of that name exists in the workspace, so it always fails after downloading the archive. `scenes.rs` and `bundle.rs` document this script as the way to fill `scene-pictures/`; add the tool or drop the script.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/sync.rs",
+      "line": 589,
+      "message": "For kind `cut`, the name from the server's library listing is joined straight into `root/cuts/{name}.js` (also line 612 for thumbs and 631 for conflicts). Neither `droid::sync::run` nor these functions apply `bad_name`, unlike the local HTTP routes. A name such as `../../x` from the server writes outside the cuts folder; validate names before any write.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/sync.rs",
+      "line": 202,
+      "message": "The hand-rolled HTTP client returns everything after the headers as the body and never decodes `Transfer-Encoding: chunked`. If the server or a proxy in front of it chunks a response, the library JSON fails to parse (permanently offline) and chunk framing is written into downloaded .wgsl/.js/.jpg files. I did not check what the server sends. There is also no connect timeout, and a bad port in the URL falls back to 80 even for https.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/sync.rs",
+      "line": 760,
+      "message": "The sync pass runs unconditionally, so an install that never signed in still requests `https://stream.deadca7.app/api/v1z/library` every 5 seconds for as long as the app runs. Skip the pass and the wait while there is no device token.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/bundle.rs",
+      "line": 36,
+      "message": "Synced and contributed scenes and cuts are written into the bundle root (`root/native`, `root/cuts`, `cuts.txt`), which `unpack` deletes with `remove_dir_all` whenever `bundle.id` changes, i.e. on every app update. Pieces PUT locally without a sign-in and `.conflict` copies are lost, while `sync.json` outside the root still records them as agreed. Keep downloaded pieces outside the unpacked bundle.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/library.rs",
+      "line": 426,
+      "message": "`PUT /api/v1z/piece`, `PUT /api/v1z/thumb`, PATCH and DELETE are open to anyone on the network: the server binds 0.0.0.0:8790 with no auth, and the app can open its own hotspot. `put_source` also writes in place rather than atomically, and does not call `sync_add_piece` or update `cuts.txt`, so a contributed piece is not listed until restart. Also note the bundle ships only cut thumbnails, so I could not find how a downloaded cut's .js reaches the display page.",
+      "severity": "advice"
+    },
+    {
+      "file": "android/hud.sh",
+      "line": 30,
+      "message": "The Android build runs `rm -rf web/hud/dist` and refills it with an esbuild output whose index.html polls `/api/cut-text` every second. `crates/hud/build.rs` embeds that same directory for the desktop app, so a later `cargo build -p v1z` ships the Android HUD and polls a route the desktop server lacks. Build the Android page into `target/` and point `remote.rs` there.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/remote.rs",
+      "line": 15,
+      "message": "`include_str!`/`include_bytes!` of `target/trackweb/dist/*` and `web/hud/dist/display.html` make the crate fail to compile unless `android/web.sh` and `android/hud.sh` ran first, with a bare file-not-found error. `lib.rs` also describes a host type-check in `crates/android/check/` that is not in the commit. Generate these in a build script with a fallback, as `crates/hud/build.rs` does, and fix or drop the doc.",
+      "severity": "advice"
+    },
+    {
+      "file": "android/java/com/deadv1z/tv/Mic.java",
+      "line": 31,
+      "message": "`recorder` is written on the UI thread and read by the recording loop (`while (recorder == Thread.currentThread())`) without `volatile` or a lock. The loop is not guaranteed to see `stop()`, so the microphone may keep recording after it is switched off; `interrupt()` does not unblock `AudioRecord.read`. Make the field volatile.",
+      "severity": "advice"
+    },
+    {
+      "file": "ff8e6ac",
+      "line": 0,
+      "message": "One commit of 613 files and 60k lines carries a new tracker UI, a Pro DJ Link implementation, a WebRTC server, a scene engine, a cloud sync client, 88 cuts and a directory move. That is too large to review or revert as a unit; the `web/ui/cuts` to `ui/cuts` move, `prodjlink`, `whep`, scenes and the app are separable slices.",
+      "severity": "advice"
+    },
+    {
+      "file": "ff8e6ac",
+      "line": 0,
+      "message": "The message omits changes users will notice: the app now syncs its library with stream.deadca7.app, asks for microphone, nearby-wifi/location and foreground-service permissions, no longer runs L1NK on the device, defaults to arm64 (32-bit needs `ABI=armeabi-v7a`), and no longer forces landscape.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-fable-5-2",
+  "summary": "Replaces the Android TV app with the deadsh0w phone/projector app (tracker, native scenes, WebRTC stream, library sync) and moves the cuts to ui/cuts. Not safe as is: sign-out is silently dropped, the app will crash at launch on Android 9, and one shipped script cannot run. I read the Android glue, sync and build scripts; most of the 60k lines were not reviewed.",
+  "tree": "5ee6f639eba158f0e87c388e0a0fe16bdf28c007",
+  "version": 1
+}

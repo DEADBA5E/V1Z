@@ -1,0 +1,24 @@
+{
+  "base": "8855e9b86ed091d27a1d86ca3547c15019c7ae4b",
+  "commit": "8eaed31aebaa84c966b9916bf281bb5365636309",
+  "cost_usd": 0.8205302,
+  "findings": [
+    {
+      "file": "crates/android/src/stream.rs",
+      "line": 110,
+      "message": "Every failure of the 8889 listener (thread spawn, runtime build, bind, serve) is discarded without a word, while the README and commit message promise that 8889 still answers. If the bind fails, old links and MediaMTX readers break with nothing in the log to say why; return the failure to the caller at crates/android/src/lib.rs:264 or log it there, as the 1338 failure is.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/stream.rs",
+      "line": 113,
+      "message": "The 8889 listener runs on a current-thread runtime, while whep::spawn uses two workers. Sessions accepted on 8889 spawn their WebRTC tasks there, and if the first viewer arrives on 8889 the shared UDP mux is created on that runtime too, so all viewers' media I/O (including 1338's) then shares one thread. Letting whep serve a second listener on its own runtime would avoid the asymmetry and the duplicated runtime code.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-fable-5-2",
+  "summary": "Moves the droid's tracker/controls/library to port 1337 and the stream to 1338, keeping a second stream listener on 8889. Every in-repo reference (WebView cut URL, tracker preview, proxy, QR, mDNS, README) follows the constants or was updated; the change looks safe, with one advice note on the 8889 listener.",
+  "tree": "0e072007d38bf191c86fb6f03792c6e36a3db424",
+  "version": 1
+}

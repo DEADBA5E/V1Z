@@ -1,0 +1,48 @@
+{
+  "base": "0c3e6ac20e2de045241efaf72fc76665f1b24b84",
+  "commit": "f959f28910e04fcf3f1a84773285ef522e1b556e",
+  "cost_usd": 3.2232339999999997,
+  "findings": [
+    {
+      "file": "crates/android/src/display.rs",
+      "line": 142,
+      "message": "The MODE pick is gone but the kept mode is still asked for: `display` answers `s.seen.wanted(\u0026s.kept)` and `restore` (line 50) asks for it too. A phone whose `output` file holds a mode from before keeps dropping the display for three seconds on every plug-in, and no control is left to set it back to AUTO. Answer 0 and stop reading the kept mode (the module doc and the `controls` doc still describe picking a mode, too).",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/whep/src/lib.rs",
+      "line": 433,
+      "message": "No test covers the changed behaviour: `advertise` taking Host over a loopback local address, `mux_for` choosing an own socket, or the `/live` pass-through in remote.rs. `advertise` is a pure function and tests/whep.rs already sends a Host header, so a passed-on request (loopback connection, non-loopback Host) is cheap to pin down.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/wire.rs",
+      "line": 183,
+      "message": "A failed tie of the wire's media socket is thrown away (`let _ = tie(...)`), where the link's sockets log a warning for the same failure. A wired viewer then gets the page and no picture, the venue symptom this change is for, with nothing in the log or on the DEBUG page saying why.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/whep/src/lib.rs",
+      "line": 351,
+      "message": "Two first viewers on the wire at once can both miss the `own` map: the second binds a random port, loses to `or_insert`, and its mux is dropped, but the hook already pushed a clone of its socket into wire.rs `MEDIA`, which is never pruned (nor is `own` when the wire's address changes). Hold the map lock across the check and the bind (there is no await between them), so only one socket is ever made per address.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/tls.rs",
+      "line": 19,
+      "message": "`identity` returns whatever bytes the two files hold without checking them. A truncated or mismatched cert/key (a write cut short by a kill) makes `with_single_cert` fail on every launch, so https is never served again until the files are deleted by hand. Make a new pair when the kept one does not load.",
+      "severity": "advice"
+    },
+    {
+      "file": "bfdf371",
+      "line": 0,
+      "message": "Size: the two commits carry about seven separate slices (the /lite controller, the /webgpu page and its API, the DEBUG page, https, the /live pass-through, the per-network media sockets, the cut canvas fix, the MODE removal), and SEND OVER is added in one and removed in the next. The cut fix, the MODE removal and /lite each stand alone and would review and revert more cleanly as their own commits.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-fable-5-2",
+  "summary": "Adds a wire-bound media socket beside the shared one, an https pass-through on 8443, a /live proxy, the /lite and /webgpu pages, a DEBUG page, and drops the output MODE pick. The socket, proxy and page wiring check out against the code they join; one blocking gap: a display mode kept before this change is still asked for, with no control left to clear it. Nothing in the range adds tests.",
+  "tree": "6ed8a4023453a4aafc1fd5e741d3dad06a5191d3",
+  "version": 1
+}

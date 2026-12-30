@@ -1,0 +1,60 @@
+{
+  "base": "5438ec2c82640dc77a7b0ff04745070b68bbd148",
+  "commit": "a349a480a7d0e75ee1175c1965eeef0ccfbaecac",
+  "cost_usd": 0.4153356,
+  "findings": [
+    {
+      "file": "apple/ios/ship.sh",
+      "line": 107,
+      "message": "The already-uploaded check matches only the commit count, which is not unique to a commit: an amended commit or another branch of equal length has the same N. Shipping it prints \"build N (\u003cnew sha\u003e) is already on TestFlight\" and exits 0, so new code is reported as shipped when a different commit's build is there.",
+      "severity": "blocking"
+    },
+    {
+      "file": "apple/ios/ship.sh",
+      "line": 68,
+      "message": "--check is documented as only asking App Store Connect, but it runs this loop and the creation block after it before reaching the check exit at \"ship: ready\". A check therefore deletes non-ACTIVE profiles and creates a new one in the live account; it should report those states and leave the changes to the other modes.",
+      "severity": "blocking"
+    },
+    {
+      "file": "apple/ios/ship.sh",
+      "line": 172,
+      "message": "The lookup takes the first internal group of any name and does not check hasAccessToAllBuilds, yet the script then reports \"the internal group csquared gets it\". If another internal group is returned, or it lacks automatic access, the build may reach nobody in csquared while the script reports success. Match the group by name and check its access.",
+      "severity": "advice"
+    },
+    {
+      "file": "apple/ios/ship.sh",
+      "line": 172,
+      "message": "The pipeline's status is that of `prof id`, so a failed API call that returns a JSON error body yields an empty id with exit 0. The script treats that as \"no group exists\" and POSTs a new one, which can create a duplicate group after a transient error. Capture the asc response and check its status first, as the earlier lookups do.",
+      "severity": "advice"
+    },
+    {
+      "file": "apple/ios/ship.sh",
+      "line": 107,
+      "message": "This early exit skips the TestFlight group step. If the upload succeeds but group or tester setup fails, rerunning the script for that commit never retries it, and the build stays without testers until someone fixes it by hand. Run testflight_group on this path too.",
+      "severity": "advice"
+    },
+    {
+      "file": "apple/ios/ship.sh",
+      "line": 35,
+      "message": "HIVE_VAR moves the directory ship.sh validates and sources asc.env from, but asc.rb reads only ASC_ENV or ~/.hive/var/asc.env. With HIVE_VAR set, API calls fail or use a different key from the one used for the upload. Export ASC_ENV=\"$V/asc.env\".",
+      "severity": "advice"
+    },
+    {
+      "file": "apple/ios/ship.sh",
+      "line": 82,
+      "message": "`prof lacks` aborts with empty stdout when the profile file holds no plist, and its exit status is discarded inside the test. Empty output means \"grants everything\" here, so an unreadable profile is reported as \"with multicast\" and the build requests the entitlement. Assign the output first so a failure stops the script.",
+      "severity": "advice"
+    },
+    {
+      "file": "apple/ios/profile.rb",
+      "line": 16,
+      "message": "The parsing that decides which profiles are deleted, whether multicast is granted and who becomes a tester is kept free of network access but has no tests. Fixture tests for stale, lacks, id and tester, including error bodies and empty data, would cover it without touching App Store Connect.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6",
+  "summary": "Adds a script that signs the iPhone app and uploads it to TestFlight, plus the icon, version settings and encryption declaration the upload needs. The project changes look sound, but the script can report a commit as shipped when it was not, and --check changes App Store Connect state.",
+  "tree": "21bf77fa7532c5b87323e6bd45f0f2c79313c7e7",
+  "version": 1
+}

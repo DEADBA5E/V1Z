@@ -1,0 +1,36 @@
+{
+  "base": "9cc3107c6e3059710ed7d421f0bd29ba865e0d50",
+  "commit": "223b3fc3f55193af510561844e30f3c86998c599",
+  "cost_usd": 1.3887041999999998,
+  "findings": [
+    {
+      "file": "crates/droid/src/model.rs",
+      "line": 165,
+      "message": "A deck pick is released only when the link's first rank differs from the rank at the pick. If the link already ranked the incoming deck (it ranks the latest deck to start, e.g. one being cued with no mixer flags) and the user picks the outgoing deck to correct it, the rank never changes when the mix completes: the show stays on the stopped deck (its cover, no cues, wall-clock beat) until a tap. Before this change the cues and cover followed the link there. Also release when the picked deck goes off air, and test it.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/droid/src/model.rs",
+      "line": 178,
+      "message": "With the DEVICE deck picked while a deck is already on air, the pick holds, and `snap.focus` falls back to the link's deck, so `on_air()` is still that deck and `air.fire` fires its cues, while link.rs moves the cover and playhead to the DEVICE clock. The commit message says the cues go to the picked deck, \"the DEVICE deck included\"; the show is split across two decks in this case and no test covers it.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/lib.rs",
+      "line": 662,
+      "message": "This comment (and the `on_air` field doc and module doc in droid/src/model.rs:41) still describes the lane showing another deck \"for cues being laid for what comes next\" while the air deck fires. That no longer happens for a deck pick: looking at a cued deck now takes the cover, cues and beat off the playing deck. The second tracker only matters for the DEVICE lane now; update the comments, and say in the commit message that previewing a deck without moving the show is gone.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/droid/src/model.rs",
+      "line": 536,
+      "message": "The deck test asserts only that the pick is released after the rank goes 1→2→1, which also pins the show flipping back to deck 1. There is no test for a picked deck that leaves the link or stops, nor for a pick made while the link ranks no deck (rank 0, released by the first ranked deck), so the hold/release rule is covered on one path only.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-fable-5-2",
+  "summary": "The pick in the tracker now moves the whole show (cues, cover, beat, hub focus) to that deck and is released when the link's ranking changes. The mechanism is sound when the link lags the mix, but the release rule leaves the show stuck on a finished deck when the link was ahead of the mix, so it is not safe as is.",
+  "tree": "ef72752afbac863c873274e70203523247e9a7fc",
+  "version": 1
+}

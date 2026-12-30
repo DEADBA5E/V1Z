@@ -1,0 +1,36 @@
+{
+  "base": "0c3e6ac20e2de045241efaf72fc76665f1b24b84",
+  "commit": "aa69d9789e8a1190937cc3ef3a26240a4368634c",
+  "cost_usd": 0.4407978,
+  "findings": [
+    {
+      "file": "crates/android/src/display.rs",
+      "line": 142,
+      "message": "A mode already kept in the `output` file is still asked for: the `display` JNI call answers `s.seen.wanted(\u0026s.kept)`, which MainActivity passes to `prefer`, and `restore` (line 50) asks for it too. A device that picked a mode before this commit keeps dropping the picture for three seconds on each plug-in, and with the pick gone there is no AUTO to forget it. Answer 0 here and stop reading the kept mode in `restore`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/display.rs",
+      "line": 3,
+      "message": "The module doc still says the drawer \"picks a mode (kept in a file, by the display's name)\", and the `controls` doc at line 73 still lists \"the display's mode\". Both now describe a control that is gone and will mislead the next reader.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/droid/src/display.rs",
+      "line": 70,
+      "message": "`options`, `Seen::picked` and `AUTO` now have no caller outside their own tests, and `Kept::set`/`format` are only reached through `Kept::parse`. Either remove them with the pick or say in the commit message that the logic is kept for a later return; as it stands it is dead code that is `pub` and so raises no warning.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/tracker/src/ui.rs",
+      "line": 2412,
+      "message": "The tracker still names `output.mode` in its OUTPUT key list here, and in a test fixture at crates/tracker/src/manager.rs:1247. No host sends that control any more, so the entry is a leftover; drop it or keep it deliberately for other hosts.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-fable-5-2",
+  "summary": "Removes the MODE pick from the Android OUTPUT tab, leaving the status line and SEND AGAIN. The removal is clean, but a mode kept before this commit is still asked for on every connect and can no longer be cleared, so it is not safe for a device that already picked one.",
+  "tree": "fd9321c6b15184656a1fe2c74fd301a9e4da06f1",
+  "version": 1
+}

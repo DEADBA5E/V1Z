@@ -1,0 +1,54 @@
+{
+  "base": "a3400a86ee8d4dbffa3e9f8b80b5b68a471289a7",
+  "commit": "bd0d90b973e5552244469d3cb52562add5e9e12d",
+  "cost_usd": 5.0180848000000005,
+  "findings": [
+    {
+      "file": "android/scenes/complex-zeta.wgsl",
+      "line": 93,
+      "message": "The scroll is `4 + u.time * (1.1 + 1.6*bass)` and u.time is seconds since the show began, so Im s passes 2*pi*N (about 75) within a minute. Beyond that the N=12, M=8 Euler-Maclaurin sum diverges (the header itself only claims t up to ~50), so the scene is noise for the rest of the show. Multiplying absolute time by bass also jumps the scroll by 1.6*t*dBass each frame. Wrap the scroll into the valid range (or scale N with t) and integrate the rate instead.",
+      "severity": "blocking"
+    },
+    {
+      "file": "android/scenes/complex-weierstrass.wgsl",
+      "line": 76,
+      "message": "weierstrass() gets the unreduced zx, zy, but its q-series (n*q^2n*cos(n*pi*z), q^2 = e^-2pi) only converges for |Im z| \u003c 2 and three terms are accurate only near |Im z| \u003c= 1. The frame spans |z| up to about 3, so the pole rows at Im z = +/-2 never appear and the outer picture is wrong, while the fade still expects poles there. Pass the cell-folded coordinates (centred to [-1,1]) into weierstrass().",
+      "severity": "blocking"
+    },
+    {
+      "file": "android/scenes/phase-bifurcation.wgsl",
+      "line": 37,
+      "message": "`r = 2.9 + span * uv.x + 0.0 * scroll` multiplies the scroll by zero, so the diagram never moves along r, though the header says it is \"flown through forever\" and never repeats. Either apply the scroll (wrapped to stay inside 2.9..4) or drop the dead variable and the claim.",
+      "severity": "advice"
+    },
+    {
+      "file": "android/scenes/bulb-sponge-slice.wgsl",
+      "line": 54,
+      "message": "The depth-in-hole smoothing uses `min(x3, 2.0 - x3)` (same for y3, z3) where x3 is in [1,2], which is just `2 - x3`: a one-sided ramp with a jump at one edge of every hole. bulb-corners uses the symmetric `min(r - 1.0, 2.0 - r)`; this looks like a missed `- 1.0`, and it makes the rim glow lopsided.",
+      "severity": "advice"
+    },
+    {
+      "file": "android/scenes/number-collatz.wgsl",
+      "line": 30,
+      "message": "`3 * x + 1` is i32 and the line pans at 24 integers per second of show time, so from n = 113383 (about 79 minutes in) orbits exceed 2^31, wrap negative and stop at `x \u003c= 1`, drawing short bars. The header says every bar is a real count; use u32 (good for several hours) or wrap the pan.",
+      "severity": "advice"
+    },
+    {
+      "file": "android/scenes/complex-sphere.wgsl",
+      "line": 70,
+      "message": "`a1 = (0.21 + 0.2 * u.bass) * t` multiplies time since the show began by an audio level, so the angle jumps by 0.2*t*dBass per frame: ten minutes in, a 0.05 bass change is a 6 rad spin. Several new scenes repeat this pattern (chladni-*, flow-taylor) and it predates this commit, but here it reads as flicker, not a faster turn; keep audio out of the time multiplier.",
+      "severity": "advice"
+    },
+    {
+      "file": "bd0d90b",
+      "line": 0,
+      "message": "The QR fix is a behaviour change to the drawer bundled with 117 content files (241 files in all), so it cannot be reverted or bisected apart from the scenes, and it lands with no test for the cache (hit, miss, eviction at 16). It would be better as its own commit with a small test.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-fable-5-2",
+  "summary": "Adds 77 WGSL scenes, 40 JS cuts and a QR-code cache for the drawer. The QR cache and the three trimmed scenes look sound, but two new scenes (complex-zeta, complex-weierstrass) draw wrong pictures as shipped, and a few others don't do what their headers say. Nothing was run; findings are from reading the code.",
+  "tree": "361dc29de9b726f2c1d913086d22bad918ca8135",
+  "version": 1
+}
