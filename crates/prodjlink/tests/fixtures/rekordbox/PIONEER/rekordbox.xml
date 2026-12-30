@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DJ_PLAYLISTS Version="1.0.0">
+  <PRODUCT Name="rekordbox" Version="7.1.4" Company="Pioneer DJ"/>
+  <COLLECTION Entries="2">
+    <TRACK TrackID="1" Name="Acid Gato" Artist="Leo Leonski, Shoao" Composer="" Album="Acid Gato" Grouping="" Genre="Techno" Kind="AIFF File" Size="56789234" TotalTime="315" DiscNumber="1" TrackNumber="1" Year="2024" AverageBpm="125.00" DateAdded="2024-01-15" BitRate="1411" SampleRate="44100" Comments="fixture" PlayCount="0" Rating="0" Location="file://localhost/Contents/Leo Leonski, Shoao/Acid Gato/12A - 125 - Leo Leonski, Shoao - Acid Gato .aiff" Remixer="" Tonality="12A" Label="" Mix="">
+      <TEMPO Inizio="0.479" Bpm="125.00" Metro="4/4" Battito="1"/>
+    </TRACK>
+    <TRACK TrackID="2" Name="Windowlicker" Artist="Aphex Twin" Composer="" Album="" Grouping="" Genre="Electronic" Kind="MP3 File" Size="12345678" TotalTime="366" DiscNumber="1" TrackNumber="2" Year="1999" AverageBpm="122.00" DateAdded="2024-02-01" BitRate="320" SampleRate="44100" Comments="" PlayCount="0" Rating="0" Location="file://localhost/Contents/Aphex Twin/Windowlicker.mp3" Remixer="" Tonality="06A" Label="" Mix="">
+      <TEMPO Inizio="0.000" Bpm="122.00" Metro="4/4" Battito="1"/>
+    </TRACK>
+  </COLLECTION>
+  <PLAYLISTS>
+    <NODE Type="0" Name="ROOT" Count="1">
+      <NODE Name="All Tracks" Type="1" KeyType="0" Entries="2">
+        <TRACK Key="1"/>
+        <TRACK Key="2"/>
+      </NODE>
+    </NODE>
+  </PLAYLISTS>
+</DJ_PLAYLISTS>

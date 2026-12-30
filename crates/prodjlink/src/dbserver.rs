@@ -35,6 +35,76 @@ pub mod msg {
     pub const RENDER: u16 = 0x3000;
     pub const SETUP: u16 = 0x0000;
     pub const TRACK_INFO: u16 = 0x2102;
+
+    // The requests and replies a serving device answers (the server half, as
+    // L1NK's `dbserver` and `library` packages speak them to a CDJ).
+    pub const TEARDOWN: u16 = 0x0100;
+    pub const ROOT_MENU: u16 = 0x1000;
+    pub const GENRE_MENU: u16 = 0x1001;
+    pub const ARTIST_MENU: u16 = 0x1002;
+    pub const ALBUM_MENU: u16 = 0x1003;
+    pub const ALL_TRACKS: u16 = 0x1004;
+    pub const PLAYLIST_ROOT: u16 = 0x1005;
+    pub const BPM_MENU: u16 = 0x1006;
+    pub const RATING_MENU: u16 = 0x1007;
+    pub const YEAR_MENU: u16 = 0x1008;
+    pub const LABEL_MENU: u16 = 0x100a;
+    pub const COLOR_MENU: u16 = 0x100d;
+    pub const DURATION_MENU: u16 = 0x1010;
+    pub const BITRATE_MENU: u16 = 0x1011;
+    pub const HISTORY_MENU: u16 = 0x1012;
+    pub const FILENAME_MENU: u16 = 0x1013;
+    pub const KEY_MENU: u16 = 0x1014;
+    pub const ARTISTS_FOR_GENRE: u16 = 0x1101;
+    pub const ALBUMS_FOR_ARTIST: u16 = 0x1102;
+    pub const TRACKS_FOR_ALBUM: u16 = 0x1103;
+    pub const PLAYLIST: u16 = 0x1105;
+    pub const BPM_RANGES: u16 = 0x1106;
+    pub const TRACKS_FOR_RATING: u16 = 0x1107;
+    pub const YEARS_FOR_DECADE: u16 = 0x1108;
+    pub const ARTISTS_FOR_LABEL: u16 = 0x110a;
+    pub const TRACKS_FOR_COLOR: u16 = 0x110d;
+    pub const TRACKS_FOR_DURATION: u16 = 0x1110;
+    pub const TRACKS_FOR_BITRATE: u16 = 0x1111;
+    pub const HISTORY_TRACKS: u16 = 0x1112;
+    pub const KEY_DISTANCES: u16 = 0x1114;
+    pub const ALBUMS_FOR_GENRE: u16 = 0x1201;
+    pub const TRACKS_FOR_ARTIST_ALBUM: u16 = 0x1202;
+    pub const TRACKS_FOR_BPM: u16 = 0x1206;
+    pub const TRACKS_FOR_YEAR: u16 = 0x1208;
+    pub const ALBUMS_FOR_LABEL: u16 = 0x120a;
+    pub const TRACKS_FOR_KEY: u16 = 0x1214;
+    pub const SEARCH: u16 = 0x1300;
+    pub const TRACKS_FOR_GENRE: u16 = 0x1301;
+    pub const TRACKS_FOR_LABEL: u16 = 0x130a;
+    pub const ORIGINAL_ARTIST_MENU: u16 = 0x1302;
+    pub const SORT_MENU: u16 = 0x1400;
+    pub const ALBUMS_FOR_ORIGINAL_ARTIST: u16 = 0x1402;
+    pub const OMNIS_SEARCH: u16 = 0x1500;
+    pub const TRACKS_FOR_ORIGINAL_ARTIST: u16 = 0x1502;
+    pub const REMIXER_MENU: u16 = 0x1602;
+    pub const ALBUMS_FOR_REMIXER: u16 = 0x1702;
+    pub const TRACKS_FOR_REMIXER: u16 = 0x1802;
+    pub const WAVE_PREVIEW: u16 = 0x2004;
+    pub const FOLDER: u16 = 0x2006;
+    pub const CUES: u16 = 0x2104;
+    pub const DETAIL_UNUSED: u16 = 0x2202;
+    pub const VBR: u16 = 0x2504;
+    pub const WAVE_DETAIL: u16 = 0x2904;
+    pub const ANLZ_TAG2: u16 = 0x2d04;
+    pub const DJ_PLAY_COUNT: u16 = 0x3006;
+
+    // Reply kinds.
+    pub const MENU_HEADER: u16 = 0x4001;
+    pub const UNAVAILABLE: u16 = 0x4003;
+    pub const WAVE_PREVIEW_REPLY: u16 = 0x4402;
+    pub const VBR_REPLY: u16 = 0x4502;
+    pub const BEAT_GRID_REPLY: u16 = 0x4602;
+    pub const CUES_REPLY: u16 = 0x4702;
+    pub const WAVE_DETAIL_REPLY: u16 = 0x4a02;
+    pub const DJ_REPLY: u16 = 0x4d02;
+    pub const CUES_EXT_REPLY: u16 = 0x4e02;
+    pub const ANLZ_TAG_REPLY: u16 = 0x4f02;
 }
 
 /// One field of a message: a number of 1, 2 or 4 bytes, a blob or a string.
@@ -59,6 +129,14 @@ impl Field {
         Field {
             kind: kind::BLOB,
             blob: b,
+            ..Field::default()
+        }
+    }
+
+    pub fn string(s: String) -> Field {
+        Field {
+            kind: kind::STRING,
+            string: s,
             ..Field::default()
         }
     }
