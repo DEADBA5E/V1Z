@@ -17,7 +17,12 @@ takes again, with its own committer and a trailer.
 - **The hive builds**: a push to the hive's main runs `sh hive/build.sh` on every build box. On
   the Mac that signs, the iPhone app goes to TestFlight (`apple/ios/ship.sh`). The Android app
   builds with `sh android/build.sh` on a Mac with the NDK.
-- **A checkout carries two remotes**: `origin`, the hive's v1z, and `github`.
+- **A checkout carries two remotes**: `github`, where work is cut from and sent to, and `origin`,
+  the hive's v1z, which the hive's tools read. Local `main` follows `github/main`, and a branch
+  for a pull request is cut from `github/main`, never from the hive's main: the hive's commits
+  have other ids, and a branch cut from them would carry all of main again into its pull request.
+- **A hive run's work** starts from the hive's main, so before it is sent to GitHub its commits
+  are picked onto `github/main` (`git cherry-pick`), then pushed with `god push`.
 
 What the Mac build box needs for the iPhone app, once: the rustup targets `aarch64-apple-ios` and
 `wasm32-unknown-unknown`, `wasm-bindgen` 0.2.131 (`cargo install wasm-bindgen-cli --version
