@@ -1,0 +1,16 @@
+{
+  "name": "v1z",
+  "about": "the DEADGUILD renderer: MilkDrop presets, the native scenes and cuts, the tracker, the droid and the web player",
+  "platforms": ["linux", "mac"],
+  "queue": "default",
+  "host": "studio",
+  "public": "public",
+  "scripts": {
+    "build": "sh hive/build.sh",
+    "check": "sh test.sh",
+    "merge": "sh test.sh",
+    "test": "sh test.sh",
+    "deploy": "sh hive/build.sh",
+    "validate": "sh scripts/validate"
+  }
+}

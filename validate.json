@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "name": "gate green",
+      "kind": "cli",
+      "cli": { "cmd": "cd ~/projects/v1z && sh test.sh", "host": "wing1" },
+      "expect": { "exit": 0 }
+    }
+  ]
+}
