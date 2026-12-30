@@ -105,7 +105,7 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
     // nobody sees, and every frame of that goes to the native side, which lays
     // it over the renderer: so a cut reaches the projector, the stream and the
     // preview alike.
-    private static final String CUTS = "http://127.0.0.1:8790/display?view=display&rate=20";
+    private static final String CUTS = "http://127.0.0.1:1337/display?view=display&rate=20";
     private static final String CUTS_DISPLAY = "deadsh0w-cuts";
     private static final int CUTS_W = 960, CUTS_H = 540, RETRY_MS = 500;
     private HandlerThread cutThread;

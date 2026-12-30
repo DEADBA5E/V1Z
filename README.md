@@ -253,11 +253,11 @@ its own screen. Decks, tracks, waveforms and cues are read from Pro DJ Link by
 
 | | |
 | --- | --- |
-| `http://DROID:8790/tracker` | the tracker in a browser: decks, waveform, the cue lanes, the drawers |
-| `http://DROID:8790/play` | the drawers alone: mix, scenes, cuts, input, QR, stream |
-| `http://DROID:8790/dig` | the library of scenes and cuts |
-| `http://DROID:8889/sh0w` | the picture as a web page |
-| `http://DROID:8889/live/` | the same, at the address a MediaMTX reader expects (any word works; `/WORD/whep` is the WHEP endpoint) |
+| `http://DROID:1337/tracker` | the tracker in a browser: decks, waveform, the cue lanes, the drawers |
+| `http://DROID:1337/play` | the drawers alone: mix, scenes, cuts, input, QR, stream |
+| `http://DROID:1337/dig` | the library of scenes and cuts |
+| `http://DROID:1338/sh0w` | the picture as a web page |
+| `http://DROID:1338/live/` | the same, at the path a MediaMTX reader expects (any word works; `/WORD/whep` is the WHEP endpoint); port 8889, MediaMTX's own, answers too |
 
 Scenes are MilkDrop presets, WGSL fragment shaders (`android/scenes`, one file a
 scene) and scenes written in Rust (`crates/scenes/src/kernel`). `sh
