@@ -1,0 +1,36 @@
+{
+  "base": "5b3678659d851d4d26d4395aaf6d0edfd078ae12",
+  "commit": "734480176e7c6304ee8cc1b5d0a98a6443bd71e3",
+  "cost_usd": 0.3100646,
+  "findings": [
+    {
+      "file": "hive/sync.sh",
+      "line": 32,
+      "message": "`git cherry-pick` has no `-q` option as far as I know (not run here; confirm with `git cherry-pick -h`). It would print usage and exit 129, and under `set -e` every sync with new commits would stop before pushing. Line 30 has the same flag. Drop `-q` and redirect stdout instead.",
+      "severity": "blocking"
+    },
+    {
+      "file": "hive/sync.sh",
+      "line": 17,
+      "message": "Equal tip trees do not mean equal history. If GitHub merges B and then a revert of B between syncs, the tip tree equals the hive's and sync reports level, so both commits are never brought over. Line 21 has the same flaw: `head -1` picks the newest match, so later syncs skip them too. The hive's commit count then stays behind GitHub's, breaking the promise that a build number (`git rev-list --count HEAD` in ship.sh) means the same on both. Use commit count or position along with the tree.",
+      "severity": "blocking"
+    },
+    {
+      "file": "hive/gate.sh",
+      "line": 12,
+      "message": "The gate accepts any of the last 400 trees from GitHub's main, wherever the hive's main currently is. A hive-only commit that restores an older tree now passes, rolls the hive back and adds a commit GitHub lacks, though HIVE.md says the two cannot part. Check that each commit being merged matches the next GitHub commit in order, or document rollback as allowed.",
+      "severity": "advice"
+    },
+    {
+      "file": "hive/sync.sh",
+      "line": 28,
+      "message": "The new replay and tree matching have no behavioral test; test.sh only runs `sh -n` on these scripts, which cannot catch a bad git flag or the revert case. `V1Z_UPSTREAM` already allows a local upstream, so a test with temporary repos and a stub `hive` could cover a normal commit, a merge commit, a revert and a parted main.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6",
+  "summary": "The hive's gate and sync now match GitHub's main by tree instead of commit id, and sync replays new commits with cherry-pick. It is not safe as is: the cherry-pick call uses a flag I believe git does not support, and matching by tree alone miscounts commits after a revert. I could only read files, so nothing was run.",
+  "tree": "ae82f93b6ac193e69d3e4be62587086b45d7d22c",
+  "version": 1
+}
