@@ -97,8 +97,18 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         control("art.follow", "COVER", Setting::On(s.art_follow)),
         // AUTOPILOT is the one switch: it folds V1Z's old AUTO timer into the
         // droid's own pilot. There is no separate AUTO control.
-        control("autopilot", "AUTOPILOT", Setting::On(s.autopilot)),
-        control("copilot", "CO-PILOT", Setting::On(crate::copilot::on())),
+        // one pilot: off, playing the output itself, or laying cues ahead
+        Control {
+            options: crate::copilot::MODES
+                .iter()
+                .map(|m| m.to_string())
+                .collect(),
+            ..control(
+                "pilot",
+                "PILOT",
+                Setting::Pick(crate::copilot::mode(s.autopilot).into()),
+            )
+        },
         control("pilot.forget", "PILOT FORGET", Setting::Press),
         control(
             "skipped.clear",
@@ -502,11 +512,18 @@ pub fn apply(show: &mut Show, key: &str, value: Setting) {
     if key == "pilot.forget" {
         return show.forget_pilot();
     }
-    if let ("autopilot", Setting::On(on)) = (key, &value) {
-        return show.set_autopilot(*on);
-    }
-    if let ("copilot", Setting::On(on)) = (key, &value) {
-        return crate::copilot::set(*on);
+    // the pilot is one thing in one of three states; the two older switches
+    // (the remote's OK key, a saved look) set the same state
+    let pilot = match (key, &value) {
+        ("pilot", Setting::Pick(mode)) => Some(mode.as_str()),
+        ("autopilot", Setting::On(on)) => Some(if *on { "AUTO" } else { "OFF" }),
+        ("copilot", Setting::On(on)) => Some(if *on { "CUES" } else { "OFF" }),
+        _ => None,
+    };
+    if let Some(mode) = pilot {
+        show.set_autopilot(mode == "AUTO");
+        crate::copilot::set(mode == "CUES");
+        return crate::copilot::keep_mode(mode);
     }
     let hub = show.hub();
     match (key, value) {

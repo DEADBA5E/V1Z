@@ -172,13 +172,24 @@ fn feed(snap: &prodjlink::Snapshot) -> Feed {
     }
 }
 
+/// The player the show runs on, as the tracker's model last had it; 0 until
+/// it says (the link's own choice then).
+pub static SHOWN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 /// Mirror the decks into the hub until the process ends.
 fn publish(link: &prodjlink::Link, hub: &Hub) {
     let mut lead = hud::LeadTracker::default();
     let (mut art, mut wave): (String, (usize, String)) = (String::new(), (0, String::new()));
     loop {
         std::thread::sleep(POLL);
-        let snap = link.snapshot();
+        let mut snap = link.snapshot();
+        // The show runs on the tracker's deck (the pick there, else the
+        // link's own choice). The DEVICE deck is no deck of the link's: with
+        // it picked no deck leads, and its clock does (below).
+        let shown = SHOWN.load(std::sync::atomic::Ordering::Relaxed);
+        if u32::from(shown) == droid::mic::PLAYER || snap.decks.iter().any(|d| d.player == shown) {
+            snap.focus = shown;
+        }
         let feed = feed(&snap);
         let focused = snap.decks.iter().find(|d| d.player == snap.focus);
 

@@ -279,6 +279,9 @@ impl Stage {
         {
             mic::restore(dir.join("mic"));
             copilot::restore(dir.join("copilot"));
+            let pilot = copilot::kept_mode();
+            copilot::set(pilot == "CUES");
+            show.hub().update(|s| s.autopilot = pilot == "AUTO");
             words::restore(dir.join("cut-text"));
             qr::restore(dir.join("qr"));
             stream::restore(dir.join("stream"));
@@ -654,6 +657,7 @@ impl Host {
             stage
                 .model
                 .build(&state, stage.show.decks(), stage.show.blackout(), skipped);
+        link::SHOWN.store(stage.model.shown(), std::sync::atomic::Ordering::Relaxed);
         stage.perf.mark("model");
         if let Some(status) = newest_warning(&stage.show.hub().logs()) {
             Arc::make_mut(&mut model).status = status;

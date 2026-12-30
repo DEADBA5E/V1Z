@@ -26,6 +26,12 @@ pub struct Builder {
     /// The host's battery as last read, for the header.
     battery: Option<Battery>,
     focus: Option<u8>,
+    /// What the link made of the decks when the focus was picked: the deck
+    /// it ranked first, and the decks on air. The pick holds until the link
+    /// sees the mix move on (see `build`).
+    held: Option<(u8, Vec<u8>)>,
+    /// The player the show runs on: the pick, else the link's own choice.
+    shown: u8,
     model: Arc<Model>,
     track: usize,
     /// The microphone's tape is in the lane; how much of it the model has,
@@ -44,6 +50,8 @@ impl Builder {
             air: None,
             battery: None,
             focus: None,
+            held: None,
+            shown: 0,
             model: Arc::new(Model {
                 presets,
                 cuts,
@@ -91,6 +99,14 @@ impl Builder {
     pub fn focus(&mut self, player: u32) {
         self.live = player == mic::PLAYER;
         self.focus = u8::try_from(player).ok();
+        self.held = None;
+    }
+
+    /// The player the show runs on, as of the last `build`: the deck picked
+    /// in the tracker (or the DEVICE deck, [`mic::PLAYER`]), else the deck
+    /// the link ranks first; 0 with none.
+    pub fn shown(&self) -> u8 {
+        self.shown
     }
 
     /// The cuts the model holds, for the controls' `cut` choices.
@@ -129,10 +145,38 @@ impl Builder {
         let mut snap = snap.clone();
         // ! Players are numbered 1-6; anything above is a mixer or a laptop, never a deck to cue from.
         snap.decks.retain(|d| (1..=6).contains(&d.player));
+        // The deck picked in the tracker is the show's deck at once: the
+        // lane, the cues, the cover and the beat all go to it. The pick is
+        // let go when the link sees the mix move on, so the show follows the
+        // next transition by itself: for a deck, when the link ranks another
+        // deck first than it did at the pick; for the DEVICE deck, when a
+        // deck comes on air.
+        let on_air: Vec<u8> = snap
+            .decks
+            .iter()
+            .filter(|d| d.on_air)
+            .map(|d| d.player)
+            .collect();
+        if let Some(pick) = self.focus {
+            let device = u32::from(pick) == mic::PLAYER;
+            let moved = match &self.held {
+                None => false,
+                Some((_, air)) if device => on_air.iter().any(|p| !air.contains(p)),
+                Some((rank, _)) => snap.focus != 0 && snap.focus != *rank,
+            };
+            if moved {
+                (self.focus, self.live, self.held) = (None, false, None);
+            } else {
+                let rank = self.held.as_ref().map_or(snap.focus, |h| h.0);
+                self.held = Some((rank, on_air));
+            }
+        }
         let focus = self
             .focus
             .filter(|p| snap.decks.iter().any(|d| d.player == *p))
             .unwrap_or(snap.focus);
+        snap.focus = focus;
+        self.shown = if self.live { mic::PLAYER as u8 } else { focus };
         let deck = snap.decks.iter().find(|d| d.player == focus);
         let track = deck.and_then(|d| d.track.as_ref());
         let key = track.map_or(0, |t| Arc::as_ptr(t) as usize);
@@ -444,14 +488,15 @@ mod tests {
     }
 
     #[test]
-    fn the_on_air_model_follows_the_air_deck() {
+    fn the_deck_picked_in_the_tracker_is_the_shows_deck() {
         let t1 = track("One", "A", 200);
         let t2 = track("Two", "B", 300);
         let mut b = Builder::new(vec![], vec![]);
-        // the lane shows deck 2 (cues being laid), but deck 1 is on air
+        // the link ranks deck 1 first; deck 2 is picked in the tracker
         b.focus(2);
+        let decks = || vec![deck(1, &t1, true), deck(2, &t2, true)];
         let m = b.build(
-            &snapshot(vec![deck(1, &t1, true), deck(2, &t2, false)], 1),
+            &snapshot(decks(), 1),
             mic(false, Status::Off),
             "p",
             "c",
@@ -459,8 +504,80 @@ mod tests {
             false,
         );
         assert_eq!(m.track, "B - Two [300]", "the lane shows deck 2");
+        assert_eq!(b.shown(), 2);
         let air = b.on_air().expect("a deck is on air");
-        assert_eq!(air.track, "A - One [200]");
+        assert_eq!(air.track, "B - Two [300]", "and the cues fire on it");
+        assert_eq!(air.focus, 2);
+        // the pick holds while the link's own choice stays where it was
+        b.build(
+            &snapshot(decks(), 1),
+            mic(false, Status::Off),
+            "p",
+            "c",
+            vec![],
+            false,
+        );
+        assert_eq!(b.shown(), 2);
+        // the link sees the mix move on: the show follows it again
+        b.build(
+            &snapshot(decks(), 2),
+            mic(false, Status::Off),
+            "p",
+            "c",
+            vec![],
+            false,
+        );
+        b.build(
+            &snapshot(decks(), 1),
+            mic(false, Status::Off),
+            "p",
+            "c",
+            vec![],
+            false,
+        );
+        assert_eq!(b.shown(), 1, "the pick was let go at the transition");
+    }
+
+    #[test]
+    fn a_deck_coming_on_air_takes_the_show_from_the_device_deck() {
+        let t1 = track("One", "A", 200);
+        let mut b = Builder::new(vec![], vec![]);
+        b.focus(mic::PLAYER);
+        let mut stopped = deck(1, &t1, false);
+        stopped.on_air = false;
+        b.build(
+            &snapshot(vec![stopped.clone()], 1),
+            mic(true, Status::On),
+            "p",
+            "c",
+            vec![],
+            false,
+        );
+        assert_eq!(u32::from(b.shown()), mic::PLAYER);
+        b.build(
+            &snapshot(vec![stopped], 1),
+            mic(true, Status::On),
+            "p",
+            "c",
+            vec![],
+            false,
+        );
+        assert_eq!(
+            u32::from(b.shown()),
+            mic::PLAYER,
+            "it holds while no deck plays"
+        );
+        let m = b.build(
+            &snapshot(vec![deck(1, &t1, true)], 1),
+            mic(true, Status::On),
+            "p",
+            "c",
+            vec![],
+            false,
+        );
+        assert_eq!(b.shown(), 1, "a deck came on air");
+        assert!(!m.live);
+        let air = b.on_air().expect("a deck is on air");
         assert_eq!(air.focus, 1);
         assert_eq!(air.position_ms, 2500);
         assert!(air.playing);
