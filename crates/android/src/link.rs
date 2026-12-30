@@ -76,6 +76,8 @@ impl Link {
             Err(e) => hub.log("mdns", Level::Warn, format!("{e:#}")),
         }
         crate::wire::keep_tracks_in(files.root.join("link-tracks"));
+        // on the decks' network this is DEADVIZ, not a rekordbox
+        prodjlink::announce::set_model("DEADVIZ");
         let decks = match prodjlink::Link::spawn_with(crate::wire::config(&name, &hub)) {
             Ok(link) => {
                 let link = Arc::new(link);
