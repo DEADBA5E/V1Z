@@ -1,0 +1,36 @@
+{
+  "base": "e3fd8b082ffc245e17c52077eb4f9a30573bc035",
+  "commit": "b37bca88f572c115d63357998adc876e1b9a9acd",
+  "cost_usd": 3.5123358000000007,
+  "findings": [
+    {
+      "file": "android/hud/layer.ts",
+      "line": 259,
+      "message": "With no beat playing, `now - tr.wall0` is in milliseconds but `dur` is in seconds (4 beats at 120 bpm = 2), so a \"1 bar\" fade, wipe or flash ends after about 2 ms, not 2 s. Transitions look like hard cuts whenever no deck is running, and the iPhone frame sender inherits this. Divide the elapsed time by 1000. I could not tell whether this line predates the range.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/apple/src/encoder.rs",
+      "line": 104,
+      "message": "If `texture()` fails after `next` returned a surface, that surface is never handed back, so it stays in `drawing` in H264.swift. After four failures (`inFlight = 4`) `next` always returns nil and the stream stops sending frames until the encoder is restarted. Add a way to release the surface on this path.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/show/src/remote.rs",
+      "line": 294,
+      "message": "Sending a blank frame when the page disconnects is the headline fix of b37bca8, but no test covers it. The existing tests only cover the key check and `sent` itself, so removing this line would bring back the stuck cut unnoticed. Add a test that closes the socket and checks for a transparent frame.",
+      "severity": "advice"
+    },
+    {
+      "file": "c5f2c8e",
+      "line": 0,
+      "message": "This commit combines TestFlight shipping, link serving and new scenes, inside a five-commit range of 133 files that also moves the host into a shared crate. That is well beyond one or two vertical slices, which makes a regression hard to isolate or revert. The title also lists what was brought in, not what changes for users. Split it by feature.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Shares one scene, resolution and pacing engine across web, desktop, Android and a new iPhone app, and clears a finished cut when the iPhone page disconnects. I found no blocking problem from reading most of the core Rust and TypeScript; some smaller files were not opened, and no build or tests were run.",
+  "tree": "15cd2537159bf1c20f3a6d6cf3e7275a2cac817c",
+  "version": 1
+}
