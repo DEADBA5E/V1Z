@@ -1,0 +1,48 @@
+{
+  "base": "0c3e6ac20e2de045241efaf72fc76665f1b24b84",
+  "commit": "bfdf371f5b5d6e1e2b9beac92ebd08e1402a088a",
+  "cost_usd": 2.5233391999999997,
+  "findings": [
+    {
+      "file": "crates/android/src/display.rs",
+      "line": 90,
+      "message": "Only the MODE control is removed: a mode already kept in the `output` file is still applied. `restore` still asks for it and `Java_..._display` still returns `seen.wanted(\u0026kept)`, which MainActivity.report passes to `prefer`. A phone that ever picked a mode keeps dropping the display on each plug-in, and there is now no control to set it back to AUTO. Ignore or clear the kept mode, and retire the pick code left behind (`droid::display::options`/`picked`/`Kept::set`, the stale \"picks a mode\" docs).",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/controls.rs",
+      "line": 284,
+      "message": "The stream's address list ignores SEND OVER. On WIFI with the wire up, the first address, the WHEP line and the QR code are still the wire's, which then gets the page and no picture; on AUTO/WIRE the wifi WATCH line is listed though a wifi viewer gets no picture. This is the same failure the commit fixes, now pointed at by the setup page; list (or order) only the addresses the media can reach.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/webgpu.html",
+      "line": 76,
+      "message": "Any failure in `load` marks the scene `bad` and it is never tried again until a different scene fails or the page reloads. That includes a dropped fetch and a 404 from /api/webgpu/wgsl when the scene goes off air mid-load, so one network blip on a venue link leaves that scene on the lower-resolution stream for the rest of the night. Mark a scene bad only on a shader/pipeline error, and retry fetch failures.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/android/src/lite.html",
+      "line": 24,
+      "message": "Caption controls are written with `textContent` into `.note`, which has no `white-space: pre-wrap`, so the multi-line labels this commit adds (`stream.where`, `debug.report`) collapse into one run-on line with `word-break: break-all`. The DEBUG report and the WATCH/WHEP/MEDIA list are unreadable on /lite.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/whep/src/lib.rs",
+      "line": 367,
+      "message": "No test covers the changed behavior. `whep::on_udp` (the hook runs once, before the socket is used, and the socket still serves after the std-to-tokio conversion) is testable on a host. The SEND OVER choice (AUTO/WIRE/WIFI to a handle, restore from file) sits in the android crate rather than in `droid` where such logic is tested, and the cut layer's mid-transition change has no test either.",
+      "severity": "advice"
+    },
+    {
+      "file": "bfdf371",
+      "line": 0,
+      "message": "The commit is too large for its title: /lite (a whole second controller) and /webgpu (a browser renderer, two API routes and a new public `scenes::wgsl::on_air`) are new features, not field-test fixes, and ride along with the stream, cut and output fixes. Split them into their own commits so the fixes can be reverted or shipped independently.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-fable-5-2",
+  "summary": "Field-test fixes for the stream's network, stuck cut canvases and setup, plus new DEBUG, /lite and /webgpu pages. The cut and socket changes look sound, but removing the MODE pick leaves a previously kept mode still being applied with no way to clear it.",
+  "tree": "804d71a4147900e0a2b689119649f8a202017dff",
+  "version": 1
+}
