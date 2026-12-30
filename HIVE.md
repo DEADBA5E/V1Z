@@ -1,15 +1,16 @@
 # V1Z and the hive
 
 V1Z is one repo with one main, kept in two places: github.com/DEADBA5E/V1Z, where Noah Zoschke and
-csquared merge, and the hive's `v1z`, which builds it. The two mains are the same commits.
+csquared merge, and the hive's `v1z`, which builds it. The two mains hold the same commits in the
+same order with the same trees. Their ids differ: the hive's merge queue writes each commit it
+takes again, with its own committer and a trailer.
 
 - **A change reaches main on GitHub**: a branch pushed with `god push`, a pull request, its review
   and checks there, a squash merge. That holds for work a hive run makes too: the run pushes its
   branch and opens the pull request, or leaves the branch on hq for one who can.
 - **Main comes to the hive** with `sh hive/sync.sh`, in a hive clone: GitHub's new commits go
-  through `hive mq` as a fast-forward, so the hive's gate tests them on every platform and its
-  main stays GitHub's, commit for commit.
-- **The hive's gate** (`sh hive/gate.sh`) refuses a commit GitHub's main does not hold, so the two
+  through `hive mq` one for one, so the hive's gate tests them on every platform.
+- **The hive's gate** (`sh hive/gate.sh`) refuses a tree GitHub's main never had, so the two
   cannot part.
 - **The hive builds**: a push to the hive's main runs `sh hive/build.sh` on every build box. On
   the Mac that signs, the iPhone app goes to TestFlight (`apple/ios/ship.sh`). The Android app
