@@ -165,6 +165,15 @@ impl Identity {
         b
     }
 
+    /// The same reply, advertising `tracks` and `playlists` as a served
+    /// collection has them.
+    pub fn media_reply_with(&self, tracks: u16, playlists: u32) -> Vec<u8> {
+        let mut b = self.media_reply();
+        b[166..168].copy_from_slice(&tracks.to_be_bytes());
+        b[172..176].copy_from_slice(&playlists.to_be_bytes());
+        b
+    }
+
     pub fn link_info(&self) -> Vec<u8> {
         let mut b = self.media_packet(kind::LINK_INFO, 72);
         let body = [
@@ -191,6 +200,16 @@ impl Identity {
             1,
         ];
         b[36..36 + body.len()].copy_from_slice(&body);
+        b
+    }
+
+    /// The link info, with the waveform color a player draws (4 three-band,
+    /// 1 blue, 3 RGB; 0 leaves the default).
+    pub fn link_info_with(&self, waveform: u8) -> Vec<u8> {
+        let mut b = self.link_info();
+        if waveform != 0 {
+            b[50] = waveform;
+        }
         b
     }
 
@@ -526,6 +545,12 @@ mod tests {
         );
         assert_eq!(&id.media_reply()[44..48], [0, b'r', 0, b'e']);
         assert_eq!(id.media_reply()[39], 0x11);
+        // The collection counts, and the waveform colour, ride along.
+        let m = id.media_reply_with(1234, 42);
+        assert_eq!(u16::from_be_bytes([m[166], m[167]]), 1234);
+        assert_eq!(u32::from_be_bytes([m[172], m[173], m[174], m[175]]), 42);
+        assert_eq!(id.link_info_with(4)[50], 4);
+        assert_eq!(id.link_info()[50], 1); // the body's default
     }
 
     #[test]
