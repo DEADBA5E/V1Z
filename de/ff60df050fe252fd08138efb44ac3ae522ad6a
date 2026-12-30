@@ -1,0 +1,30 @@
+{
+  "base": "0031f50df9b33d00257ff94214324e95907d7cc9",
+  "commit": "7163ed7d2a36c0c58ff6cef399a2f421bf021dd3",
+  "cost_usd": 0.3848092,
+  "findings": [
+    {
+      "file": "hive/sync.sh",
+      "line": 23,
+      "message": "`mktemp -t v1z-sync` works only with BSD/macOS mktemp; GNU mktemp rejects a template without X's (\"too few X's in template\"). On a Linux hive clone, a platform repo.json lists, `set -e` stops the script after the upstream branch is pushed but before `hive mq` runs, so main never syncs. Use a portable template such as `mktemp \"${TMPDIR:-/tmp}/v1z-sync.XXXXXX\"`.",
+      "severity": "blocking"
+    },
+    {
+      "file": "hive/build.sh",
+      "line": 37,
+      "message": "A failed `git fetch origin main` is silenced, so the ancestry test can use a stale or missing origin/main. A commit just pushed to main then falls back to `--check`, exits 0 and publishes a \"ship: ready\" receipt, so the TestFlight upload is skipped with no sign of failure. Fail on a fetch error, or say in the receipt that the build was only checked and why.",
+      "severity": "advice"
+    },
+    {
+      "file": "public/index.html",
+      "line": 1,
+      "message": "The page loads its stylesheet and `theme.js` over plain http. Anyone on the network path can inject script into it, and browsers block the script as mixed content if the page is served over https. Use https or a same-origin copy.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6",
+  "summary": "Adds the hive's descriptor, build, sync, merge gate and test scripts so csquared's build boxes can build V1Z and ship the iPhone app. Existing GitHub builds are untouched, but the sync script fails on Linux, and a failed fetch can make a main build skip its upload while reporting success.",
+  "tree": "deff60df050fe252fd08138efb44ac3ae522ad6a",
+  "version": 1
+}
