@@ -38,6 +38,7 @@ mod show;
 mod source;
 mod stream;
 mod sync;
+mod tls;
 mod transition;
 mod webcuts;
 mod wire;
@@ -281,7 +282,9 @@ impl Stage {
             words::restore(dir.join("cut-text"));
             qr::restore(dir.join("qr"));
             stream::restore(dir.join("stream"));
-            wire::restore(dir.join("stream-over"));
+            if let Err(e) = tls::spawn(&dir, link::PORT) {
+                eprintln!("https: not served: {e:#}");
+            }
             display::restore(dir.join("output"));
             transition::restore(dir.join("cut-transition"));
             lights::restore(dir.join("lights"));

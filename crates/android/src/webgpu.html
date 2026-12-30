@@ -24,8 +24,8 @@ const q = new URLSearchParams(location.search);
 const scale = Math.max(0.1, Math.min(2, +(q.get("scale") || 1)));
 const note = t => { document.getElementById("note").textContent = q.get("note") === "0" ? "" : t; };
 if (q.get("stream") !== "0") {
-  document.getElementById("stream").src =
-    `${location.protocol}//${location.hostname}:8889/live/?controls=false&muted=true&autoplay=true`;
+  // through this server, so the page and the stream are one origin
+  document.getElementById("stream").src = "/live/?controls=false&muted=true&autoplay=true";
 }
 if (q.get("cuts") !== "0") document.getElementById("cuts").src = "/display";
 

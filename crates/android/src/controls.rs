@@ -302,13 +302,19 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
     if let Some(url) = at.first() {
         said += &format!("WHEP   {url}whep\n");
         said += "ALSO   /sh0w and /rtc, same address\n";
+        if let Some(host) = url
+            .strip_prefix("http://")
+            .and_then(|u| u.split(':').next())
+        {
+            said += &format!("4K     https://{host}:{}/webgpu\n", crate::tls::PORT);
+        }
     } else {
         said += "WATCH AT: no network\n";
     }
     said += &format!(
-        "MEDIA  udp {}, over {}\n",
+        "MEDIA  udp {} (wifi), {} (wire): both at once\n",
         whep::DEFAULT_UDP_PORT,
-        crate::wire::over_now()
+        whep::DEFAULT_UDP_PORT + 1
     );
     said += "the code is the first address";
     list.push(match at.first() {
@@ -325,14 +331,6 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
                 dark: Vec::new(),
             },
         ),
-    });
-    list.push(Control {
-        options: crate::wire::OVER.iter().map(|o| (*o).to_string()).collect(),
-        ..control(
-            "stream.over",
-            "SEND OVER",
-            Setting::Pick(crate::wire::over().into()),
-        )
     });
     for (key, label, options, now) in [
         (
@@ -566,7 +564,6 @@ pub fn apply(show: &mut Show, key: &str, value: Setting) {
         }
         ("stream", Setting::On(on)) => crate::stream::set_on(on),
         ("stream.reset", Setting::Press) => crate::stream::reset(),
-        ("stream.over", Setting::Pick(pick)) => crate::wire::set_over(&pick),
         (key, Setting::Pick(pick)) if key.starts_with("stream.") => {
             crate::stream::pick(&key["stream.".len()..], &pick)
         }

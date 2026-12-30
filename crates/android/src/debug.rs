@@ -21,14 +21,13 @@ pub fn controls(decks: usize) -> Vec<Control> {
     let mut text = String::from("V1Z\n");
     text += &format!("  decks heard: {decks}\n");
     text += &format!(
-        "  stream {}, {} watching\n  stream sent over {}\n",
+        "  stream {}, {} watching\n",
         if crate::stream::config().on {
             "on"
         } else {
             "off"
         },
         crate::stream::watching(),
-        crate::wire::over_now(),
     );
     text += if crate::wire::up() {
         "  ethernet: a router's network\n"

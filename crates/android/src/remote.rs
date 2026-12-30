@@ -80,6 +80,11 @@ impl Remote {
                 "/",
                 get(|| async { axum::response::Redirect::temporary("/tracker") }),
             )
+            // the stream's own pages, passed on to its server: so a page
+            // served here (and over https) plays the stream from one origin
+            .route("/live/", axum::routing::any(stream))
+            .route("/live/whep", axum::routing::any(stream))
+            .route("/live/whep/{*rest}", axum::routing::any(stream))
             // the scene on air for a browser to draw itself with WebGPU, at
             // its own size (4K on a desk's GPU), with the stream under it for
             // whatever is not a drop-in scene
@@ -252,6 +257,62 @@ impl Publisher {
         }
         std::mem::take(&mut self.remote.shared.lock().unwrap().inbox)
     }
+}
+
+/// Pass a request to the stream's server on this phone and hand back what it
+/// says. The Host header goes with it: the stream answers a viewer on the
+/// address the viewer used.
+async fn stream(req: axum::extract::Request) -> Response {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (parts, body) = req.into_parts();
+    let Ok(body) = axum::body::to_bytes(body, 1 << 20).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    let path = parts.uri.path_and_query().map_or("/", |p| p.as_str());
+    let mut head = format!("{} {path} HTTP/1.0\r\n", parts.method);
+    for name in [header::HOST, header::CONTENT_TYPE, header::ACCEPT] {
+        if let Some(v) = parts.headers.get(&name).and_then(|v| v.to_str().ok()) {
+            head += &format!("{name}: {v}\r\n");
+        }
+    }
+    head += &format!("content-length: {}\r\n\r\n", body.len());
+    let said = async {
+        let mut to = tokio::net::TcpStream::connect(("127.0.0.1", crate::stream::PORT)).await?;
+        to.write_all(head.as_bytes()).await?;
+        to.write_all(&body).await?;
+        let mut said = Vec::new();
+        to.read_to_end(&mut said).await?;
+        std::io::Result::Ok(said)
+    }
+    .await;
+    let Ok(said) = said else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    let Some(at) = said.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    let top = String::from_utf8_lossy(&said[..at]);
+    let mut lines = top.lines();
+    let status = lines
+        .next()
+        .and_then(|l| l.split(' ').nth(1))
+        .and_then(|c| c.parse::<u16>().ok())
+        .and_then(|c| StatusCode::from_u16(c).ok())
+        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut res = (status, said[at + 4..].to_vec()).into_response();
+    for line in lines {
+        if let Some((name, value)) = line.split_once(": ")
+            && ["content-type", "location", "etag", "accept-patch"]
+                .contains(&name.to_ascii_lowercase().as_str())
+            && let (Ok(name), Ok(value)) = (
+                header::HeaderName::from_bytes(name.as_bytes()),
+                header::HeaderValue::from_str(value),
+            )
+        {
+            res.headers_mut().insert(name, value);
+        }
+    }
+    res
 }
 
 fn html(body: &'static str) -> Response {

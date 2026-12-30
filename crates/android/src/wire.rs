@@ -152,83 +152,50 @@ pub fn config(name: &str, hub: &Arc<Hub>) -> prodjlink::Config {
     cfg
 }
 
-/// The stream's media socket (a copy: the same socket to the system).
+/// The stream's media sockets bound to the wire (copies: the same sockets
+/// to the system).
 static MEDIA: Mutex<Vec<UdpSocket>> = Mutex::new(Vec::new());
-/// Which network the stream's media leaves by, an index into [`OVER`].
-static OVER_PICK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-static OVER_FILE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
-/// AUTO is the wire while it is a network of its own, else the default
-/// routes; WIRE says the same out loud; WIFI is always the default routes
-/// (the wifi, or the phone's own hotspot).
-pub const OVER: [&str; 3] = ["AUTO", "WIRE", "WIFI"];
-
-pub fn over() -> &'static str {
-    OVER[OVER_PICK.load(Ordering::Relaxed).min(2)]
-}
-
-/// The network the media is tied to now: 0 is the default routes.
-fn media_handle() -> u64 {
-    match over() {
-        "WIFI" => 0,
-        _ => HANDLE.load(Ordering::Relaxed),
-    }
-}
 
 /// Whether the wire is a network of its own now.
 pub fn up() -> bool {
     HANDLE.load(Ordering::Relaxed) != 0
 }
 
-/// The network the media leaves by now, in words.
-pub fn over_now() -> &'static str {
-    if media_handle() != 0 {
-        "the wire"
-    } else {
-        "the default network"
-    }
+/// The wire's address while it is a network of its own.
+fn address() -> Option<std::net::Ipv4Addr> {
+    up().then(|| droid::net::wired(&crate::net::interfaces()).and_then(|(_, ip)| ip))
+        .flatten()
+}
+
+/// Whether a viewer answered on `ip` needs the media sent from a socket of
+/// its own: yes on the wire's address, which only a socket tied to the wire
+/// sends by. Every other viewer (the wifi, the hotspot) shares the socket
+/// that goes by the default routes, so both are served at once.
+pub fn own(ip: std::net::Ipv4Addr) -> bool {
+    address() == Some(ip)
 }
 
 fn tie_media() {
-    let handle = media_handle();
+    let (handle, wire) = (HANDLE.load(Ordering::Relaxed), address());
     for socket in MEDIA.lock().unwrap().iter() {
-        let _ = tie(handle, socket.as_raw_fd());
+        let at = socket.local_addr().ok().map(|a| a.ip());
+        if handle != 0 && at == wire.map(std::net::IpAddr::V4) {
+            let _ = tie(handle, socket.as_raw_fd());
+        }
     }
 }
 
-pub fn set_over(name: &str) {
-    let Some(i) = OVER.iter().position(|o| *o == name) else {
-        return;
-    };
-    OVER_PICK.store(i, Ordering::Relaxed);
-    if let Some(file) = OVER_FILE.lock().unwrap().as_ref() {
-        let _ = std::fs::write(file, name);
-    }
-    tie_media();
-}
-
-pub fn restore(file: std::path::PathBuf) {
-    if let Ok(kept) = std::fs::read_to_string(&file)
-        && let Some(i) = OVER.iter().position(|o| *o == kept.trim())
-    {
-        OVER_PICK.store(i, Ordering::Relaxed);
-    }
-    *OVER_FILE.lock().unwrap() = Some(file);
-    tie_media();
-}
-
-/// The stream's media socket, just made. While the wire is a network of its
-/// own the viewer that matters is on it (the venue's mixer of pictures), and
-/// an untied socket would answer it out the wifi; so the media leaves by the
-/// wire then. A viewer on the wifi gets no picture meanwhile.
+/// One of the stream's media sockets, just made. The one bound to the wire's
+/// address is tied to the wire; the shared one is left to the default routes.
 pub fn media(socket: &UdpSocket) {
-    let mut media = MEDIA.lock().unwrap();
+    let own = socket.local_addr().is_ok_and(|a| !a.ip().is_unspecified());
+    if !own {
+        return;
+    }
     if let Ok(copy) = socket.try_clone() {
-        media.push(copy);
+        MEDIA.lock().unwrap().push(copy);
     }
-    let handle = media_handle();
-    if handle != 0 {
-        let _ = tie(handle, socket.as_raw_fd());
-    }
+    tie_media();
 }
 
 /// The wire's network has come (`handle`) or gone (0).
