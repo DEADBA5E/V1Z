@@ -38,7 +38,7 @@ git fetch -q origin main 2> /dev/null || true
 if git merge-base --is-ancestor HEAD origin/main 2> /dev/null && [ -z "$(git status --porcelain --untracked-files=no)" ]; then
   mode=
 fi
-L=$(mktemp -t v1z-build)
+L=$(mktemp "${TMPDIR:-/tmp}/v1z-build.XXXXXX")
 if sh apple/ios/ship.sh $mode > "$L" 2>&1; then
   cat "$L"
   receipt "v1z $SHA: $(tail -1 "$L" | cut -c1-300)"

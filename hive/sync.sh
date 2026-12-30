@@ -22,7 +22,7 @@ if [ -z "$AT" ]; then
   echo "sync: the hive's main ($(git rev-parse --short origin/main)) has a tree GitHub's main never had: they have parted" >&2
   exit 1
 fi
-W=$(mktemp -d -t v1z-sync)
+W=$(mktemp -d "${TMPDIR:-/tmp}/v1z-sync.XXXXXX")
 trap 'git worktree remove --force "$W" > /dev/null 2>&1 || true' EXIT
 git worktree add -q --detach "$W" origin/main
 for c in $(git rev-list --reverse --first-parent "$AT..$NEW"); do
