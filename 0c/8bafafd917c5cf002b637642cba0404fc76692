@@ -1,0 +1,42 @@
+{
+  "base": "5438ec2c82640dc77a7b0ff04745070b68bbd148",
+  "commit": "06d5d0795e76693180fbae9d10b7acfa471230d9",
+  "cost_usd": 3.7384674,
+  "findings": [
+    {
+      "file": "crates/show/src/remote.rs",
+      "line": 270,
+      "message": "The loopback check can be bypassed. The https server in tls.rs listens on 0.0.0.0:8443 and forwards every connection to 127.0.0.1:1337, so a client on the network opening wss://\u003cphone\u003e:8443/display/frames arrives here as loopback. It can still draw over the show, which the commit message says is no longer possible. Refuse this route on proxied connections or require a secret given only to the app's own page, and test it through the https port.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/apple/src/files.rs",
+      "line": 37,
+      "message": "cuts.txt is copied from the app only when it does not exist, while the cuts folder is relinked on every start. After an app update, existing installs keep the old list: newly shipped cuts never appear in the show or library, and removed cuts stay listed with no source. Merge the bundled list with the synced names on each start, and test laying out a second bundle version.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/apple/src/lib.rs",
+      "line": 51,
+      "message": "v1z_active(false) gives up after 500 ms and ignores the timeout, but the show thread only reads the message between host.step calls, and a step can build the whole Stage or load a scene. Leaving the app during a long step lets sceneDidEnterBackground return while the GPU is still in use, which the comment on v1z_active says makes iOS end the app. Hold a background task until the show confirms, or stop drawing inside the step.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/stage/src/player.rs",
+      "line": 0,
+      "message": "Player has no tests of its own, though this change alters what it does: going back to a scene that can't load keeps the current one, a scene that can never load is remembered, and slow scenes lead to a lower resolution or a ban. Every platform now depends on this logic, so a regression would reach all of them. Add tests for back, refused loads and tend.",
+      "severity": "advice"
+    },
+    {
+      "file": "ddbb7bb",
+      "line": 0,
+      "message": "This commit is well over one or two vertical slices: about 129 files covering the shared stage crate, the show crate split out of Android, a new iOS app, a Mac app bundle and CI changes. Problems in one part, such as the iOS file layout, are hard to spot or revert separately. Split it into the shared crates, the iOS app, and the Mac bundle with CI.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Moves the show, scene picking and resolution control into shared crates, adds iOS and Mac apps, and lowers the resolution only after several slow scenes. Not safe yet: the local-only check on cut frames can be bypassed over https, and iOS app updates do not refresh the list of cuts. Reviewed by reading only; nothing was built or run.",
+  "tree": "0c8bafafd917c5cf002b637642cba0404fc76692",
+  "version": 1
+}
