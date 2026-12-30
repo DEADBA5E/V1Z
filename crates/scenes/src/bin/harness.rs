@@ -649,7 +649,7 @@ fn run(
         "fast enough",
         (gpu.software || cpu <= cpu_ms) && gpu_ms <= yard * GPU_TIMES,
         format!(
-            "cpu {cpu:.2} ms {}; gpu {gpu_ms:.2} ms, {:.1}x the yardstick's {yard:.2} ({GPU_TIMES:.0}x allowed)",
+            "cpu {cpu:.2} ms {}; gpu {gpu_ms:.2} ms, {:.1}x the yardstick's {yard:.2} ({GPU_TIMES:.1}x allowed)",
             if gpu.software {
                 "(not judged: the renderer here is the CPU itself)".to_owned()
             } else {
