@@ -29,6 +29,15 @@ if grep -q CODE_SIGN_ENTITLEMENTS apple/ios/V1Z.xcodeproj/project.pbxproj; then
   exit 1
 fi
 
+# ship.sh remakes the build keychain when its password no longer opens it: a
+# keychain on disk whose password the studio blob no longer held failed the
+# iPhone build with "could not unlock the build keychain". The gate fails when
+# ship.sh still dies on that unlock instead of making the keychain anew.
+if grep -q 'die "could not unlock the build keychain' apple/ios/ship.sh; then
+  echo "apple/ios/ship.sh dies when the build keychain won't unlock; make it anew from the blob's materials" >&2
+  exit 1
+fi
+
 # A linux host with no GPU draws the wgpu tests with mesa's software Vulkan
 # (lavapipe), fetched with nix when no Vulkan driver is set up. Slower, and
 # still a fair judge: the same machine, the same run.
