@@ -13,7 +13,9 @@
 //! movable ([`Config::ports`]), and every datagram goes to [`Config::packet`]
 //! and can come in by [`Link::feed`] instead of the network.
 
-use crate::announce::{self, Clash, Heard, Identity, Stopped, DEVICE_TIMEOUT, KEEP_ALIVE};
+use crate::announce::{
+    self, Clash, Heard, Identity, Serving, Stopped, DEVICE_TIMEOUT, KEEP_ALIVE,
+};
 use crate::cache;
 use crate::resolve::{Resolver, SLOT_REKORDBOX};
 use crate::store::{parse_beat, parse_status, Key, Resolved, Snapshot, Store};
@@ -71,6 +73,14 @@ pub struct Config {
     pub broadcast: Option<Ipv4Addr>,
     /// The device numbers to pick from, first free first.
     pub numbers: Vec<u8>,
+    /// The collection this link serves, when it serves one: its media reply
+    /// names and counts it, and the link answers as a source instead of an
+    /// empty reader.
+    pub serving: Option<Serving>,
+    /// Deck addresses every announce and status packet is also unicast to,
+    /// for a network whose broadcast does not reach them. Empty keeps the
+    /// broadcast-only behaviour.
+    pub targets: Vec<Ipv4Addr>,
     /// Told what happens: numbers claimed, tracks resolved, failures.
     pub trace: Option<Trace>,
     /// Whether this link may send the write commands (load, fader start, on
@@ -107,6 +117,8 @@ impl Config {
             local: None,
             broadcast: None,
             numbers: announce::NUMBERS.to_vec(),
+            serving: None,
+            targets: Vec::new(),
             trace: None,
             write: false,
             udp: None,
@@ -214,6 +226,13 @@ pub fn on_network(addr: Ipv4Addr, broadcast: Ipv4Addr, from: Ipv4Addr) -> bool {
     u32::from(addr) & mask == u32::from(from) & mask
 }
 
+/// The addresses one announce or status packet goes to: the broadcast first,
+/// then each directed deck address, for a network whose broadcast does not
+/// reach every deck.
+pub fn destinations(broadcast: Ipv4Addr, targets: &[Ipv4Addr]) -> Vec<Ipv4Addr> {
+    std::iter::once(broadcast).chain(targets.iter().copied()).collect()
+}
+
 /// A listening socket. Its clones are the same socket to the system, so the
 /// host is told of it once, here. The port is bound with reuse-address and
 /// reuse-port, so another socket in the process or another app on the device
@@ -307,7 +326,15 @@ impl Shared {
         }
     }
 
-    /// A write command to the beat port.
+    /// Send an announce or status packet to the network's broadcast and, in
+    /// directed mode, to each known deck address too.
+    fn announce_to(&self, packet: &[u8], broadcast: Ipv4Addr, port: u16) {
+        for to in destinations(broadcast, &self.cfg.targets) {
+            self.send_to(packet, to, port);
+        }
+    }
+
+    /// A write command to the beat port (50001).
     fn send_beat_to(&self, packet: &[u8], to: Ipv4Addr) {
         if let Some(beat) = &self.beat {
             let _ = beat.send_to(packet, SocketAddrV4::new(to, self.ports.beat));
@@ -542,9 +569,10 @@ impl Heard for Picking<'_> {
             mac: announce::mac_from(self.addr),
             name: self.shared.cfg.name.clone(),
             number,
+            serving: self.shared.cfg.serving.clone(),
         };
         self.shared
-            .send_to(&id.number_claim(count), self.broadcast, self.shared.ports.announce);
+            .announce_to(&id.number_claim(count), self.broadcast, self.shared.ports.announce);
         Ok(())
     }
 }
@@ -676,23 +704,34 @@ fn passive(shared: &Arc<Shared>, socket: &UdpSocket) {
 /// number until the link stops or the address moves.
 fn join(shared: &Arc<Shared>, socket: &UdpSocket, announcers: &mut Vec<JoinHandle<()>>) {
     *lock(&shared.joined) = Joined::default();
-    (shared.trace)("waiting for a player");
-    let Some(player) = hear_player(shared, socket, None) else {
-        return;
+    // A serving device on a known network joins at once, without waiting to
+    // hear a player; a reader waits to hear one to learn the network.
+    let (player, addr, broadcast) = match (shared.cfg.local, shared.cfg.broadcast) {
+        (Some(addr), Some(broadcast)) => {
+            (shared.trace)(&format!("joining from {addr}, announcing to {broadcast}"));
+            (Ipv4Addr::UNSPECIFIED, addr, broadcast)
+        }
+        _ => {
+            (shared.trace)("waiting for a player");
+            let Some(player) = hear_player(shared, socket, None) else {
+                return;
+            };
+            let Some((player, addr)) = find_address(shared, socket, player) else {
+                return;
+            };
+            let broadcast = shared
+                .cfg
+                .broadcast
+                .unwrap_or_else(|| guess_broadcast(addr));
+            (shared.trace)(&format!("found a player at {player}; joining from {addr}"));
+            (player, addr, broadcast)
+        }
     };
-    let Some((player, addr)) = find_address(shared, socket, player) else {
-        return;
-    };
-    let broadcast = shared
-        .cfg
-        .broadcast
-        .unwrap_or_else(|| guess_broadcast(addr));
     *lock(&shared.joined) = Joined {
         address: Some(addr),
         broadcast: Some(broadcast),
         number: None,
     };
-    (shared.trace)(&format!("found a player at {player}; joining from {addr}"));
     while !shared.stopped() {
         let mut picking = Picking {
             addr,
@@ -733,6 +772,7 @@ fn join(shared: &Arc<Shared>, socket: &UdpSocket, announcers: &mut Vec<JoinHandl
             mac: announce::mac_from(addr),
             name: shared.cfg.name.clone(),
             number,
+            serving: shared.cfg.serving.clone(),
         };
         *lock(&shared.identity) = Some(id.clone());
         lock(&shared.joined).number = Some(number);
@@ -867,9 +907,12 @@ fn keep_alive(shared: Arc<Shared>, id: Identity, broadcast: Ipv4Addr, generation
     } else {
         shared.send.as_ref()
     };
+    let targets = shared.cfg.targets.clone();
     let send = |packet: &[u8]| {
         if let Some(out) = out {
-            let _ = out.send_to(packet, SocketAddrV4::new(broadcast, shared.ports.announce));
+            for to in destinations(broadcast, &targets) {
+                let _ = out.send_to(packet, SocketAddrV4::new(to, shared.ports.announce));
+            }
         }
     };
     let (claims, wait) = if id.rekordbox() {
@@ -917,7 +960,7 @@ fn pulse(shared: Arc<Shared>, id: Identity, to: Ipv4Addr, generation: u64) {
 fn status(shared: Arc<Shared>, id: Identity, broadcast: Ipv4Addr, generation: u64) {
     let packet = id.status();
     loop {
-        shared.send_to(&packet, broadcast, shared.ports.status);
+        shared.announce_to(&packet, broadcast, shared.ports.status);
         if !shared.sleep(generation, announce::STATUS_INTERVAL) {
             return;
         }
@@ -1394,6 +1437,27 @@ mod tests {
     #[test]
     fn a_link_is_not_asked_to_write_by_default() {
         assert!(!Config::new("prodjlink").write);
+    }
+
+    #[test]
+    fn a_link_serves_nothing_and_broadcasts_by_default() {
+        let cfg = Config::new("prodjlink");
+        assert!(cfg.serving.is_none());
+        assert!(cfg.targets.is_empty());
+    }
+
+    #[test]
+    fn directed_mode_unicasts_to_each_deck_address() {
+        let bc = Ipv4Addr::new(192, 168, 50, 255);
+        let targets = [
+            Ipv4Addr::new(192, 168, 50, 1),
+            Ipv4Addr::new(192, 168, 50, 2),
+        ];
+        assert_eq!(
+            destinations(bc, &targets),
+            vec![bc, targets[0], targets[1]]
+        );
+        assert_eq!(destinations(bc, &[]), vec![bc]);
     }
 
     #[test]
