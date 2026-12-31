@@ -20,6 +20,15 @@ for k in name about platforms queue host public scripts test merge check build v
   grep -q "\"$k\"" repo.json || { echo "repo.json has no $k" >&2; exit 1; }
 done
 
+# The multicast entitlement is wired by ship.sh alone: it reads the provisioning
+# profile and passes CODE_SIGN_ENTITLEMENTS only when the profile grants the
+# capability. A hardcoded setting in the Xcode project signs the app with an
+# entitlement the profile may lack, and the App Store archive fails on the Mac.
+if grep -q CODE_SIGN_ENTITLEMENTS apple/ios/V1Z.xcodeproj/project.pbxproj; then
+  echo "apple/ios/V1Z.xcodeproj hardcodes CODE_SIGN_ENTITLEMENTS; ship.sh decides it from the profile" >&2
+  exit 1
+fi
+
 # A linux host with no GPU draws the wgpu tests with mesa's software Vulkan
 # (lavapipe), fetched with nix when no Vulkan driver is set up. Slower, and
 # still a fair judge: the same machine, the same run.
