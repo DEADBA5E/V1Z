@@ -33,6 +33,15 @@ if [ "$(uname -s)" = Linux ] && [ -z "${VK_ICD_FILENAMES:-}${VK_DRIVER_FILES:-}"
   fi
 fi
 
+# rustup's cargo ahead of Homebrew's: the gate runs the first cargo/rustc on
+# PATH, and a Mac with Homebrew's rust has an older one there. The workspace's
+# crates need a rustc newer than Homebrew's 1.88 (egui 0.38 needs 1.95), and the
+# repo's own build already puts rustup first (apple/ios/ship.sh); match it.
+if [ -x "$HOME/.cargo/bin/cargo" ] && [ -x "$HOME/.cargo/bin/rustc" ]; then
+  PATH="$HOME/.cargo/bin:$PATH"
+  export PATH
+fi
+
 gate='set -e
 export CARGO_INCREMENTAL=0
 export CARGO_PROFILE_DEV_DEBUG=0
