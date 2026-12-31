@@ -2,9 +2,10 @@
 # v1z gate (ported from deadsh0w's): the repo kit's files exist, the descriptor
 # (repo.json) names its scripts, and the pure crates + Go backend are tested.
 #
-# The engine crates (milkdrop, show, stage, v1z) build against vkd3d and are
-# gated by the deploy, not the merge gate; the platform crates (android, apple,
-# web, trackweb) are gated on their own hosts. rustfmt and clippy -D warnings
+# The engine crates (milkdrop, show, stage, v1z) build against vkd3d, whose
+# source hive/engine-deps.sh finds or makes once; they are compiled and tested
+# here too, so a change that breaks them never reaches main. The platform crates
+# (android, apple, web, trackweb) are gated on their own hosts. rustfmt and clippy -D warnings
 # are not yet enforced here: the v1z tree is not formatted to them, and a
 # reformat is its own change, not a gate.
 set -e
@@ -47,18 +48,36 @@ export CARGO_INCREMENTAL=0
 export CARGO_PROFILE_DEV_DEBUG=0
 PURE="autopilot dmx droid hud hudlayer mix prodjlink render scene scenes tracker whep"
 cargo test $(for c in $PURE; do printf " -p %s" "$c"; done)
-(cd backend && go vet ./... && go test ./...)'
+(cd backend && go vet ./... && go test ./...)
+ENGINE="milkdrop show stage v1z"
+deps=$(sh hive/engine-deps.sh)
+eval "$deps"
+export VKD3D_STATIC=1
+cargo test $(for c in $ENGINE; do printf " -p %s" "$c"; done) --lib --bins'
 
-if command -v cargo >/dev/null 2>&1 \
-  && command -v rustc >/dev/null 2>&1 \
-  && command -v go >/dev/null 2>&1; then
+# What the gate runs with: the host's own tools when it has them all, else the
+# missing ones from nix. flex and bison are only run the once the vkd3d source
+# is made.
+need=
+for t in cargo rustc go make cc flex bison git curl patch xz; do
+  command -v "$t" >/dev/null 2>&1 || need="$need $t"
+done
+if [ -z "$need" ]; then
   sh -c "$gate"
 elif command -v nix >/dev/null 2>&1; then
-  nix shell \
-    nixpkgs#cargo nixpkgs#rustc nixpkgs#go \
-    -c sh -c "$gate"
+  pkgs=
+  for t in $need; do
+    case $t in
+      make) pkgs="$pkgs nixpkgs#gnumake" ;;
+      cc) pkgs="$pkgs nixpkgs#gcc" ;;
+      patch) pkgs="$pkgs nixpkgs#gnupatch" ;;
+      *) pkgs="$pkgs nixpkgs#$t" ;;
+    esac
+  done
+  # shellcheck disable=SC2086
+  nix shell $pkgs -c sh -c "$gate"
 else
-  echo "no cargo/go toolchain and no nix to fetch them" >&2
+  echo "the gate needs$need, and there is no nix to fetch them" >&2
   exit 1
 fi
 
