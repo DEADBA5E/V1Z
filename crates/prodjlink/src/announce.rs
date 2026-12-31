@@ -35,6 +35,10 @@ pub const NUMBERS: [u8; 15] = [
 ];
 /// The first of rekordbox's numbers.
 pub const FIRST_REKORDBOX: u8 = 0x29;
+/// The numbers a serving source claims, in the order it tries them: 17 and
+/// 18 are a wired rekordbox's seats (a CDJ-3000 lists them as LINK sources),
+/// 41 to 44 a wireless one's.
+pub const SOURCE_NUMBERS: [u8; 6] = [0x11, 0x12, 0x29, 0x2a, 0x2b, 0x2c];
 /// The name every packet of this host carries where a deck carries its
 /// model ("CDJ-3000"). It was rekordbox's, as L1NK sends; a host says its
 /// own with [`set_model`].
@@ -80,6 +84,16 @@ pub mod kind {
     pub const LINK_INFO: u8 = 0x47;
 }
 
+/// What a serving link says is in its collection: the name a deck's SOURCE
+/// screen shows, and how many tracks and playlists it holds. `None` for a
+/// link that is reading, not serving, which answers "no tracks".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Serving {
+    pub name: String,
+    pub tracks: u16,
+    pub playlists: u32,
+}
+
 /// Who we are on the link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
@@ -87,6 +101,8 @@ pub struct Identity {
     pub mac: [u8; 6],
     pub name: String,
     pub number: u8,
+    /// The collection this link serves, when it serves one.
+    pub serving: Option<Serving>,
 }
 
 /// The locally administered MAC L1NK makes from an IPv4 address where the
@@ -163,23 +179,31 @@ impl Identity {
         b
     }
 
-    /// "What media have you": a rekordbox collection with no tracks.
+    /// "What media have you": a serving link answers its collection's name
+    /// and counts, a reading link a rekordbox collection with no tracks.
     pub fn media_reply(&self) -> Vec<u8> {
-        let mut b = self.media_packet(kind::MEDIA_REPLY, 192);
-        b[36..40].copy_from_slice(&(self.number as u32).to_be_bytes());
-        b[40..44].copy_from_slice(&(REKORDBOX_SLOT as u32).to_be_bytes());
-        b[44..108].copy_from_slice(&utf16be("rekordbox", 64));
-        b[170] = 1;
-        b[171] = 1;
-        b
+        let (name, tracks, playlists) = match &self.serving {
+            Some(s) => (s.name.clone(), s.tracks, s.playlists),
+            None => ("rekordbox".to_string(), 0, 0),
+        };
+        self.media_reply_named(&name, tracks, playlists)
     }
 
     /// The same reply, advertising `tracks` and `playlists` as a served
     /// collection has them.
     pub fn media_reply_with(&self, tracks: u16, playlists: u32) -> Vec<u8> {
-        let mut b = self.media_reply();
+        self.media_reply_named("rekordbox", tracks, playlists)
+    }
+
+    fn media_reply_named(&self, name: &str, tracks: u16, playlists: u32) -> Vec<u8> {
+        let mut b = self.media_packet(kind::MEDIA_REPLY, 192);
+        b[36..40].copy_from_slice(&(self.number as u32).to_be_bytes());
+        b[40..44].copy_from_slice(&(REKORDBOX_SLOT as u32).to_be_bytes());
+        b[44..108].copy_from_slice(&utf16be(name, 64));
         b[166..168].copy_from_slice(&tracks.to_be_bytes());
         b[172..176].copy_from_slice(&playlists.to_be_bytes());
+        b[170] = 1;
+        b[171] = 1;
         b
     }
 
@@ -280,12 +304,20 @@ impl Identity {
         b
     }
 
-    /// rekordbox's "what media have you": none, on the slot asked about.
+    /// rekordbox's "what media have you": a serving link answers its
+    /// collection's name and counts, a reading link none, on the slot asked
+    /// about.
     pub fn rb_media_reply(&self, slot: u8) -> Vec<u8> {
         let mut b = self.rb_packet(kind::MEDIA_REPLY, &[1, self.number, 0, 0x9c], 192);
         b[0x27] = self.number;
         b[0x2b] = slot;
-        b[0x2c..0x6c].copy_from_slice(&utf16be(&self.name, 0x40));
+        let (name, tracks, playlists) = match &self.serving {
+            Some(s) => (s.name.clone(), s.tracks, s.playlists),
+            None => (self.name.clone(), 0, 0),
+        };
+        b[0x2c..0x6c].copy_from_slice(&utf16be(&name, 0x40));
+        b[0xa6..0xa8].copy_from_slice(&tracks.to_be_bytes());
+        b[0xac..0xb0].copy_from_slice(&playlists.to_be_bytes());
         b[0xaa] = 1;
         b[0xab] = 1;
         b
@@ -319,7 +351,14 @@ impl Identity {
 
     fn rb_replies(&self, packet: &[u8]) -> Vec<Vec<u8>> {
         match packet[10] {
-            kind::MEDIA_QUERY if packet.len() >= 0x30 => vec![self.rb_media_reply(packet[0x2f])],
+            kind::MEDIA_QUERY => {
+                if let Some(q) = parse_media_query(packet) {
+                    if q.target == self.number && (q.slot == 0 || q.slot == REKORDBOX_SLOT) {
+                        return vec![self.rb_media_reply(q.slot)];
+                    }
+                }
+                Vec::new()
+            }
             kind::NAME_QUERY => vec![self.rb_host_info()],
             kind::SETTINGS_QUERY => vec![self.rb_settings()],
             kind::LINK_QUERY => vec![self.rb_sync_info()],
@@ -346,14 +385,73 @@ impl Identity {
             return self.rb_replies(packet);
         }
         match packet[10] {
-            kind::MEDIA_QUERY if packet.len() >= 48 && packet[43] == self.number => {
-                vec![self.media_reply()]
+            kind::MEDIA_QUERY => {
+                if let Some(q) = parse_media_query(packet) {
+                    if q.target == self.number && (q.slot == 0 || q.slot == REKORDBOX_SLOT) {
+                        return vec![self.media_reply()];
+                    }
+                }
+                Vec::new()
             }
             kind::LINK_QUERY => vec![self.link_info()],
             kind::NAME_QUERY => vec![self.name_packet(), self.hello()],
             _ => Vec::new(),
         }
     }
+}
+
+/// A media query (0x05 on 50002): "what is in `slot` of player `target`?".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MediaQuery {
+    /// The device asking.
+    pub requesting_device: u8,
+    /// The asking device's address.
+    pub requester_ip: [u8; 4],
+    /// The player asked about.
+    pub target: u8,
+    /// The slot asked about (0 is any).
+    pub slot: u8,
+}
+
+/// The length of a media query, as a CDJ-3000 sends it.
+const MEDIA_QUERY_SIZE: usize = 0x30;
+
+/// Read a media query, as a player sends it: the asking device at 0x21, its
+/// address at 0x24, the player asked at 0x2b and the slot at 0x2f.
+pub fn parse_media_query(packet: &[u8]) -> Option<MediaQuery> {
+    if packet.len() < MEDIA_QUERY_SIZE || &packet[..10] != MAGIC || packet[10] != kind::MEDIA_QUERY {
+        return None;
+    }
+    Some(MediaQuery {
+        requesting_device: packet[0x21],
+        requester_ip: [packet[0x24], packet[0x25], packet[0x26], packet[0x27]],
+        target: packet[0x2b],
+        slot: packet[0x2f],
+    })
+}
+
+/// Build a media query: "what is in `slot` of player `target`?", asked by
+/// `player` at `requester_ip`.
+pub fn build_media_query(
+    name: &str,
+    player: u8,
+    requester_ip: [u8; 4],
+    target: u8,
+    slot: u8,
+) -> Vec<u8> {
+    let mut p = vec![0u8; MEDIA_QUERY_SIZE];
+    p[..10].copy_from_slice(MAGIC);
+    p[10] = kind::MEDIA_QUERY;
+    let name = name.as_bytes();
+    let n = name.len().min(20);
+    p[0x0b..0x0b + n].copy_from_slice(&name[..n]);
+    p[0x1f] = 0x01;
+    p[0x21] = player;
+    p[0x22..0x24].copy_from_slice(&((MEDIA_QUERY_SIZE - 0x24) as u16).to_be_bytes());
+    p[0x24..0x28].copy_from_slice(&requester_ip);
+    p[0x2b] = target;
+    p[0x2f] = slot;
+    p
 }
 
 /// The type and device number of an announce-port packet that holds or
@@ -507,6 +605,7 @@ mod tests {
             mac: mac_from(addr),
             name: "droid".into(),
             number: 0x11,
+            serving: None,
         }
     }
 
@@ -569,6 +668,29 @@ mod tests {
     }
 
     #[test]
+    fn a_serving_link_names_and_counts_its_collection() {
+        let id = Identity {
+            serving: Some(Serving {
+                name: "DEADSTREAM".into(),
+                tracks: 1234,
+                playlists: 42,
+            }),
+            ..me()
+        };
+        let m = id.media_reply();
+        assert_eq!(u16::from_be_bytes([m[166], m[167]]), 1234);
+        assert_eq!(u32::from_be_bytes([m[172], m[173], m[174], m[175]]), 42);
+        // The collection's name, UTF-16BE at 0x2c.
+        assert_eq!(&m[44..52], [0, b'D', 0, b'E', 0, b'A', 0, b'D']);
+
+        // The rekordbox reply carries the same name and counts.
+        let rb = Identity { number: 0x2a, ..id }.rb_media_reply(4);
+        assert_eq!(&rb[0x2c..0x34], [0, b'D', 0, b'E', 0, b'A', 0, b'D']);
+        assert_eq!(u16::from_be_bytes([rb[0xa6], rb[0xa7]]), 1234);
+        assert_eq!(u32::from_be_bytes([rb[0xac], rb[0xad], rb[0xae], rb[0xaf]]), 42);
+    }
+
+    #[test]
     fn answers_only_the_three_questions() {
         let id = me();
         let ask = |kind: u8, len: usize| {
@@ -592,6 +714,33 @@ mod tests {
     }
 
     #[test]
+    fn a_media_query_round_trips_and_is_answered() {
+        let q = build_media_query("droid", 0x11, [192, 168, 50, 7], 0x2a, 4);
+        assert_eq!(
+            parse_media_query(&q),
+            Some(MediaQuery {
+                requesting_device: 0x11,
+                requester_ip: [192, 168, 50, 7],
+                target: 0x2a,
+                slot: 4,
+            })
+        );
+
+        // A rekordbox-numbered link answers a query about itself; not one
+        // about another device.
+        let rb = Identity { number: 0x2a, ..me() };
+        assert_eq!(rb.replies(&q), [rb.rb_media_reply(4)]);
+        let mut other = q.clone();
+        other[0x2b] = 0x2b;
+        assert!(rb.replies(&other).is_empty());
+
+        // A non-rekordbox link answers the same query with its own reply.
+        let mine = me();
+        let to_me = build_media_query("droid", 7, [192, 168, 50, 7], 0x11, 0);
+        assert_eq!(mine.replies(&to_me), [mine.media_reply()]);
+    }
+
+    #[test]
     fn on_rekordboxs_numbers_it_answers_as_rekordbox() {
         let id = Identity {
             number: 0x2a,
@@ -607,11 +756,12 @@ mod tests {
             p
         };
         let mut media = ask(kind::MEDIA_QUERY, 0x30);
-        media[0x2f] = 3;
+        media[0x2b] = 0x2a; // target: us
+        media[0x2f] = 4; // the rekordbox slot
         let reply = &id.replies(&media)[0];
         assert_eq!(
             (reply.len(), reply[10], reply[0x27], reply[0x2b]),
-            (192, 6, 0x2a, 3)
+            (192, 6, 0x2a, 4)
         );
         assert_eq!(&reply[31..36], [1, 1, 0x2a, 0, 0x9c]);
         assert_eq!(&reply[0x2c..0x30], [0, b'd', 0, b'r']);
