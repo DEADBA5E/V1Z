@@ -77,12 +77,7 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         ),
         control(
             "lights",
-            match s.lights {
-                LightsStatus::Blocked => "LIGHTS: NOT ALLOWED",
-                LightsStatus::Unplugged => "LIGHTS: UNPLUGGED",
-                LightsStatus::Connected => "LIGHTS: CONNECTED",
-                LightsStatus::None => "LIGHTS",
-            },
+            crate::lights::label(s),
             Setting::On(s.lights_on),
         ),
         control("lights.strobe", "STROBE", Setting::On(s.lights_strobe)),

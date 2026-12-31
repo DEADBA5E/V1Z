@@ -126,6 +126,10 @@ extern "system" fn Java_com_deadv1z_tv_Dmx_connect(
     _class: *mut c_void,
     fd: c_int,
 ) {
+    // ! -2 is Dmx.java's ASKING: Android's prompt is up, nothing is answered yet.
+    if fd == -2 {
+        return show::lights::asking();
+    }
     show::lights::plug(
         (fd >= 0).then(|| unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned()),
     );

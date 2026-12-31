@@ -555,7 +555,28 @@ pub fn await_ask() -> bool {
         == Some(Ask::Permission)
 }
 
+/// Android's prompt for the adapter is up and not yet answered.
+static ASKING: AtomicBool = AtomicBool::new(false);
+
+/// The prompt went up: the lights wait on an answer at the phone.
+pub fn asking() {
+    ASKING.store(true, Ordering::Relaxed);
+}
+
+/// What the drawer's LIGHTS switch is called: where the lights stand.
+pub fn label(state: &hud::State) -> &'static str {
+    use droid::lights::Adapter;
+    let adapter = match state.lights {
+        LightsStatus::None => Adapter::None,
+        LightsStatus::Blocked => Adapter::Blocked,
+        LightsStatus::Connected => Adapter::Connected,
+        LightsStatus::Unplugged => Adapter::Unplugged,
+    };
+    droid::lights::label(adapter, usb_on(), ASKING.load(Ordering::Relaxed), artnet())
+}
+
 /// The DMX adapter's open device, or `None` when the user refused it.
 pub fn plug(usb: Option<std::io::Result<OwnedFd>>) {
+    ASKING.store(false, Ordering::Relaxed);
     *PLUGGED.lock().unwrap() = Some(usb.map_or(Plugged::Blocked, Plugged::Usb));
 }

@@ -29,6 +29,36 @@ pub fn mic_music(beats: f64, bpm: f32, low: f32) -> Music {
     }
 }
 
+/// Where the USB DMX adapter stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Adapter {
+    /// None seen, or none answered for yet.
+    None,
+    /// The user refused it.
+    Blocked,
+    Connected,
+    /// It was sending and came away.
+    Unplugged,
+}
+
+/// What the LIGHTS switch is called, so a dark fixture is explained where
+/// the switch is: a prompt waiting at the phone comes first, then the USB
+/// output switched off (the adapter may be plugged in and allowed, and still
+/// nothing is sent), then the adapter's own state. With no adapter, Art-Net
+/// is named when it is what carries the lights.
+pub fn label(adapter: Adapter, usb: bool, asking: bool, artnet: bool) -> &'static str {
+    match adapter {
+        _ if asking => "LIGHTS: ANSWER THE PHONE'S PROMPT",
+        Adapter::Blocked => "LIGHTS: NOT ALLOWED",
+        _ if !usb && artnet => "LIGHTS: ART-NET, USB OFF",
+        _ if !usb => "LIGHTS: USB OFF",
+        Adapter::Unplugged => "LIGHTS: UNPLUGGED",
+        Adapter::Connected => "LIGHTS: CONNECTED",
+        Adapter::None if artnet => "LIGHTS: ART-NET",
+        Adapter::None => "LIGHTS",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -49,6 +79,24 @@ mod tests {
             low: 0.6,
             playing: true,
         }
+    }
+
+    #[test]
+    fn the_label_says_why_the_fixture_is_dark() {
+        use Adapter::*;
+        assert_eq!(label(Connected, true, false, false), "LIGHTS: CONNECTED");
+        assert_eq!(label(Connected, true, false, true), "LIGHTS: CONNECTED");
+        // the switch that was off on 2026-12-30: plugged in, allowed, silent
+        assert_eq!(label(None, false, false, false), "LIGHTS: USB OFF");
+        assert_eq!(label(Unplugged, false, false, false), "LIGHTS: USB OFF");
+        assert_eq!(label(None, false, false, true), "LIGHTS: ART-NET, USB OFF");
+        // a reinstall drops Android's grant: the prompt waits at the phone
+        assert_eq!(label(None, true, true, true), "LIGHTS: ANSWER THE PHONE'S PROMPT");
+        assert_eq!(label(None, false, true, false), "LIGHTS: ANSWER THE PHONE'S PROMPT");
+        assert_eq!(label(Blocked, false, false, false), "LIGHTS: NOT ALLOWED");
+        assert_eq!(label(Unplugged, true, false, false), "LIGHTS: UNPLUGGED");
+        assert_eq!(label(None, true, false, true), "LIGHTS: ART-NET");
+        assert_eq!(label(None, true, false, false), "LIGHTS");
     }
 
     #[test]

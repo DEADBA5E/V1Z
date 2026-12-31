@@ -15,6 +15,7 @@ import android.hardware.usb.UsbManager;
 // show. Taken from V1Z (MIT).
 final class Dmx extends BroadcastReceiver {
     private static final String ANSWERED = "com.deadv1z.tv.USB";
+    private static final int ASKING = -2;
     private static final int BLOCKED = -1;
     private static final int FT232R = 0x6001;
     private static final int FTDI = 0x0403;
@@ -52,6 +53,8 @@ final class Dmx extends BroadcastReceiver {
             reopen();
             return;
         }
+        // Android's prompt is up (or waits behind the lock screen): say so
+        connect(ASKING);
         Intent answer = new Intent(ANSWERED).setPackage(activity.getPackageName());
         usb.requestPermission(device, PendingIntent.getBroadcast(activity, 0, answer, PendingIntent.FLAG_MUTABLE));
     }
