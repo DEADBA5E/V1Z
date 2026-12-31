@@ -4,6 +4,7 @@
 use hud::protocol::LightsStatus;
 use hud::{Hub, Level};
 use std::io;
+use std::net::Ipv4Addr;
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -373,12 +374,15 @@ static LAST: Mutex<dmx::Universe> = Mutex::new([0; 512]);
 // ---------------------------------------------------------------- Art-Net
 //
 // The same frame over the network: ArtDmx packets (Art-Net 4, OpCode 0x5000),
-// the universe the operator set, broadcast on the wifi at 40 a second. A node
+// the universe the operator set, broadcast at 40 a second on every network
+// the phone is on (the venue's wifi, its hotspot, the wire). A node
 // at the fixtures turns them back into DMX, so the lights need no cable to the
 // droid.
 
 const ARTNET_PORT: u16 = 6454;
 const ARTNET_EVERY: Duration = Duration::from_millis(25);
+/// How often the Art-Net sender looks at which networks the phone is on.
+const ARTNET_LOOK: Duration = Duration::from_secs(2);
 
 static ARTNET: AtomicBool = AtomicBool::new(false);
 static ARTNET_KEPT: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
@@ -418,14 +422,20 @@ pub fn start_artnet(hub: Arc<Hub>, file: std::path::PathBuf) {
     let _ = std::thread::Builder::new()
         .name("artnet".into())
         .spawn(move || {
-            let mut socket: Option<std::net::UdpSocket> = None;
+            // a socket for each network the phone is on, bound to its address
+            // there: a broadcast leaves by the interface that owns the address
+            // it is sent from, so a node on the hotspot or the wire hears it
+            // as one on the venue's wifi does
+            let mut sockets: Vec<(Ipv4Addr, std::net::UdpSocket)> = Vec::new();
+            let mut looked: Option<Instant> = None;
             let mut sequence = 0u8;
-            let mut said = false;
+            let mut said: Vec<Ipv4Addr> = Vec::new();
             loop {
                 std::thread::sleep(ARTNET_EVERY);
                 if !artnet() {
-                    socket = None;
-                    said = false;
+                    sockets.clear();
+                    said.clear();
+                    looked = None;
                     continue;
                 }
                 // the adapter's thread works the frame out when there is one
@@ -434,35 +444,43 @@ pub fn start_artnet(hub: Arc<Hub>, file: std::path::PathBuf) {
                 } else {
                     frame(&hub)
                 };
-                if socket.is_none() {
-                    socket = std::net::UdpSocket::bind(("0.0.0.0", 0))
-                        .and_then(|s| s.set_broadcast(true).map(|()| s))
-                        .ok();
+                if looked.is_none_or(|t| t.elapsed() >= ARTNET_LOOK) {
+                    looked = Some(Instant::now());
+                    let on = droid::net::reachable(&crate::net::interfaces());
+                    sockets.retain(|(ip, _)| on.contains(ip));
+                    for ip in on {
+                        if sockets.iter().any(|(have, _)| *have == ip) {
+                            continue;
+                        }
+                        let bound = std::net::UdpSocket::bind((ip, 0))
+                            .and_then(|s| s.set_broadcast(true).map(|()| s));
+                        if let Ok(socket) = bound {
+                            sockets.push((ip, socket));
+                        }
+                    }
                 }
-                let Some(s) = &socket else { continue };
                 // 0 is "no sequence" in Art-Net: count 1..=255
                 sequence = sequence % 255 + 1;
-                match s.send_to(
-                    &art_dmx(sequence, universe(), &frame),
-                    ("255.255.255.255", ARTNET_PORT),
-                ) {
-                    Ok(_) if !said => {
-                        said = true;
-                        hub.log(
-                            "lights",
-                            Level::Info,
-                            format!("Art-Net: sending universe {} on the wifi", universe()),
-                        );
-                    }
-                    Ok(_) => {}
-                    Err(e) => {
-                        if said {
-                            hub.log("lights", Level::Warn, format!("Art-Net: {e}"));
+                let packet = art_dmx(sequence, universe(), &frame);
+                sockets.retain(|(ip, socket)| {
+                    match socket.send_to(&packet, (Ipv4Addr::BROADCAST, ARTNET_PORT)) {
+                        Ok(_) => true,
+                        Err(e) => {
+                            hub.log("lights", Level::Warn, format!("Art-Net from {ip}: {e}"));
+                            false
                         }
-                        said = false;
-                        socket = None;
-                        std::thread::sleep(Duration::from_secs(1));
                     }
+                });
+                let sending: Vec<Ipv4Addr> = sockets.iter().map(|(ip, _)| *ip).collect();
+                if sending != said {
+                    let from = sending.iter().map(Ipv4Addr::to_string).collect::<Vec<_>>();
+                    let text = if from.is_empty() {
+                        "Art-Net: no network to send on".to_owned()
+                    } else {
+                        format!("Art-Net: sending universe {} from {}", universe(), from.join(", "))
+                    };
+                    hub.log("lights", Level::Info, text);
+                    said = sending;
                 }
             }
         });

@@ -40,6 +40,20 @@ pub fn station(all: &[Interface], hotspot: Option<Ipv4Addr>) -> Option<Ipv4Addr>
         .or_else(|| with(&|n| !cellular_name(n)))
 }
 
+/// Every address the servers are reached at, and every network a broadcast
+/// should go out on: each interface's real address but cellular's, once.
+pub fn reachable(all: &[Interface]) -> Vec<Ipv4Addr> {
+    let mut out = Vec::new();
+    for (name, ip) in all {
+        if let Some(ip) = ip.filter(|ip| real(*ip) && !cellular_name(name)) {
+            if !out.contains(&ip) {
+                out.push(ip);
+            }
+        }
+    }
+    out
+}
+
 /// The ethernet: its name, and its address when it has been given one. A
 /// cable with no address is the decks' network with nobody handing them out.
 pub fn wired(all: &[Interface]) -> Option<Interface> {
@@ -103,6 +117,14 @@ pub fn summary(all: &[Interface], hotspot: Option<Ipv4Addr>) -> String {
         Some((_, Some(ip))) => parts.push(format!("ETHERNET {ip}")),
         Some((_, None)) => parts.push("ETHERNET no address".into()),
         None => {}
+    }
+    // a network nobody named (a hotspot the phone's settings started): the
+    // servers answer there too, so it is said
+    let named = [station(all, hotspot), hotspot, wired(all).and_then(|(_, ip)| ip)];
+    for ip in reachable(all) {
+        if !named.contains(&Some(ip)) {
+            parts.push(format!("ALSO {ip}"));
+        }
     }
     parts.join("  ·  ")
 }
@@ -190,6 +212,27 @@ mod tests {
         assert_eq!(
             wifi_join("a;b", r#"p:"\,"#),
             r#"WIFI:T:WPA;S:a\;b;P:p\:\"\\\,;;"#
+        );
+    }
+
+    #[test]
+    fn every_network_but_cellular_is_reachable() {
+        let all = ifs(&[
+            ("lo", Some([127, 0, 0, 1])),
+            ("rmnet0", Some([10, 9, 8, 7])),
+            ("wlan0", Some([192, 168, 50, 3])),
+            ("wlan1", Some([10, 112, 153, 85])),
+            ("eth0", None),
+            ("eth1", Some([192, 168, 9, 1])),
+            ("dummy0", Some([192, 168, 9, 1])),
+        ]);
+        let want = [[192, 168, 50, 3], [10, 112, 153, 85], [192, 168, 9, 1]].map(Ipv4Addr::from);
+        assert_eq!(reachable(&all), want);
+        assert!(reachable(&[]).is_empty());
+        // a wifi the app did not start is named beside the venue's
+        assert_eq!(
+            summary(&all[2..4], None),
+            "WIFI 192.168.50.3  ·  ALSO 10.112.153.85"
         );
     }
 
