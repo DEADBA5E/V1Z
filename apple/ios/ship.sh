@@ -1,6 +1,6 @@
 #!/bin/sh
 # ship.sh [--check|--archive]: the iPhone app onto TestFlight, in the App Store Connect record
-# for app.deadca7.cdj10k (app 6852922264). Runs on the Mac that has the build keychain and the
+# for com.deadba5e.v1z. Runs on the Mac that has the build keychain and the
 # App Store Connect key under ~/.hive/var.
 #   --check    ask App Store Connect (app ID, profile, record); no archive
 #   --archive  sign and archive, read the entitlements back; no upload
@@ -10,7 +10,7 @@
 # VKD3D_SRC and SPIRV_INCLUDE pass through to build-rust.sh.
 set -eu
 cd "$(dirname "$0")"
-BID=app.deadca7.cdj10k
+BID=com.deadba5e.v1z
 TEAM=4Y69XHF6L6
 PROFILE="$BID appstore"
 MULTICAST=com.apple.developer.networking.multicast
