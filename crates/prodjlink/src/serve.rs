@@ -7,27 +7,34 @@
 //! - [`crate::server`] answers the dbserver menu, list and track queries.
 //! - [`crate::nfsd`] serves the audio, cover art and analysis over NFS.
 //!
-//! The announcement is [`Link`]'s: it joins as a virtual player and answers a
-//! player's "what media have you" with a rekordbox collection on slot 4, so
-//! a CDJ lists it as a LINK source and browses it.
+//! The announcement is [`Link`]'s: [`Serve::serve`] starts it as a source,
+//! whose media reply names and counts the collection, and answers a player's
+//! "what media have you" with a rekordbox collection on slot 4, so a CDJ
+//! lists it as a LINK source and browses it.
 
+use crate::announce::Serving;
 use crate::library::Library;
-use crate::link::Link;
+use crate::link::{Config, Link};
 use std::io;
+use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Where a rekordbox device answers the NFS portmapper (slot 4).
 pub const PORTMAP: u16 = 50111;
 /// Where a player asks a device for its dbserver port.
 pub const DBSERVER_QUERY: u16 = 12523;
 
-/// A library being served: the two servers, and the library they answer from.
+/// A library being served: the two servers, the link that announces it, and
+/// the library they answer from.
 pub struct Serve {
     /// The library, shared with the dbserver and NFS servers.
     pub library: Arc<Library>,
     dbserver: crate::server::Server,
     nfs: crate::nfsd::Server,
+    link: Option<Link>,
+    media: Serving,
 }
 
 impl Serve {
@@ -55,10 +62,13 @@ impl Serve {
         let mut dbserver = crate::server::Server::new(library.clone());
         dbserver = dbserver.with_discovery_port(discovery_port);
         dbserver.bind()?;
+        let media = media_summary(&library);
         Ok(Serve {
             library,
             dbserver,
             nfs,
+            link: None,
+            media,
         })
     }
 
@@ -73,10 +83,51 @@ impl Serve {
         self.nfs.portmap_port()
     }
 
-    /// Join the link as a virtual player called `name`, announcing this
-    /// media. The servers already answer; this is the announce half.
-    pub fn link(&self, name: &str) -> io::Result<Link> {
-        Link::spawn(name)
+    /// Join the link as a source called `name` and answer browse and load.
+    /// `local` and `broadcast` are the network to announce on: a serving
+    /// device knows them, so it joins without waiting to hear a player.
+    /// Blocks until a source number is held (the dbserver then answers as
+    /// that number), or fails if none is held within a generous wait.
+    pub fn serve(&mut self, name: &str, local: Ipv4Addr, broadcast: Ipv4Addr) -> io::Result<()> {
+        let mut cfg = Config::new(name);
+        cfg.numbers = crate::announce::SOURCE_NUMBERS.to_vec();
+        cfg.serving = Some(self.media.clone());
+        cfg.local = Some(local);
+        cfg.broadcast = Some(broadcast);
+        let link = Link::spawn_with(cfg)?;
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            if let Some(number) = link.joined().number {
+                self.dbserver.set_device(number);
+                self.link = Some(link);
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(io::Error::other("no source number was held"));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The source number the link holds, once [`Serve::serve`] has returned.
+    pub fn number(&self) -> Option<u8> {
+        self.link.as_ref().and_then(|l| l.joined().number)
+    }
+
+    /// Stop announcing and answering as a source. The dbserver and NFS
+    /// servers keep answering until the `Serve` is dropped.
+    pub fn stop(&mut self) {
+        self.link = None;
+    }
+}
+
+/// What a serving link says is in the library: its name and counts, as a
+/// deck's SOURCE screen shows them.
+fn media_summary(library: &Library) -> Serving {
+    Serving {
+        name: library.name().to_string(),
+        tracks: (library.tracks().len() as u32).min(u16::MAX as u32) as u16,
+        playlists: library.playlists().len() as u32,
     }
 }
 
@@ -218,6 +269,18 @@ mod tests {
 
         // The dbserver answered its own bind; the port is set and shared.
         assert!(serve.dbserver_port() != 0);
+    }
+
+    #[test]
+    fn the_media_summary_names_and_counts_the_library() {
+        let dir = TempDir::new();
+        fs::write(dir.path().join("a.mp3"), b"ID3\x04\0\0\0\0audio").unwrap();
+        fs::write(dir.path().join("b.mp3"), b"ID3\x04\0\0\0\0audio").unwrap();
+        let lib = crate::source::folder(dir.path()).unwrap();
+        let s = media_summary(&lib);
+        assert_eq!(s.tracks, 2);
+        assert_eq!(s.playlists, 1);
+        assert!(!s.name.is_empty());
     }
 
     #[test]

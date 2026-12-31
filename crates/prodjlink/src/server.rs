@@ -7,7 +7,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -73,7 +73,7 @@ pub fn dispatch(
 /// One session with a deck: the greeting echoed, the setup answered with the
 /// device number, each menu request with how many rows it has, each render
 /// with the rows asked for. Ends on a teardown or any parse error.
-pub fn serve_conn(stream: TcpStream, library: &Library, device: u8) {
+pub fn serve_conn(stream: TcpStream, library: &Library, device: Arc<AtomicU8>) {
     let _ = stream.set_nodelay(true);
     let mut reader = stream.try_clone().unwrap();
     let mut writer = stream;
@@ -97,6 +97,9 @@ pub fn serve_conn(stream: TcpStream, library: &Library, device: u8) {
         if request.kind == msg::TEARDOWN {
             return;
         }
+        // The number this link actually holds, read each request so a
+        // renumbering link's answers follow it.
+        let device = device.load(Ordering::Relaxed);
         for m in dispatch(library, device, &request, &mut pending) {
             if writer.write_all(&m.encode()).is_err() {
                 return;
@@ -109,7 +112,7 @@ pub fn serve_conn(stream: TcpStream, library: &Library, device: u8) {
 /// [`Server::port`], and stop it when done.
 pub struct Server {
     library: Arc<Library>,
-    device: u8,
+    device: Arc<AtomicU8>,
     discovery_port: u16,
     db_listener: Option<TcpListener>,
     discovery_listener: Option<TcpListener>,
@@ -127,7 +130,7 @@ impl Server {
     pub fn with_device(library: Arc<Library>, device: u8) -> Server {
         Server {
             library,
-            device,
+            device: Arc::new(AtomicU8::new(device)),
             discovery_port: 12523,
             db_listener: None,
             discovery_listener: None,
@@ -141,6 +144,12 @@ impl Server {
     pub fn with_discovery_port(mut self, port: u16) -> Server {
         self.discovery_port = port;
         self
+    }
+
+    /// Answer setup as `device` from now on: a serving link holds its number
+    /// after the server is bound, and a renumbering link moves it.
+    pub fn set_device(&self, device: u8) {
+        self.device.store(device, Ordering::Relaxed);
     }
 
     /// Bind the browse service (ephemeral port 0) and its port discovery.
@@ -166,7 +175,7 @@ impl Server {
     fn spawn_accept(&mut self) {
         let db = self.db_listener.as_ref().unwrap().try_clone().unwrap();
         let library = self.library.clone();
-        let device = self.device;
+        let device = self.device.clone();
         let stop = self.stop.clone();
         let handle = std::thread::Builder::new()
             .name("prodjlink-dbserver".into())
@@ -206,7 +215,12 @@ impl Drop for Server {
     }
 }
 
-fn accept_loop(listener: TcpListener, library: Arc<Library>, device: u8, stop: Arc<AtomicBool>) {
+fn accept_loop(
+    listener: TcpListener,
+    library: Arc<Library>,
+    device: Arc<AtomicU8>,
+    stop: Arc<AtomicBool>,
+) {
     let _ = listener.set_nonblocking(true);
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
@@ -216,6 +230,7 @@ fn accept_loop(listener: TcpListener, library: Arc<Library>, device: u8, stop: A
                 // of the session would fail at once.
                 let _ = stream.set_nonblocking(false);
                 let library = library.clone();
+                let device = device.clone();
                 std::thread::Builder::new()
                     .name("prodjlink-dbserver-conn".into())
                     .spawn(move || serve_conn(stream, &library, device))
@@ -428,6 +443,38 @@ mod tests {
             .find(|a| a.kind == crate::dbserver::kind::BLOB)
             .unwrap();
         assert_eq!(grid_blob.blob.len(), 20 + 830 * 16);
+
+        server.stop();
+    }
+
+    #[test]
+    fn a_server_answers_setup_with_the_number_it_was_set_to() {
+        let lib = library();
+        let mut server = Server::with_device(Arc::new(lib), 17).with_discovery_port(0);
+        server.bind().unwrap();
+        let port = server.port();
+        server.set_device(41);
+
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut reader = stream.try_clone().unwrap();
+
+        let mut hello = Vec::new();
+        Field::number(1).append(&mut hello);
+        stream.write_all(&hello).unwrap();
+        assert_eq!(Field::read(&mut reader).unwrap().number, 1);
+
+        let setup = Message {
+            txid: 0xffff_fffe,
+            kind: msg::SETUP,
+            args: vec![Field::number(1), Field::number(0x14)],
+        };
+        stream.write_all(&setup.encode()).unwrap();
+        let reply = Message::read(&mut reader).unwrap();
+        assert_eq!(reply.kind, msg::SETUP);
+        assert_eq!(reply.arg(0), 41);
 
         server.stop();
     }
