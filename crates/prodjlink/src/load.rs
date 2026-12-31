@@ -7,6 +7,34 @@
 
 use crate::write::{header, kind};
 
+/// A deck's answer to a load command: 0x1a it loaded the track, 0x1c it
+/// could not reach the media.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadAnswer {
+    /// The deck that answered.
+    pub device: u8,
+    /// True for the acknowledgement (0x1a), false for the refusal (0x1c).
+    pub loaded: bool,
+}
+
+/// Read a deck's answer to a load command, sent on the status port.
+pub fn answer(packet: &[u8]) -> Option<LoadAnswer> {
+    if packet.len() < 0x22 || &packet[..10] != crate::MAGIC {
+        return None;
+    }
+    match packet[10] {
+        kind::LOAD_TRACK_ACK => Some(LoadAnswer {
+            device: packet[0x21],
+            loaded: true,
+        }),
+        kind::LOAD_TRACK_REFUSED => Some(LoadAnswer {
+            device: packet[0x21],
+            loaded: false,
+        }),
+        _ => None,
+    }
+}
+
 /// What a deck has loaded, as the link names it: enough to ask the player
 /// that holds the media for everything about the track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,5 +108,19 @@ mod tests {
         };
         assert_eq!(load(1, track, "phone", 7)[0x40], 0);
         assert_eq!(load(6, track, "phone", 7)[0x40], 5);
+    }
+
+    #[test]
+    fn a_decks_answer_is_read_as_acknowledged_or_refused() {
+        for (typ, loaded) in [
+            (kind::LOAD_TRACK_ACK, true),
+            (kind::LOAD_TRACK_REFUSED, false),
+        ] {
+            let p = crate::write::header(typ, 0x24, "CDJ-3000", 3);
+            assert_eq!(answer(&p), Some(LoadAnswer { device: 3, loaded }));
+        }
+        // A load command is not an answer, and neither is a too-short one.
+        assert_eq!(answer(&load(1, TrackKey { source_player: 2, slot: crate::write::slot::USB, track_type: 1, rekordbox_id: 0 }, "phone", 7)), None);
+        assert_eq!(answer(&[0u8; 0x21]), None);
     }
 }
