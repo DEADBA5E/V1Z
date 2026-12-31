@@ -217,6 +217,7 @@ mod tests {
                 },
             ],
             focus: 4,
+            devices: vec![],
         };
         assert_eq!(
             snap.to_json(),

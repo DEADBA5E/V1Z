@@ -6,6 +6,8 @@ use crate::link::Udp;
 use std::collections::BTreeMap;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Where a player answers the portmapper.
@@ -41,6 +43,9 @@ const REPLY: u32 = 1;
 const RETRIES: u32 = 5;
 const RETRY_AFTER: Duration = Duration::from_millis(250);
 const TYPE_DIR: u32 = 2;
+/// How long one read may hold on once a link is stopping: a lookup in flight
+/// abandons within about a second.
+const STOP_TIMEOUT: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Copy)]
 struct Program {
@@ -234,6 +239,7 @@ pub struct Client {
     server: Ipv4Addr,
     wide: bool,
     xid: u32,
+    stop: Option<Arc<AtomicBool>>,
 }
 
 impl Client {
@@ -249,6 +255,27 @@ impl Client {
         portmap: u16,
         dir: &str,
         udp: Option<&Udp>,
+    ) -> io::Result<Client> {
+        Client::mount_inner(server, portmap, dir, udp, None)
+    }
+
+    /// [`Client::mount_with`], cut short once `stop` is set.
+    pub(crate) fn mount_with_stop(
+        server: Ipv4Addr,
+        portmap: u16,
+        dir: &str,
+        udp: Option<&Udp>,
+        stop: Arc<AtomicBool>,
+    ) -> io::Result<Client> {
+        Client::mount_inner(server, portmap, dir, udp, Some(stop))
+    }
+
+    fn mount_inner(
+        server: Ipv4Addr,
+        portmap: u16,
+        dir: &str,
+        udp: Option<&Udp>,
+        stop: Option<Arc<AtomicBool>>,
     ) -> io::Result<Client> {
         let conn = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         if let Some(udp) = udp {
@@ -270,6 +297,7 @@ impl Client {
             server,
             wide: true,
             xid: seed,
+            stop,
         };
         let mount_port = c.port(portmap, MOUNT)?;
         c.nfs_port = c.port(portmap, NFS)?;
@@ -304,6 +332,10 @@ impl Client {
         Ok(c)
     }
 
+    fn stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed))
+    }
+
     fn call(
         &mut self,
         tries: u32,
@@ -319,14 +351,21 @@ impl Client {
         let to = SocketAddrV4::new(self.server, port);
         let mut buf = vec![0u8; 65535];
         for attempt in 0..tries {
+            if self.stopped() {
+                return Err(io::Error::other("nfs: stopped"));
+            }
             self.conn.send_to(&req.b, to)?;
             let deadline = Instant::now() + RETRY_AFTER * (1 << attempt);
             loop {
+                if self.stopped() {
+                    return Err(io::Error::other("nfs: stopped"));
+                }
                 let left = deadline.saturating_duration_since(Instant::now());
                 if left.is_zero() {
                     break;
                 }
-                self.conn.set_read_timeout(Some(left))?;
+                self.conn
+                    .set_read_timeout(Some(left.min(STOP_TIMEOUT)))?;
                 match self.conn.recv(&mut buf) {
                     Ok(n) if n >= 4 && buf[..4] == xid.to_be_bytes() => {
                         buf.truncate(n);

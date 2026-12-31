@@ -5,6 +5,8 @@
 use crate::link::Tcp;
 use std::io::{self, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const MAGIC: u32 = 0x8723_49ae;
@@ -13,6 +15,9 @@ pub const PORT_QUERY_PORT: u16 = 12523;
 const PORT_QUERY_NAME: &[u8] = b"RemoteDBServer\0";
 const MAX_FIELD: u32 = 16 << 20;
 const RENDER_PAGE: u32 = 64;
+/// How long a blocking read may hold on once a link is stopping: a lookup in
+/// flight abandons within about a second.
+const STOP_TIMEOUT: Duration = Duration::from_millis(200);
 
 pub mod kind {
     pub const BLOB: u8 = 0x14;
@@ -337,6 +342,7 @@ pub struct Client {
     reader: BufReader<TcpStream>,
     txid: u32,
     deadline: Option<Instant>,
+    stop: Option<Arc<AtomicBool>>,
 }
 
 /// Connect to `host:port`: the host's way when it gave one (it may have to
@@ -358,7 +364,20 @@ fn connect(
     Ok(c)
 }
 
-fn query_port(host: Ipv4Addr, timeout: Duration, tcp: Option<&Tcp>) -> io::Result<u16> {
+fn query_port(
+    host: Ipv4Addr,
+    timeout: Duration,
+    tcp: Option<&Tcp>,
+    stop: Option<&AtomicBool>,
+) -> io::Result<u16> {
+    if stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
+        return Err(io::Error::other("dbserver: stopped"));
+    }
+    let timeout = if stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
+        STOP_TIMEOUT
+    } else {
+        timeout
+    };
     let mut c = connect(host, PORT_QUERY_PORT, timeout, tcp)?;
     c.write_all(&port_query())?;
     let mut port = [0u8; 2];
@@ -367,6 +386,19 @@ fn query_port(host: Ipv4Addr, timeout: Duration, tcp: Option<&Tcp>) -> io::Resul
 }
 
 impl Client {
+    fn stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed))
+    }
+
+    /// The timeout to use now: the one asked for, cut short once stopping.
+    fn deadline_or(&self, base: Duration) -> Duration {
+        if self.stopped() {
+            base.min(STOP_TIMEOUT)
+        } else {
+            base
+        }
+    }
+
     /// Ask `host` for its dbserver port, connect and introduce ourselves as
     /// `device`.
     pub fn dial(host: Ipv4Addr, device: u8, timeout: Duration) -> io::Result<Client> {
@@ -380,9 +412,25 @@ impl Client {
         timeout: Duration,
         tcp: Option<&Tcp>,
     ) -> io::Result<Client> {
+        Client::dial_with_stop(host, device, timeout, tcp, None)
+    }
+
+    /// [`Client::dial_with`], cut short once `stop` is set: a lookup in
+    /// flight is abandoned within about a second of the link stopping.
+    pub(crate) fn dial_with_stop(
+        host: Ipv4Addr,
+        device: u8,
+        timeout: Duration,
+        tcp: Option<&Tcp>,
+        stop: Option<Arc<AtomicBool>>,
+    ) -> io::Result<Client> {
+        let stop_ref = stop.as_deref();
         let mut port = Err(io::Error::other("dbserver: port query"));
         for _ in 0..5 {
-            port = query_port(host, timeout, tcp);
+            if stop_ref.is_some_and(|s| s.load(Ordering::Relaxed)) {
+                return Err(io::Error::other("dbserver: stopped"));
+            }
+            port = query_port(host, timeout, tcp, stop_ref);
             if matches!(port, Ok(p) if p != 0xffff) {
                 break;
             }
@@ -392,6 +440,11 @@ impl Client {
         if port == 0xffff {
             return Err(io::Error::other("dbserver: server not ready"));
         }
+        let timeout = if stop_ref.is_some_and(|s| s.load(Ordering::Relaxed)) {
+            STOP_TIMEOUT
+        } else {
+            timeout
+        };
         let mut conn = connect(host, port, timeout, tcp)?;
         let mut hello = Vec::new();
         Field::number(1).append(&mut hello);
@@ -401,6 +454,7 @@ impl Client {
             conn,
             txid: 1,
             deadline: None,
+            stop,
         };
         Field::read(&mut c.reader)?;
         c.exchange(
@@ -420,6 +474,12 @@ impl Client {
     }
 
     fn exchange(&mut self, m: Message, replies: Option<usize>) -> io::Result<Vec<Message>> {
+        if self.stopped() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "dbserver: stopped",
+            ));
+        }
         let mut left = Duration::from_secs(30);
         if let Some(d) = self.deadline {
             left = d.saturating_duration_since(Instant::now());
@@ -430,10 +490,17 @@ impl Client {
                 ));
             }
         }
+        let left = self.deadline_or(left);
         self.conn.set_read_timeout(Some(left))?;
         self.conn.write_all(&m.encode())?;
         let mut out = Vec::new();
         while replies.is_none_or(|n| out.len() < n) {
+            if self.stopped() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "dbserver: stopped",
+                ));
+            }
             let r = Message::read(&mut self.reader)?;
             if r.txid != m.txid {
                 continue;

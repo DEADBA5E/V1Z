@@ -91,7 +91,8 @@ fn lookup(what: &str, dir: Option<&str>) -> std::io::Result<()> {
         "{}",
         Snapshot {
             decks: vec![deck],
-            focus: 0
+            focus: 0,
+            devices: vec![],
         }
         .to_json()
     );

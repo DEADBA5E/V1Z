@@ -6,12 +6,19 @@
 //! and reads. With [`Config::write`] it can also send the write commands —
 //! load, fader start, on air, sync and tempo master — through the methods on
 //! [`Link`]; a link that was not asked to write cannot send any of them.
+//! With [`Config::passive`] it takes no number and announces nothing, hearing
+//! only what is broadcast, until [`Link::take_number`] or
+//! [`Link::give_up_number`] moves it. The ports are bound with reuse-address
+//! and reuse-port so another app on the device can hold them too, are
+//! movable ([`Config::ports`]), and every datagram goes to [`Config::packet`]
+//! and can come in by [`Link::feed`] instead of the network.
 
 use crate::announce::{self, Clash, Heard, Identity, Stopped, DEVICE_TIMEOUT, KEEP_ALIVE};
 use crate::cache;
 use crate::resolve::{Resolver, SLOT_REKORDBOX};
 use crate::store::{parse_beat, parse_status, Key, Resolved, Snapshot, Store};
-use crate::{fader, load, onair, parse_keep_alive, parse_position, port, sync, Kind, MAGIC};
+use crate::socket;
+use crate::{fader, load, onair, parse_keep_alive, parse_position, port, sync, Kind, Ports, MAGIC};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
@@ -32,6 +39,10 @@ pub type Udp = Arc<dyn Fn(&UdpSocket) + Send + Sync>;
 /// Makes the TCP connections the link opens (a player's dbserver), in place
 /// of `TcpStream::connect_timeout`, for the same host.
 pub type Tcp = Arc<dyn Fn(SocketAddrV4, Duration) -> io::Result<TcpStream> + Send + Sync>;
+/// Told of every datagram a port hears, before it is read: the port it came
+/// on, the sender, and the bytes. A session recorder hangs off this; a test
+/// counts what arrived.
+pub type Packet = Arc<dyn Fn(u16, SocketAddr, &[u8]) + Send + Sync>;
 type Run = fn(Arc<Shared>, UdpSocket);
 type Announcer = fn(Arc<Shared>, Identity, Ipv4Addr, u64);
 
@@ -73,6 +84,20 @@ pub struct Config {
     /// A directory to keep found tracks in, so a track stays named after
     /// its player leaves the link and after a restart. `None` keeps none.
     pub cache: Option<std::path::PathBuf>,
+    /// Hear all three ports, build decks and resolve tracks, but claim no
+    /// device number and announce nothing: only what is broadcast is heard.
+    /// [`Link::take_number`] and [`Link::give_up_number`] move between this
+    /// and a number of its own. Default false: today's behaviour, a number
+    /// claimed as soon as a player is heard.
+    pub passive: bool,
+    /// The three ports the listener binds. Default 50000…50002; a test moves
+    /// them so it need not hold the link's own ports.
+    pub ports: Ports,
+    /// Told of every datagram heard. `None` lets them pass unobserved.
+    pub packet: Option<Packet>,
+    /// Open no sockets and hear nothing from the network: packets are fed in
+    /// with [`Link::feed`] instead, for replaying a recorded session.
+    pub offline: bool,
 }
 
 impl Config {
@@ -87,6 +112,10 @@ impl Config {
             udp: None,
             tcp: None,
             cache: None,
+            passive: false,
+            ports: Ports::default(),
+            packet: None,
+            offline: false,
         }
     }
 }
@@ -110,14 +139,21 @@ struct Shared {
     joined: Mutex<Joined>,
     resolver: Arc<Resolver>,
     seen: Mutex<BTreeMap<[u8; 6], Instant>>,
-    /// The announce port, to send from as rekordbox does.
-    announce: UdpSocket,
-    send: UdpSocket,
-    /// The beat port, to send the write commands that go on 50001.
-    beat: UdpSocket,
-    stop: AtomicBool,
+    /// The announce port, to send from as rekordbox does. `None` offline.
+    announce: Option<UdpSocket>,
+    send: Option<UdpSocket>,
+    /// The beat port, to send the write commands that go on 50001. `None`
+    /// offline.
+    beat: Option<UdpSocket>,
+    stop: Arc<AtomicBool>,
+    /// Whether to claim a number: `!Config::passive`, flipped by
+    /// [`Link::take_number`] and [`Link::give_up_number`].
+    want_number: AtomicBool,
     store: Mutex<Store>,
     trace: Trace,
+    ports: Ports,
+    /// The lookup threads, joined on stop so their sockets close.
+    lookups: Mutex<Vec<JoinHandle<()>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -140,17 +176,17 @@ fn v4(from: SocketAddr) -> Option<Ipv4Addr> {
 
 /// The address this host would send to `peer` from. No packet is sent.
 pub fn local_address_to(peer: Ipv4Addr) -> io::Result<Ipv4Addr> {
-    address_to(peer, None)
+    address_to(peer, port::ANNOUNCE, None)
 }
 
 /// [`local_address_to`] as the link's own sockets would be routed: the host
 /// is told of the socket that asks, as it is of the ones that send.
-fn address_to(peer: Ipv4Addr, udp: Option<&Udp>) -> io::Result<Ipv4Addr> {
+fn address_to(peer: Ipv4Addr, port: u16, udp: Option<&Udp>) -> io::Result<Ipv4Addr> {
     let s = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
     if let Some(udp) = udp {
         udp(&s);
     }
-    s.connect((peer, port::ANNOUNCE))?;
+    s.connect((peer, port))?;
     match s.local_addr()? {
         SocketAddr::V4(a) if !a.ip().is_unspecified() => Ok(*a.ip()),
         _ => Err(io::Error::other("no IPv4 route to the player")),
@@ -179,9 +215,11 @@ pub fn on_network(addr: Ipv4Addr, broadcast: Ipv4Addr, from: Ipv4Addr) -> bool {
 }
 
 /// A listening socket. Its clones are the same socket to the system, so the
-/// host is told of it once, here.
+/// host is told of it once, here. The port is bound with reuse-address and
+/// reuse-port, so another socket in the process or another app on the device
+/// can hold it too.
 fn listen(port: u16, udp: Option<&Udp>) -> io::Result<UdpSocket> {
-    let s = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))?;
+    let s = socket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port))?;
     s.set_broadcast(true)?;
     s.set_read_timeout(Some(POLL))?;
     if let Some(udp) = udp {
@@ -264,12 +302,23 @@ impl Shared {
     }
 
     fn send_to(&self, packet: &[u8], to: Ipv4Addr, port: u16) {
-        let _ = self.send.send_to(packet, SocketAddrV4::new(to, port));
+        if let Some(send) = &self.send {
+            let _ = send.send_to(packet, SocketAddrV4::new(to, port));
+        }
     }
 
-    /// A write command to the beat port (50001).
+    /// A write command to the beat port.
     fn send_beat_to(&self, packet: &[u8], to: Ipv4Addr) {
-        let _ = self.beat.send_to(packet, SocketAddrV4::new(to, port::BEAT));
+        if let Some(beat) = &self.beat {
+            let _ = beat.send_to(packet, SocketAddrV4::new(to, self.ports.beat));
+        }
+    }
+
+    /// Tell the host of a datagram heard on `port` (its configured port).
+    fn packet_hook(&self, port: u16, from: SocketAddr, bytes: &[u8]) {
+        if let Some(packet) = &self.cfg.packet {
+            packet(port, from, bytes);
+        }
     }
 
     /// Run a change to the decks, then start the lookups it asked for.
@@ -283,11 +332,20 @@ impl Shared {
     }
 
     fn look_up(self: &Arc<Self>, wanted: Vec<(Key, Ipv4Addr)>) {
+        if self.stopped() {
+            return;
+        }
         for (key, addr) in wanted {
+            if self.stopped() {
+                return;
+            }
             let shared = self.clone();
             let spawned = std::thread::Builder::new()
                 .name("prodjlink-resolve".into())
                 .spawn(move || {
+                    if shared.stopped() {
+                        return;
+                    }
                     let found = if addr.is_unspecified() {
                         Err(io::Error::other(format!(
                             "player {} is not on the link",
@@ -391,8 +449,9 @@ impl Shared {
                         Err(e) => (shared.trace)(&format!("detail of {key}: {e}")),
                     }
                 });
-            if spawned.is_err() {
-                lock(&self.store).resolved(key, None, Instant::now());
+            match spawned {
+                Ok(handle) => lock(&self.lookups).push(handle),
+                Err(_) => lock(&self.store).resolved(key, None, Instant::now()),
             }
         }
     }
@@ -410,7 +469,7 @@ impl Shared {
             seen.insert(ka.mac, now);
         }
         if lock(&self.joined).address != Some(from) {
-            self.with_store(|s, now| s.device(ka.number, from, &ka.name, now));
+            self.with_store(|s, now| s.device(ka.number, from, &ka.name, ka.device_type, now));
         }
         Some((ka.number, ka.kind()))
     }
@@ -452,7 +511,7 @@ impl Heard for Picking<'_> {
     fn read(&mut self, deadline: Instant) -> Result<Option<(u8, u8, Ipv4Addr)>, Stopped> {
         let mut buf = [0u8; 2048];
         loop {
-            if self.shared.stopped() {
+            if self.shared.stopped() || !self.shared.want_number.load(Ordering::Relaxed) {
                 return Err(Stopped);
             }
             if Instant::now() >= deadline {
@@ -463,6 +522,8 @@ impl Heard for Picking<'_> {
                 Err(e) if quiet(&e) => continue,
                 Err(_) => return Err(Stopped),
             };
+            self.shared
+                .packet_hook(self.shared.ports.announce, from, &buf[..n]);
             let Some(from) =
                 v4(from).filter(|f| *f != self.addr && on_network(self.addr, self.broadcast, *f))
             else {
@@ -483,7 +544,7 @@ impl Heard for Picking<'_> {
             number,
         };
         self.shared
-            .send_to(&id.number_claim(count), self.broadcast, port::ANNOUNCE);
+            .send_to(&id.number_claim(count), self.broadcast, self.shared.ports.announce);
         Ok(())
     }
 }
@@ -497,7 +558,10 @@ fn hear_player(
 ) -> Option<Ipv4Addr> {
     let mut buf = [0u8; 2048];
     let mut fallback: Option<(Ipv4Addr, Instant)> = None;
-    while !shared.stopped() && until.is_none_or(|t| Instant::now() < t) {
+    while !shared.stopped()
+        && shared.want_number.load(Ordering::Relaxed)
+        && until.is_none_or(|t| Instant::now() < t)
+    {
         let (n, from) = match socket.recv_from(&mut buf) {
             Ok(got) => got,
             Err(e) if quiet(&e) => {
@@ -510,6 +574,7 @@ fn hear_player(
             }
             Err(_) => return None,
         };
+        shared.packet_hook(shared.ports.announce, from, &buf[..n]);
         let Some(from) = v4(from) else { continue };
         if let Some((number, k)) = shared.observe(&buf[..n], from) {
             if k == Kind::Computer {
@@ -546,7 +611,7 @@ fn find_address(
     }
     let mut said = Once::default();
     while !shared.stopped() {
-        match address_to(player, shared.cfg.udp.as_ref()) {
+        match address_to(player, shared.ports.announce, shared.cfg.udp.as_ref()) {
             Ok(addr) => return Some((player, addr)),
             Err(e) => {
                 let why = e.to_string();
@@ -568,15 +633,42 @@ fn find_address(
 /// The announce port: find the network, claim a number, then watch who else
 /// is here, greet new players and move if the number is contested. When the
 /// address joined from stops being the way to the players, all of it again.
+/// In the passive mode it only observes, until a number is taken.
 fn discover(shared: Arc<Shared>, socket: UdpSocket) {
     let mut announcers: Vec<JoinHandle<()>> = Vec::new();
     while !shared.stopped() {
-        join(&shared, &socket, &mut announcers);
-        // Announcers of numbers given up have said goodbye by now, or will.
-        announcers.retain(|h| !h.is_finished());
+        if shared.want_number.load(Ordering::Relaxed) {
+            join(&shared, &socket, &mut announcers);
+            // Announcers of numbers given up have said goodbye by now, or will.
+            announcers.retain(|h| !h.is_finished());
+        } else {
+            passive(&shared, &socket);
+        }
     }
     for h in announcers {
         let _ = h.join();
+    }
+}
+
+/// Read the announce port without claiming a number: devices are heard and
+/// decks built, nothing is sent. Ends when a number is taken or the link
+/// stops.
+fn passive(shared: &Arc<Shared>, socket: &UdpSocket) {
+    let mut buf = [0u8; 2048];
+    while !shared.stopped() && !shared.want_number.load(Ordering::Relaxed) {
+        let (n, from) = match socket.recv_from(&mut buf) {
+            Ok(got) => got,
+            Err(e) if quiet(&e) => continue,
+            Err(_) => return,
+        };
+        if let Some(from) = v4(from) {
+            shared.packet_hook(
+                shared.ports.announce,
+                SocketAddr::V4(SocketAddrV4::new(from, shared.ports.announce)),
+                &buf[..n],
+            );
+            shared.observe(&buf[..n], from);
+        }
     }
 }
 
@@ -644,7 +736,9 @@ fn join(shared: &Arc<Shared>, socket: &UdpSocket, announcers: &mut Vec<JoinHandl
         };
         *lock(&shared.identity) = Some(id.clone());
         lock(&shared.joined).number = Some(number);
-        shared.with_store(|s, now| s.device(number, addr, crate::store::OWN_MODEL, now));
+        shared.with_store(|s, now| {
+            s.device(number, addr, crate::store::OWN_MODEL, announce::COMPUTER_TYPE, now)
+        });
         (shared.trace)(&format!(
             "listening as {} on {addr}, device number {number}",
             id.name
@@ -702,9 +796,12 @@ fn watch(
     let mut route = shared.cfg.local.is_none().then(|| Route::new(id.addr));
     let mut check = Instant::now() + ROUTE_CHECK;
     while !shared.stopped() {
+        if !shared.want_number.load(Ordering::Relaxed) {
+            return Left::Stopped;
+        }
         if let Some(route) = route.as_mut().filter(|_| Instant::now() >= check) {
             check = Instant::now() + ROUTE_CHECK;
-            let found = address_to(player, shared.cfg.udp.as_ref()).ok();
+            let found = address_to(player, shared.ports.announce, shared.cfg.udp.as_ref()).ok();
             match route.check(found, Instant::now()) {
                 Some(Moved::To(to)) => {
                     (shared.trace)(&format!(
@@ -728,6 +825,7 @@ fn watch(
             Err(e) if quiet(&e) => continue,
             Err(_) => return Left::Stopped,
         };
+        shared.packet_hook(shared.ports.announce, from, &buf[..n]);
         let Some(from) = v4(from).filter(|f| *f != id.addr && on_network(id.addr, broadcast, *f))
         else {
             continue;
@@ -751,8 +849,8 @@ fn watch(
             return Left::Clash;
         }
         if k == Kind::Player && !id.rekordbox() && greeted.insert(from) {
-            shared.send_to(&id.name_packet(), from, port::STATUS);
-            shared.send_to(&id.hello(), from, port::STATUS);
+            shared.send_to(&id.name_packet(), from, shared.ports.status);
+            shared.send_to(&id.hello(), from, shared.ports.status);
         }
     }
     Left::Stopped
@@ -765,12 +863,14 @@ fn watch(
 fn keep_alive(shared: Arc<Shared>, id: Identity, broadcast: Ipv4Addr, generation: u64) {
     let ms = Duration::from_millis;
     let out = if id.rekordbox() {
-        &shared.announce
+        shared.announce.as_ref()
     } else {
-        &shared.send
+        shared.send.as_ref()
     };
     let send = |packet: &[u8]| {
-        let _ = out.send_to(packet, SocketAddrV4::new(broadcast, port::ANNOUNCE));
+        if let Some(out) = out {
+            let _ = out.send_to(packet, SocketAddrV4::new(broadcast, shared.ports.announce));
+        }
     };
     let (claims, wait) = if id.rekordbox() {
         (6, ms(200))
@@ -808,7 +908,7 @@ fn pulse(shared: Arc<Shared>, id: Identity, to: Ipv4Addr, generation: u64) {
             return;
         }
         for _ in 0..2 {
-            shared.send_to(&id.rb_link_state(), to, port::STATUS);
+            shared.send_to(&id.rb_link_state(), to, shared.ports.status);
         }
     }
 }
@@ -817,7 +917,7 @@ fn pulse(shared: Arc<Shared>, id: Identity, to: Ipv4Addr, generation: u64) {
 fn status(shared: Arc<Shared>, id: Identity, broadcast: Ipv4Addr, generation: u64) {
     let packet = id.status();
     loop {
-        shared.send_to(&packet, broadcast, port::STATUS);
+        shared.send_to(&packet, broadcast, shared.ports.status);
         if !shared.sleep(generation, announce::STATUS_INTERVAL) {
             return;
         }
@@ -828,15 +928,17 @@ fn status(shared: Arc<Shared>, id: Identity, broadcast: Ipv4Addr, generation: u6
 fn beats(shared: Arc<Shared>, socket: UdpSocket) {
     let mut buf = [0u8; 2048];
     while !shared.stopped() {
-        let n = match socket.recv_from(&mut buf) {
-            Ok((n, _)) => n,
+        let (n, from) = match socket.recv_from(&mut buf) {
+            Ok(got) => got,
             Err(e) if quiet(&e) => continue,
             Err(_) => return,
         };
+        shared.packet_hook(shared.ports.beat, from, &buf[..n]);
         if let Some(b) = parse_beat(&buf[..n]) {
             shared.with_store(|s, now| s.beat(&b, now));
         } else if let Some(p) = parse_position(&buf[..n]) {
-            lock(&shared.store).precise(p.device, p.position_ms, Instant::now());
+            let rate = 1.0 + f64::from(p.pitch_percent_x100) / 10_000.0;
+            lock(&shared.store).precise(p.device, p.position_ms, rate, Instant::now());
         }
     }
 }
@@ -856,6 +958,7 @@ fn statuses(shared: Arc<Shared>, socket: UdpSocket) {
             Err(e) if quiet(&e) => continue,
             Err(_) => return,
         };
+        shared.packet_hook(shared.ports.status, from, &buf[..n]);
         let packet = &buf[..n];
         if n < 11 || &packet[..10] != MAGIC {
             continue;
@@ -869,7 +972,7 @@ fn statuses(shared: Arc<Shared>, socket: UdpSocket) {
         };
         if from != id.addr {
             for reply in id.replies(packet) {
-                shared.send_to(&reply, from, port::STATUS);
+                shared.send_to(&reply, from, shared.ports.status);
             }
             if id.pulses(packet) {
                 let (shared, generation) =
@@ -925,41 +1028,59 @@ impl Link {
     }
 
     pub fn spawn_with(cfg: Config) -> io::Result<Link> {
-        let announce = listen(port::ANNOUNCE, cfg.udp.as_ref())?;
-        let beat = listen(port::BEAT, cfg.udp.as_ref())?;
-        let status = listen(port::STATUS, cfg.udp.as_ref())?;
         let trace: Trace = cfg.trace.clone().unwrap_or_else(|| Arc::new(|_| {}));
+        let stop = Arc::new(AtomicBool::new(false));
+        let ports = cfg.ports;
+        let want_number = !cfg.passive;
+        // Bind the three ports first (unless offline), so the shared struct
+        // holds a sending clone of each and the port threads hold the originals.
+        let bound = if cfg.offline {
+            None
+        } else {
+            Some((
+                listen(cfg.ports.announce, cfg.udp.as_ref())?,
+                listen(cfg.ports.beat, cfg.udp.as_ref())?,
+                listen(cfg.ports.status, cfg.udp.as_ref())?,
+            ))
+        };
+        let resolver = Arc::new(Resolver::new(
+            trace.clone(),
+            cfg.udp.clone(),
+            cfg.tcp.clone(),
+            stop.clone(),
+        ));
         let shared = Arc::new(Shared {
             generation: AtomicU64::new(0),
             identity: Mutex::new(None),
             joined: Mutex::new(Joined::default()),
-            resolver: Arc::new(Resolver::new(
-                trace.clone(),
-                cfg.udp.clone(),
-                cfg.tcp.clone(),
-            )),
+            resolver,
             cfg,
             seen: Mutex::new(BTreeMap::new()),
-            announce: announce.try_clone()?,
-            send: status.try_clone()?,
-            beat: beat.try_clone()?,
-            stop: AtomicBool::new(false),
+            announce: bound.as_ref().map(|(a, _, _)| a.try_clone()).transpose()?,
+            send: bound.as_ref().map(|(_, _, s)| s.try_clone()).transpose()?,
+            beat: bound.as_ref().map(|(_, b, _)| b.try_clone()).transpose()?,
+            stop,
+            want_number: AtomicBool::new(want_number),
             store: Mutex::new(Store::default()),
             trace,
+            ports,
+            lookups: Mutex::new(Vec::new()),
         });
-        let runs: [(&str, Run, UdpSocket); 3] = [
-            ("prodjlink-announce", discover, announce),
-            ("prodjlink-beat", beats, beat),
-            ("prodjlink-status", statuses, status),
-        ];
         let mut threads = Vec::new();
-        for (name, run, socket) in runs {
-            let shared = shared.clone();
-            threads.push(
-                std::thread::Builder::new()
-                    .name(name.into())
-                    .spawn(move || run(shared, socket))?,
-            );
+        if let Some((announce, beat, status)) = bound {
+            let runs: [(&str, Run, UdpSocket); 3] = [
+                ("prodjlink-announce", discover, announce),
+                ("prodjlink-beat", beats, beat),
+                ("prodjlink-status", statuses, status),
+            ];
+            for (name, run, socket) in runs {
+                let shared = shared.clone();
+                threads.push(
+                    std::thread::Builder::new()
+                        .name(name.into())
+                        .spawn(move || run(shared, socket))?,
+                );
+            }
         }
         Ok(Link { shared, threads })
     }
@@ -982,6 +1103,7 @@ impl Link {
         out.push(match (j.number, j.address) {
             (Some(n), Some(a)) => format!("  {n:>2}  {}  {a}", self.shared.cfg.name),
             (None, Some(a)) => format!("  taking a number, from {a}"),
+            _ if self.passive() => "  reading without a number".to_string(),
             _ => "  waiting to hear a player".to_string(),
         });
         if let Some(b) = j.broadcast {
@@ -989,6 +1111,59 @@ impl Link {
         }
         out.extend(lock(&self.shared.store).report(j.number));
         out
+    }
+
+    /// Whether the link is reading without a number (it claims none and
+    /// announces nothing).
+    pub fn passive(&self) -> bool {
+        !self.shared.want_number.load(Ordering::Relaxed)
+    }
+
+    /// Take a device number: a passive link claims one as a [`Link::spawn`]
+    /// link would have from the start. Nothing happens when one is held or
+    /// being claimed.
+    pub fn take_number(&self) {
+        if self.passive() {
+            (self.shared.trace)("taking a number");
+            self.shared.want_number.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Give the number up: the announcer says goodbye and stops, and the
+    /// link goes on reading without one. Nothing happens when it is already
+    /// passive.
+    pub fn give_up_number(&self) {
+        if !self.passive() {
+            self.shared.want_number.store(false, Ordering::Relaxed);
+            // Bump the generation so the announcer stops and sends goodbye.
+            self.shared.generation.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Feed one datagram in as if it had been heard on `port` (the link's
+    /// configured port), instead of the network: for replaying a recorded
+    /// session, and for tests. Works online and offline; the packet hook is
+    /// called with it too.
+    pub fn feed(&self, port: u16, from: SocketAddr, bytes: &[u8]) {
+        let shared = &self.shared;
+        shared.packet_hook(port, from, bytes);
+        let Some(from_v4) = v4(from) else { return };
+        if port == shared.ports.announce {
+            shared.observe(bytes, from_v4);
+        } else if port == shared.ports.beat {
+            if let Some(b) = parse_beat(bytes) {
+                shared.with_store(|s, now| s.beat(&b, now));
+            } else if let Some(p) = parse_position(bytes) {
+                let rate = 1.0 + f64::from(p.pitch_percent_x100) / 10_000.0;
+                lock(&shared.store).precise(p.device, p.position_ms, rate, Instant::now());
+            }
+        } else if port == shared.ports.status {
+            if bytes.len() >= 11 && &bytes[..10] == MAGIC {
+                if let Some(st) = parse_status(bytes) {
+                    shared.with_store(|s, now| s.status(&st, now));
+                }
+            }
+        }
     }
 
     /// Our address and device number, as far as joining has got.
@@ -1026,8 +1201,8 @@ impl Link {
         let device = self.device_for_write()?;
         let to = self.player_address(target)?;
         let packet = load::load(target, track, &self.shared.cfg.name, device);
-        self.shared.send_to(&packet, to, port::STATUS);
-        self.shared.send_to(&packet, to, port::STATUS);
+        self.shared.send_to(&packet, to, self.shared.ports.status);
+        self.shared.send_to(&packet, to, self.shared.ports.status);
         Ok(())
     }
 
@@ -1074,6 +1249,21 @@ impl Link {
 impl Drop for Link {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
+        // Lookups abandon once stopped (their resolver checks the flag), so
+        // they join within about a second; the port threads close their
+        // sockets as they exit, and the shared socket clones close with them.
+        loop {
+            let batch: Vec<JoinHandle<()>> = {
+                let mut lookups = lock(&self.shared.lookups);
+                std::mem::take(&mut *lookups)
+            };
+            if batch.is_empty() {
+                break;
+            }
+            for t in batch {
+                let _ = t.join();
+            }
+        }
         for t in self.threads.drain(..) {
             let _ = t.join();
         }
@@ -1140,7 +1330,7 @@ mod tests {
             count.fetch_add(1, Ordering::Relaxed);
         });
         assert_eq!(
-            address_to(Ipv4Addr::LOCALHOST, Some(&udp)).unwrap(),
+            address_to(Ipv4Addr::LOCALHOST, port::ANNOUNCE, Some(&udp)).unwrap(),
             Ipv4Addr::LOCALHOST
         );
         assert_eq!(told.load(Ordering::Relaxed), 1);
@@ -1224,5 +1414,169 @@ mod tests {
             WriteError::NoBroadcast.to_string(),
             "this network has no broadcast address"
         );
+    }
+
+    /// `n` free UDP ports, held open until they are all known.
+    fn free_ports(n: usize) -> Vec<u16> {
+        let sockets: Vec<UdpSocket> = (0..n)
+            .map(|_| UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap())
+            .collect();
+        sockets
+            .iter()
+            .map(|s| s.local_addr().unwrap().port())
+            .collect()
+    }
+
+    #[test]
+    fn two_sockets_hold_one_port() {
+        let port = free_ports(1)[0];
+        let a = listen(port, None).unwrap();
+        let b = listen(port, None).unwrap();
+        drop((a, b));
+    }
+
+    #[test]
+    fn the_udp_hook_sees_every_listening_socket() {
+        let ports = free_ports(3);
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let seen = told.clone();
+        let mut cfg = Config::new("prodjlink");
+        cfg.passive = true;
+        cfg.ports = Ports {
+            announce: ports[0],
+            beat: ports[1],
+            status: ports[2],
+        };
+        cfg.udp = Some(Arc::new(move |_| {
+            seen.lock().unwrap().push(());
+        }));
+        let link = Link::spawn_with(cfg).unwrap();
+        drop(link);
+        assert_eq!(told.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_link_starts_again_on_its_ports_at_once() {
+        let ports = free_ports(3);
+        let p = Ports {
+            announce: ports[0],
+            beat: ports[1],
+            status: ports[2],
+        };
+        let cfg = || Config {
+            passive: true,
+            ports: p,
+            ..Config::new("prodjlink")
+        };
+        let link = Link::spawn_with(cfg()).unwrap();
+        drop(link);
+        // The ports are free at once: a plain bind, no reuse, succeeds.
+        for port in [p.announce, p.beat, p.status] {
+            UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)).unwrap();
+        }
+        // And the link starts again on them.
+        let link = Link::spawn_with(cfg()).unwrap();
+        drop(link);
+    }
+
+    #[test]
+    fn a_passive_link_claims_no_number_until_told() {
+        let ports = free_ports(3);
+        let mut cfg = Config::new("prodjlink");
+        cfg.passive = true;
+        cfg.ports = Ports {
+            announce: ports[0],
+            beat: ports[1],
+            status: ports[2],
+        };
+        let link = Link::spawn_with(cfg).unwrap();
+        assert!(link.passive());
+        assert_eq!(link.joined().number, None);
+        link.take_number();
+        assert!(!link.passive());
+        link.give_up_number();
+        assert!(link.passive());
+        drop(link);
+    }
+
+    #[test]
+    fn a_live_link_reports_packets_heard() {
+        let ports = free_ports(3);
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let seen = heard.clone();
+        let mut cfg = Config::new("prodjlink");
+        cfg.passive = true;
+        cfg.ports = Ports {
+            announce: ports[0],
+            beat: ports[1],
+            status: ports[2],
+        };
+        cfg.packet = Some(Arc::new(move |port, from, bytes| {
+            seen.lock().unwrap().push((port, from, bytes.to_vec()));
+        }));
+        let link = Link::spawn_with(cfg).unwrap();
+        let mut beat = vec![0u8; 0x60];
+        beat[..10].copy_from_slice(MAGIC);
+        beat[10] = crate::packet_type::BEAT;
+        beat[0x0b..0x13].copy_from_slice(b"CDJ-3000");
+        beat[0x21] = 1;
+        beat[0x54..0x58].copy_from_slice(&0x0010_0000u32.to_be_bytes());
+        beat[0x5a..0x5c].copy_from_slice(&12800u16.to_be_bytes());
+        beat[0x5c] = 1;
+        let send = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        send.send_to(&beat, (Ipv4Addr::LOCALHOST, ports[1])).unwrap();
+        // The beat thread reads it within its poll.
+        std::thread::sleep(Duration::from_millis(300));
+        let heard = lock(&heard);
+        assert_eq!(heard.len(), 1);
+        assert_eq!(heard[0].0, ports[1]);
+        assert_eq!(heard[0].2, beat);
+        assert_eq!(link.snapshot().decks.len(), 1);
+        assert_eq!(link.snapshot().decks[0].player, 1);
+        drop(link);
+    }
+
+    #[test]
+    fn an_offline_link_feeds_packets_and_builds_the_snapshot() {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let seen = heard.clone();
+        let mut cfg = Config::new("prodjlink");
+        cfg.offline = true;
+        cfg.packet = Some(Arc::new(move |port, from, bytes| {
+            seen.lock().unwrap().push((port, from, bytes.to_vec()));
+        }));
+        let link = Link::spawn_with(cfg).unwrap();
+        let from = SocketAddr::from(([192, 168, 50, 10], 50000));
+        // A keep-alive: device 1 is a player.
+        let mut ka = vec![0u8; 54];
+        ka[..10].copy_from_slice(MAGIC);
+        ka[10] = crate::packet_type::KEEP_ALIVE;
+        ka[0x0c..0x14].copy_from_slice(b"CDJ-3000");
+        ka[0x24] = 1;
+        ka[0x34] = 1;
+        link.feed(50000, from, &ka);
+        assert_eq!(link.snapshot().devices.len(), 1);
+        assert_eq!(link.snapshot().devices[0].kind, Kind::Player);
+        assert_eq!(link.snapshot().devices[0].number, 1);
+        // A beat: deck 1 is playing at 128 BPM.
+        let mut beat = vec![0u8; 0x60];
+        beat[..10].copy_from_slice(MAGIC);
+        beat[10] = crate::packet_type::BEAT;
+        beat[0x0b..0x13].copy_from_slice(b"CDJ-3000");
+        beat[0x21] = 1;
+        beat[0x54..0x58].copy_from_slice(&0x0010_0000u32.to_be_bytes());
+        beat[0x5a..0x5c].copy_from_slice(&12800u16.to_be_bytes());
+        beat[0x5c] = 1;
+        link.feed(50001, from, &beat);
+        let snap = link.snapshot();
+        assert_eq!(snap.decks.len(), 1);
+        assert!(snap.decks[0].playing);
+        assert_eq!(snap.decks[0].bpm, 128.0);
+        // The hook saw both datagrams.
+        let heard = lock(&heard);
+        assert_eq!(heard.len(), 2);
+        assert_eq!(heard[0].0, 50000);
+        assert_eq!(heard[1].0, 50001);
+        drop(link);
     }
 }

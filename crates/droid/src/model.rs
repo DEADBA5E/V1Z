@@ -413,7 +413,11 @@ mod tests {
     }
 
     fn snapshot(decks: Vec<prodjlink::Deck>, focus: u8) -> prodjlink::Snapshot {
-        prodjlink::Snapshot { decks, focus }
+        prodjlink::Snapshot {
+            decks,
+            focus,
+            devices: vec![],
+        }
     }
 
     fn mic_live(on: bool) -> Live {

@@ -59,6 +59,7 @@ pub mod serve;
 pub mod server;
 pub mod sha256;
 pub mod sha512;
+mod socket;
 pub mod source;
 pub mod store;
 pub mod sync;
@@ -67,12 +68,12 @@ pub mod write;
 
 pub use analysis::Cue;
 pub use library::{AudioSource, Library};
-pub use link::{Config, Joined, Link, Tcp, Udp, WriteError};
+pub use link::{Config, Joined, Link, Packet, Tcp, Udp, WriteError};
 pub use load::TrackKey;
 pub use nfsd::{Export, Server as NfsServer};
 pub use resolve::{lookup, Lookup};
 pub use server::Server as DBServer;
-pub use store::{Deck, Snapshot, Track};
+pub use store::{Deck, Device, Snapshot, Track};
 
 /// The 10-byte magic that begins every Pro DJ Link packet: "Qspt1WmJOL".
 pub const MAGIC: &[u8; 10] = b"Qspt1WmJOL";
@@ -86,6 +87,28 @@ pub mod port {
     pub const BEAT: u16 = 50001;
     /// Device status: sent only to devices that keep-alive on 50000.
     pub const STATUS: u16 = 50002;
+}
+
+/// The three link ports a listener binds, each movable so a test (or a host
+/// that already holds 50000…50002) can read the link elsewhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ports {
+    /// Announce, number claim and keep-alive.
+    pub announce: u16,
+    /// Beats and the CDJ-3000's precise position.
+    pub beat: u16,
+    /// Device status.
+    pub status: u16,
+}
+
+impl Default for Ports {
+    fn default() -> Self {
+        Ports {
+            announce: port::ANNOUNCE,
+            beat: port::BEAT,
+            status: port::STATUS,
+        }
+    }
 }
 
 /// Packet type bytes (offset 0x0a) the listener reads.
@@ -116,13 +139,16 @@ pub fn packet_type(bytes: &[u8]) -> Option<u8> {
 /// A device's kind, as L1NK's `kindOf` (l1nk.go) reads it: the keep-alive's
 /// type byte at 0x34 and its number. Players are 1…6, the mixer is 33 (0x21),
 /// a computer is any device of type 4 or a numbered 17…31 — which is how L1NK
-/// also reads a CDJ-3000's NXS-GW gateway (device 25).
+/// also reads a CDJ-3000's NXS-GW gateway (device 25). [`Kind::Host`] is not
+/// read from the wire: it marks the one device that is this host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Unknown,
     Player,
     Mixer,
     Computer,
+    /// The device this host itself announces as.
+    Host,
 }
 
 impl Kind {
@@ -132,6 +158,7 @@ impl Kind {
             Kind::Player => "player",
             Kind::Mixer => "mixer",
             Kind::Computer => "computer",
+            Kind::Host => "this host",
             Kind::Unknown => "unknown",
         }
     }

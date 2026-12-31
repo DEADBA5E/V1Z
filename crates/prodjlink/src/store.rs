@@ -5,7 +5,7 @@
 
 use crate::analysis::{grid_time, Cue};
 use crate::announce::DEVICE_TIMEOUT;
-use crate::{packet_type, MAGIC};
+use crate::{kind_of, packet_type, Kind, MAGIC};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
 use std::sync::Arc;
@@ -19,6 +19,15 @@ const BEAT_TIMEOUT: Duration = Duration::from_secs(2);
 const PRECISE_FRESH: Duration = Duration::from_secs(1);
 const RETRY_AFTER: Duration = Duration::from_secs(15);
 
+/// A device heard on the link: a deck, a mixer, a computer, or this host.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Device {
+    pub number: u8,
+    pub name: String,
+    pub address: String,
+    pub kind: Kind,
+}
+
 /// Every deck heard, by player number, and the one to show.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Snapshot {
@@ -26,9 +35,13 @@ pub struct Snapshot {
     /// The player in focus: the most audible deck on air, else the last one
     /// that was; 0 when there is none.
     pub focus: u8,
+    /// Every device heard, not only decks 1…6: the mixer, the computers and
+    /// this host beside the players.
+    pub devices: Vec<Device>,
 }
 
-/// One deck, in L1NK's shape.
+/// One deck, in L1NK's shape, with what the Swift reader adds: the raw play
+/// state and track type, looping, and a playhead that moves between packets.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Deck {
     pub player: u8,
@@ -49,8 +62,8 @@ pub struct Deck {
     /// The beat the playhead is in, 1 the first; 0 unknown.
     pub beat: u32,
     pub beat_in_bar: u8,
-    /// Milliseconds: when the current beat starts on the track's grid. It
-    /// steps beat by beat; 0 without a track or grid.
+    /// The playhead now: where the deck is, interpolated from the last
+    /// precise position or beat at its tempo (see [`Deck::position_at`]).
     pub position: u32,
     pub track_id: u32,
     /// Key of the cover art, for [`crate::Link::art`]; empty when none.
@@ -66,6 +79,41 @@ pub struct Deck {
     /// The CDJ-3000's own playhead, ms, when it sent one in the last second.
     /// An addition: L1NK does not read it.
     pub precise: Option<u32>,
+    /// Raw play state (status offset 0x7b), as [`crate::PlayState`] names it.
+    pub play_state: u8,
+    /// The loaded track's type (status offset 0x2a): 1 a rekordbox track,
+    /// 2 unanalyzed, 5 an audio CD, 0 nothing.
+    pub track_type: u8,
+    /// The deck is looping (play state 0x04).
+    pub looping: bool,
+    /// The playhead's anchor: the last known absolute position in track
+    /// milliseconds (a CDJ-3000's precise position, else the start of the
+    /// beat the deck is in).
+    pub playhead_ms: f64,
+    /// When the anchor was known.
+    pub playhead_at: Option<Instant>,
+    /// Track milliseconds per real millisecond the playhead moves at now:
+    /// 1 at 0% pitch, 0 stopped, negative in reverse.
+    pub rate: f64,
+}
+
+impl Deck {
+    /// The playhead at `at`, extrapolated from the last precise position or
+    /// beat at the deck's rate. A caller drawing at its own frame rate asks
+    /// with its own clock.
+    pub fn position_at(&self, at: Instant) -> u32 {
+        let Some(anchor_at) = self.playhead_at else {
+            return self.playhead_ms.max(0.0).round() as u32;
+        };
+        let dt = at.saturating_duration_since(anchor_at).as_secs_f64() * 1000.0;
+        (self.playhead_ms + self.rate * dt).max(0.0).round() as u32
+    }
+
+    /// The raw play state as [`crate::PlayState`], `None` for a value that
+    /// is not one.
+    pub fn play_state_named(&self) -> Option<crate::PlayState> {
+        crate::PlayState::from_raw(self.play_state)
+    }
 }
 
 /// What a deck has loaded.
@@ -127,6 +175,9 @@ pub struct Status {
     pub source: u8,
     pub sync: bool,
     pub track: u32,
+    /// The loaded track's type (offset 0x2a): 1 a rekordbox track, 2
+    /// unanalyzed, 5 an audio CD, 0 nothing.
+    pub track_type: u8,
 }
 
 /// A beat packet, as L1NK's `ParseBeat` reads it.
@@ -172,6 +223,7 @@ pub fn parse_status(p: &[u8]) -> Option<Status> {
         slot: p[0x29],
         source: p[0x28],
         track: be32(p, 0x2c),
+        track_type: p[0x2a],
         ..Status::default()
     };
     if p.len() < 0xa7 {
@@ -237,6 +289,15 @@ impl Held {
             track: self.deck.track_id,
         }
     }
+
+    /// The start of the beat the deck is in, in track milliseconds: on the
+    /// grid when the track has one, else the beat at the track's bpm (so an
+    /// unanalysed track, and one whose analysis has not arrived, still move).
+    fn beat_ms(&self) -> f64 {
+        let grid = self.deck.track.as_ref().map_or(&[][..], |t| t.grid.as_slice());
+        let bpm = self.deck.track.as_ref().map_or(self.deck.track_bpm, |t| t.bpm);
+        f64::from(grid_time(grid, self.deck.beat, bpm))
+    }
 }
 
 /// The decks. Feed it what is heard; read [`Store::snapshot`].
@@ -254,8 +315,12 @@ pub struct Store {
     failed: BTreeMap<Key, Instant>,
     focus: u8,
     models: BTreeMap<u8, String>,
+    /// This host's own device number, once it holds one.
+    own: Option<u8>,
     pending: BTreeSet<Key>,
     retries: BTreeMap<Key, (Instant, u32)>,
+    /// Each device's type byte from its keep-alive, for its [`Kind`].
+    types: BTreeMap<u8, u8>,
     wanted: Vec<(Key, Ipv4Addr)>,
 }
 
@@ -286,7 +351,14 @@ impl Store {
     }
 
     /// A device said it is here (a keep-alive).
-    pub fn device(&mut self, number: u8, address: Ipv4Addr, model: &str, now: Instant) {
+    pub fn device(
+        &mut self,
+        number: u8,
+        address: Ipv4Addr,
+        model: &str,
+        device_type: u8,
+        now: Instant,
+    ) {
         if self.addrs.get(&number) != Some(&address) {
             self.failed.retain(|k, _| k.source != number);
             self.absent.retain(|k| k.source != number);
@@ -294,6 +366,10 @@ impl Store {
         self.addrs.insert(number, address);
         self.heard.insert(number, now);
         self.models.insert(number, model.to_string());
+        self.types.insert(number, device_type);
+        if model == OWN_MODEL {
+            self.own = Some(number);
+        }
         if let Some(d) = self.decks.get_mut(&number) {
             d.deck.address = address.to_string();
         }
@@ -306,8 +382,33 @@ impl Store {
         self.addrs.remove(&number);
         self.heard.remove(&number);
         self.models.remove(&number);
+        self.types.remove(&number);
+        if self.own == Some(number) {
+            self.own = None;
+        }
         self.failed.retain(|k, _| k.source != number);
         self.publish(now);
+    }
+
+    /// Every device heard, by number: what a snapshot and `report` list.
+    pub fn devices(&self) -> Vec<Device> {
+        self.addrs
+            .iter()
+            .map(|(&number, &addr)| {
+                let model = self.models.get(&number).map_or("", String::as_str);
+                let kind = if self.own == Some(number) || model == OWN_MODEL {
+                    Kind::Host
+                } else {
+                    kind_of(self.types.get(&number).copied().unwrap_or(0), number)
+                };
+                Device {
+                    number,
+                    name: model.to_string(),
+                    address: addr.to_string(),
+                    kind,
+                }
+            })
+            .collect()
     }
 
     /// The address a player announced from, if it has been heard.
@@ -331,9 +432,16 @@ impl Store {
         d.deck.pitch = b.pitch;
         d.deck.bpm = tempo(b.bpm, b.pitch);
         d.deck.beat_in_bar = b.beat_in_bar;
+        d.deck.rate = 1.0 + b.pitch / 100.0;
         d.beat_at = Some(now);
         if !d.status {
             set_playing(d, true, now);
+        }
+        // A beat is the start of the beat the deck is now in: re-anchor the
+        // playhead there unless the CDJ-3000's precise positions hold it.
+        if d.precise_at.is_none_or(|at| now - at >= PRECISE_FRESH) {
+            d.deck.playhead_ms = d.beat_ms();
+            d.deck.playhead_at = Some(now);
         }
         self.publish(now);
     }
@@ -346,11 +454,15 @@ impl Store {
         if !st.model.is_empty() {
             d.deck.model = st.model.clone();
         }
+        d.deck.play_state = st.play;
+        d.deck.track_type = st.track_type;
+        d.deck.looping = st.play == 0x04;
         let k = Key {
             slot: st.slot,
             source: st.source,
             track: st.track,
         };
+        let prev_beat = d.deck.beat;
         if k != d.key() {
             d.deck.slot = st.slot;
             d.deck.source = st.source;
@@ -358,6 +470,9 @@ impl Store {
             d.deck.track = None;
             d.deck.art = String::new();
             d.deck.beat = 0;
+            d.deck.playhead_ms = 0.0;
+            d.deck.playhead_at = Some(now);
+            d.deck.rate = 0.0;
             d.beat_at = None;
             d.partial = false;
         }
@@ -383,14 +498,33 @@ impl Store {
         } else {
             playing = matches!(st.play, 3 | 4 | 7);
         }
-        set_playing(d, playing && st.track != 0, now);
+        let is_playing = playing && st.track != 0;
+        d.deck.rate = if is_playing { 1.0 + st.pitch / 100.0 } else { 0.0 };
+        set_playing(d, is_playing, now);
+        // A beat jump (a cue, a loop, a needle drop) moves the playhead there
+        // at once; without a precise position to say otherwise.
+        if d.deck.beat != prev_beat
+            && d.deck.beat != 0
+            && d.precise_at.is_none_or(|at| now - at >= PRECISE_FRESH)
+        {
+            d.deck.playhead_ms = d.beat_ms();
+            d.deck.playhead_at = Some(now);
+        }
         self.publish(now);
     }
 
-    /// A CDJ-3000's precise position packet.
-    pub fn precise(&mut self, player: u8, position_ms: u32, now: Instant) {
+    /// A CDJ-3000's precise position packet: where the deck is, to the
+    /// millisecond. `nominal_rate` is the pitch the packet carries (track
+    /// ms per real ms); a position that has not moved since the last packet
+    /// is a deck at rest, so the playhead stops.
+    pub fn precise(&mut self, player: u8, position_ms: u32, nominal_rate: f64, now: Instant) {
         if let Some(d) = self.decks.get_mut(&player) {
+            let at_rest = d.precise_at.is_some_and(|at| now - at < PRECISE_FRESH)
+                && d.deck.precise == Some(position_ms);
+            d.deck.rate = if at_rest { 0.0 } else { nominal_rate };
             d.deck.precise = Some(position_ms);
+            d.deck.playhead_ms = f64::from(position_ms);
+            d.deck.playhead_at = Some(now);
             d.precise_at = Some(now);
             self.publish(now);
         }
@@ -415,6 +549,7 @@ impl Store {
             self.heard.remove(&n);
             self.addrs.remove(&n);
             self.models.remove(&n);
+            self.types.remove(&n);
         }
         for d in self.decks.values_mut() {
             if !d.status && d.deck.playing && d.beat_at.is_none_or(|at| now - at >= BEAT_TIMEOUT) {
@@ -517,6 +652,11 @@ impl Store {
                 d.deck.track = Some(track.clone());
                 d.deck.art = r.art.clone();
                 d.partial = r.partial;
+                // The grid just arrived: the beat's start is knowable now.
+                if d.precise_at.is_none_or(|at| now - at >= PRECISE_FRESH) {
+                    d.deck.playhead_ms = d.beat_ms();
+                    d.deck.playhead_at = Some(now);
+                }
             }
         }
         self.publish(now);
@@ -543,15 +683,9 @@ impl Store {
         self.infer();
         self.resolve(now);
         for d in self.decks.values_mut() {
-            // The CDJ-3000's precise position wins when it is fresh; else the
-            // beat's start on the grid (or, with no grid, the beat at the
-            // track's bpm, so an unanalysed track still moves).
-            d.deck.position = d.deck.precise.unwrap_or_else(|| {
-                d.deck
-                    .track
-                    .as_ref()
-                    .map_or(0, |t| grid_time(&t.grid, d.deck.beat, t.bpm))
-            });
+            // The playhead runs from its anchor (the last precise position
+            // or beat) at the deck's rate between packets.
+            d.deck.position = d.deck.position_at(now);
         }
         self.focus = self.rank();
     }
@@ -620,12 +754,11 @@ impl Store {
     /// track and where it came from.
     pub fn report(&self, own: Option<u8>) -> Vec<String> {
         let mut out = vec!["DEVICES".to_string()];
-        for (n, addr) in &self.addrs {
-            let model = self.models.get(n).map_or("", String::as_str);
-            if model == OWN_MODEL {
+        for d in self.devices() {
+            if d.kind == Kind::Host {
                 continue; // said above, as this device
             }
-            out.push(format!("  {n:>2}  {model}  {addr}"));
+            out.push(format!("  {:>2}  {}  {}", d.number, d.name, d.address));
         }
         if self.addrs.is_empty() {
             out.push("  none heard".into());
@@ -670,6 +803,7 @@ impl Store {
         Snapshot {
             decks: self.decks.values().map(|d| d.deck.clone()).collect(),
             focus: self.focus,
+            devices: self.devices(),
         }
     }
 }
@@ -776,7 +910,7 @@ mod tests {
         let t0 = Instant::now();
         let ms = Duration::from_millis;
         let mut s = Store::default();
-        s.device(3, Ipv4Addr::new(192, 168, 50, 140), "CDJ-3000", t0);
+        s.device(3, Ipv4Addr::new(192, 168, 50, 140), "CDJ-3000", 1, t0);
         s.status(&parse_status(&status(3, 3191, PLAY | SYNC, 7)).unwrap(), t0);
         let d = &s.snapshot().decks[0];
         assert_eq!((d.player, d.track_id, d.slot, d.source), (3, 3191, 2, 3));
@@ -913,7 +1047,7 @@ mod tests {
         assert!(s.take_wanted().is_empty());
         // Learning the address lets the lookup happen at once.
         let addr = Ipv4Addr::new(192, 168, 50, 140);
-        s.device(3, addr, "CDJ-3000", t0 + secs(1));
+        s.device(3, addr, "CDJ-3000", 1, t0 + secs(1));
         assert_eq!(s.take_wanted(), [(k, addr)]);
         // Asked once while the answer is pending.
         s.status(&st, t0 + secs(2));
@@ -960,16 +1094,57 @@ mod tests {
     }
 
     #[test]
+    fn a_deck_names_its_play_state_track_type_and_looping() {
+        let t0 = Instant::now();
+        let mut s = Store::default();
+        let mut p = status(4, 665, PLAY, 2);
+        p[0x2a] = 1; // a rekordbox track
+        p[0x7b] = 0x04; // looping
+        s.status(&parse_status(&p).unwrap(), t0);
+        let d = &s.snapshot().decks[0];
+        assert_eq!(d.play_state, 0x04);
+        assert_eq!(d.track_type, 1);
+        assert!(d.looping);
+        assert_eq!(d.play_state_named(), Some(crate::PlayState::Looping));
+        // The playhead runs from the beat's start at the deck's rate.
+        assert_eq!(d.position, d.position_at(t0));
+        assert_eq!(
+            d.position_at(t0 + Duration::from_millis(200)),
+            d.position + 200
+        );
+    }
+
+    #[test]
     fn only_players_are_decks() {
         let now = Instant::now();
         let mut s = Store::default();
-        s.device(41, Ipv4Addr::new(192, 168, 50, 222), "rekordbox", now);
-        s.device(33, Ipv4Addr::new(192, 168, 50, 200), "DJM-V10", now);
+        s.device(41, Ipv4Addr::new(192, 168, 50, 222), "rekordbox", 4, now);
+        s.device(33, Ipv4Addr::new(192, 168, 50, 200), "DJM-V10", 3, now);
         s.beat(&beat(41, 1), now);
         s.status(&parse_status(&status(33, 0, PLAY, 1)).unwrap(), now);
         assert!(s.snapshot().decks.is_empty());
         s.beat(&beat(6, 1), now);
         assert_eq!(s.snapshot().decks.len(), 1);
+    }
+
+    #[test]
+    fn every_device_heard_is_in_the_snapshot() {
+        let now = Instant::now();
+        let mut s = Store::default();
+        s.device(1, Ipv4Addr::new(192, 168, 50, 140), "CDJ-3000", 1, now);
+        s.device(33, Ipv4Addr::new(192, 168, 50, 200), "DJM-V10", 3, now);
+        s.device(17, Ipv4Addr::new(192, 168, 50, 17), "rekordbox", 4, now);
+        s.device(7, Ipv4Addr::new(192, 168, 50, 7), OWN_MODEL, 4, now);
+        let devices = s.snapshot().devices;
+        let kind = |n: u8| devices.iter().find(|d| d.number == n).unwrap().kind;
+        assert_eq!(kind(1), Kind::Player);
+        assert_eq!(kind(33), Kind::Mixer);
+        assert_eq!(kind(17), Kind::Computer);
+        assert_eq!(kind(7), Kind::Host);
+        // The host is left out of report's device list (said above).
+        let report = s.report(None);
+        assert!(report.iter().any(|l| l.contains("DJM-V10")));
+        assert!(report.iter().all(|l| !l.contains(OWN_MODEL)));
     }
 
     #[test]
@@ -981,7 +1156,7 @@ mod tests {
             source: 3,
             track: 665,
         };
-        s.device(3, Ipv4Addr::new(192, 168, 50, 140), "CDJ-3000", now);
+        s.device(3, Ipv4Addr::new(192, 168, 50, 140), "CDJ-3000", 1, now);
         s.status(&parse_status(&status(3, 665, PLAY, 2)).unwrap(), now);
         s.status(&parse_status(&status(4, 665, PLAY, 2)).unwrap(), now);
         s.status(&parse_status(&status(5, 9, PLAY, 2)).unwrap(), now);
@@ -1010,7 +1185,7 @@ mod tests {
     fn precise_position_drives_the_position_until_it_goes_stale() {
         let t0 = Instant::now();
         let mut s = Store::default();
-        s.precise(4, 100, t0); // no deck yet: dropped
+        s.precise(4, 100, 1.0, t0); // no deck yet: dropped
         s.status(&parse_status(&status(4, 665, PLAY, 2)).unwrap(), t0);
         s.resolved(
             Key {
@@ -1023,7 +1198,7 @@ mod tests {
         );
         // before any precise packet: the beat's start on the grid
         assert_eq!(s.snapshot().decks[0].position, 494);
-        s.precise(4, 118_823, t0);
+        s.precise(4, 118_823, 1.0, t0);
         assert_eq!(s.snapshot().decks[0].precise, Some(118_823));
         assert_eq!(s.snapshot().decks[0].position, 118_823);
         s.status(
@@ -1032,7 +1207,9 @@ mod tests {
         );
         s.expire(t0 + Duration::from_secs(2));
         assert_eq!(s.snapshot().decks[0].precise, None);
-        assert_eq!(s.snapshot().decks[0].position, 494);
+        // The playhead keeps running from where the deck last said it was,
+        // at its tempo; it no longer snaps back to the beat's start.
+        assert_eq!(s.snapshot().decks[0].position, 120_823);
     }
 
     #[test]
