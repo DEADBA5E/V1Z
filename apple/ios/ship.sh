@@ -44,6 +44,37 @@ why() {
 	w=$(grep -m1 -E 'error:|ERROR|Redundant|must be higher|failed' "$1" | cut -c1-300)
 	echo "${w:-no error line; see $1}"
 }
+WWDR=https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer
+WWDR_SHA256=dcf21878c77f4198e4b4614f03d696d89c66c66008d4244e1b99161aac91601f
+# make_keychain <keychain>: the build keychain anew from the studio blob's materials in $V
+# (HIVE_KEYCHAIN_PASSWORD, dist.key and dist.pem), when it is absent or its password no longer
+# opens it (a rebuilt Mac, a rotated password). Apple's WWDR G3 intermediate comes from
+# apple.com, checked against its sha256; HIVE_WWDR_CER names a local copy instead. The keychain
+# gets no lock timeout, codesign's partition list and the front of the search list.
+make_keychain() {
+	KC=$1
+	for f in dist.key dist.pem; do
+		[ -s "$V/$f" ] || die "$V/$f is missing (hive keys sync renders it from the studio blob)"
+	done
+	W=$B/wwdr.cer
+	if [ -n "${HIVE_WWDR_CER:-}" ]; then cp "$HIVE_WWDR_CER" "$W"; else curl -fsS -o "$W" "$WWDR"; fi
+	[ "$(shasum -a 256 < "$W" | cut -c1-64)" = "$WWDR_SHA256" ] ||
+		die "$WWDR is not the WWDR G3 certificate (sha256 differs)"
+	security delete-keychain "$KC" 2>/dev/null || true
+	security create-keychain -p "$HIVE_KEYCHAIN_PASSWORD" "$KC" || die "could not make the build keychain $KC"
+	security set-keychain-settings "$KC"
+	security unlock-keychain -p "$HIVE_KEYCHAIN_PASSWORD" "$KC" || die "could not unlock the new build keychain $KC"
+	security import "$V/dist.key" -k "$KC" -t priv -f openssl -T /usr/bin/codesign -T /usr/bin/security >/dev/null ||
+		die "could not import the distribution key into $KC"
+	security import "$V/dist.pem" -k "$KC" -t cert -f pemseq >/dev/null ||
+		die "could not import the distribution certificate into $KC"
+	security import "$W" -k "$KC" -t cert >/dev/null ||
+		die "could not import the WWDR G3 certificate into $KC"
+	security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$HIVE_KEYCHAIN_PASSWORD" "$KC" >/dev/null
+	rm -f "$W"
+	eval "set -- $(security list-keychains -d user | tr -d ' ' | tr '\n' ' ')"
+	security list-keychains -d user -s "$KC" "$@"
+}
 mkdir -p "$B"
 for f in asc.env dist-cert.json build-keychain.env; do
 	[ -s "$V/$f" ] || die "$V/$f is missing or empty"
@@ -114,8 +145,10 @@ fi
 STEP="the keys"
 . "$V/build-keychain.env"
 [ -n "${HIVE_KEYCHAIN_PASSWORD:-}" ] || die "$V/build-keychain.env sets no HIVE_KEYCHAIN_PASSWORD"
-[ -e "$KC" ] || die "no build keychain at $KC"
-security unlock-keychain -p "$HIVE_KEYCHAIN_PASSWORD" "$KC" || die "could not unlock the build keychain $KC"
+if ! security unlock-keychain -p "$HIVE_KEYCHAIN_PASSWORD" "$KC" 2>/dev/null; then
+	STEP="making the build keychain"
+	make_keychain "$KC"
+fi
 STEP="installing the profile"
 for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
 	mkdir -p "$d"
