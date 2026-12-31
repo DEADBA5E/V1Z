@@ -506,6 +506,12 @@ impl Show {
     /// (strobe, broken, ...) is never lifted by the manager.
     pub fn set_skipped(&mut self, name: &str, hidden: bool) {
         self.stage.player.registry.set_skipped(name, hidden);
+        // the pilot too, so RANDOM and AUTOPILOT leave a hidden cut alone now
+        if hidden {
+            self.pilot.skip_forever(name);
+        } else {
+            self.pilot.unskip(name);
+        }
     }
 
     /// Clear the skipped list: those scenes play again. The tag-based skips
@@ -568,6 +574,16 @@ impl Show {
             self.pilot.picked_cut(&name, ctx);
         }
         let _ = self.pilot.save(&self.pilot_file);
+    }
+
+    /// RANDOM's other half: a cut out of `cuts` that isn't the one on air,
+    /// with the drawer's transition. Not a pick, so the pilot learns nothing.
+    pub(crate) fn random_cut(&mut self, cuts: &[String]) {
+        let current = self.hub().read(|s| s.cut.clone());
+        if let Some(cut) = self.pilot.random_cut(cuts, &current) {
+            crate::transition::note(None);
+            self.hub().load_cut(cut);
+        }
     }
 
     /// The scene on air was skipped quickly: a no for it.

@@ -342,6 +342,10 @@ impl Taste {
         }
     }
 
+    fn unskip(&mut self, name: &str) {
+        self.skipped.remove(name);
+    }
+
     fn clear_skipped(&mut self) {
         self.skipped.clear();
     }
@@ -936,6 +940,20 @@ impl Pilot {
         Some(self.cuts[idx].clone())
     }
 
+    /// A cut for RANDOM: any of `cuts` but the one on air and the ones skipped
+    /// for good, each as likely as the next. Taste plays no part, and learns
+    /// nothing from it.
+    pub fn random_cut(&mut self, cuts: &[String], current: &str) -> Option<String> {
+        let open: Vec<&String> = cuts
+            .iter()
+            .filter(|name| !name.is_empty() && *name != current && !self.taste.skipped(name))
+            .collect();
+        if open.is_empty() {
+            return None;
+        }
+        Some(open[(self.rng.next_u64() % open.len() as u64) as usize].clone())
+    }
+
     /// Plan the co-pilot's cues: a scene change at every phrase boundary ahead
     /// of `beat` (up to [`COPILOT_HORIZON`] beats), and a cut on the same
     /// phrase every other phrase, cut off on the one between — a cut at each
@@ -1032,6 +1050,11 @@ impl Pilot {
         self.taste.skip(name);
     }
 
+    /// Taken off the skipped list: it may play again.
+    pub fn unskip(&mut self, name: &str) {
+        self.taste.unskip(name);
+    }
+
     /// The skipped list was cleared: those scenes may play again.
     pub fn unskip_all(&mut self) {
         self.taste.clear_skipped();
@@ -1062,6 +1085,30 @@ mod tests {
             scene: String::new(),
             cut: String::new(),
         }
+    }
+
+    #[test]
+    fn random_cut_leaves_the_one_on_air_and_the_skipped() {
+        let cuts: Vec<String> = ["", "a", "b", "c"].map(String::from).into();
+        let mut p = Pilot::new(&[], &cuts, 7);
+        p.skip_forever("c");
+        let mut seen = BTreeSet::new();
+        for _ in 0..200 {
+            seen.insert(p.random_cut(&cuts, "a").unwrap());
+        }
+        assert_eq!(seen, BTreeSet::from(["b".to_owned()]));
+        for _ in 0..200 {
+            seen.insert(p.random_cut(&cuts, "").unwrap());
+        }
+        assert_eq!(seen, BTreeSet::from(["a".to_owned(), "b".to_owned()]));
+        p.unskip("c");
+        for _ in 0..200 {
+            seen.insert(p.random_cut(&cuts, "").unwrap());
+        }
+        assert_eq!(seen.len(), 3);
+        // one cut, and it is on air: nothing to change to
+        assert_eq!(p.random_cut(&cuts[..2], "a"), None);
+        assert_eq!(p.random_cut(&[], ""), None);
     }
 
     #[test]

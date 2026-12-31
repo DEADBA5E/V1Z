@@ -881,13 +881,18 @@ impl Host {
                         },
                         false,
                     ),
-                    ("v1z.random", _) => stage.fire(
-                        tracker::Fired {
-                            action: CueAction::PresetRandom,
-                            transition: None,
-                        },
-                        false,
-                    ),
+                    // ! MIX's RANDOM deals a scene and a cut; a RANDOM cue on the grid, a scene.
+                    ("v1z.random", _) => {
+                        stage.fire(
+                            tracker::Fired {
+                                action: CueAction::PresetRandom,
+                                transition: None,
+                            },
+                            false,
+                        );
+                        let cuts = stage.model.cuts();
+                        stage.show.random_cut(&cuts);
+                    }
                     ("v1z.prev", _) => stage.show.act(hud::Action::PresetPrev),
                     ("v1z.blackout", _) => stage.fire(
                         tracker::Fired {
