@@ -1,0 +1,27 @@
+#!/bin/sh
+# v1z's validate (repo.json's scripts.validate; ctx terms/validate.md): the live site answers with
+# V1Z's index page and says what it is. The baseline already checks / answers 200 and revalidates;
+# these read the page's own words, as a person does. Each test is one line; exit 0 when all hold.
+site=${V1Z_URL:-http://v1z.ratchetswarm.io}
+tmp=${TMPDIR:-/tmp}/v1z-validate.$$
+trap 'rm -f "$tmp"' EXIT
+fail=0
+
+code=$(curl -sS -m 10 -o "$tmp" -w '%{http_code}' "$site/" 2>/dev/null) || code=000
+body=$(cat "$tmp" 2>/dev/null)
+
+case "$body" in
+  *"<h1>V1Z</h1>"*) ok=true ;;
+  *) ok=false; fail=1 ;;
+esac
+printf 'name="the index page names V1Z" ok=%s readout="GET %s/: %s" query="curl -sS %s/"\n' \
+  "$ok" "$site" "$code" "$site"
+
+case "$body" in
+  *"the DEADGUILD renderer"*) ok=true ;;
+  *) ok=false; fail=1 ;;
+esac
+printf 'name="the index page says what V1Z is" ok=%s readout="GET %s/: %s" query="curl -sS %s/"\n' \
+  "$ok" "$site" "$code" "$site"
+
+exit $fail
