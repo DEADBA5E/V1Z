@@ -4,7 +4,8 @@
 #
 # The engine crates (milkdrop, show, stage, v1z) build against vkd3d, whose
 # source hive/engine-deps.sh finds or makes once; they are compiled and tested
-# here too, so a change that breaks them never reaches main. The platform crates
+# here too, so a change that breaks them never reaches main (the desktop app,
+# v1z, where its system libraries are: the Mac). The platform crates
 # (android, apple, web, trackweb) are gated on their own hosts. rustfmt and clippy -D warnings
 # are not yet enforced here: the v1z tree is not formatted to them, and a
 # reformat is its own change, not a gate.
@@ -49,7 +50,13 @@ export CARGO_PROFILE_DEV_DEBUG=0
 PURE="autopilot dmx droid hud hudlayer mix prodjlink render scene scenes tracker whep"
 cargo test $(for c in $PURE; do printf " -p %s" "$c"; done)
 (cd backend && go vet ./... && go test ./...)
-ENGINE="milkdrop show stage v1z"
+ENGINE="milkdrop show stage"
+# ! v1z is the desktop app: on linux it links ALSA, which a build box may lack.
+if [ "$(uname -s)" != Linux ] || pkg-config --exists alsa 2>/dev/null; then
+  ENGINE="$ENGINE v1z"
+else
+  echo "gate: v1z (the desktop app) is not judged here: no ALSA development files"
+fi
 deps=$(sh hive/engine-deps.sh)
 eval "$deps"
 export VKD3D_STATIC=1
