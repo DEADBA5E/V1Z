@@ -66,7 +66,7 @@ cargo test $(for c in $ENGINE; do printf " -p %s" "$c"; done) --lib --bins'
 # missing ones from nix. flex and bison are only run the once the vkd3d source
 # is made.
 need=
-for t in cargo rustc go make cc flex bison git curl patch xz; do
+for t in cargo rustc go make cc clang flex bison git curl patch xz; do
   command -v "$t" >/dev/null 2>&1 || need="$need $t"
 done
 if [ -z "$need" ]; then
