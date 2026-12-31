@@ -911,8 +911,9 @@ fn body_ui(
     }
 }
 
-/// Colored columns mirrored around the lane's center: at most one rect per
-/// pixel along time, in buckets fixed to track time so they do not shimmer.
+/// The three bands mirrored around the lane's center, colored as DEADCA7
+/// colors them: at most one rect per band per pixel along time, in buckets
+/// fixed to track time so they do not shimmer.
 #[allow(clippy::too_many_arguments)]
 fn waveform(
     p: &Painter,
@@ -941,34 +942,36 @@ fn waveform(
     let bucket_ms = px_ms * (col_ms / px_ms).floor().max(1.0);
     let k0 = (first_ms / bucket_ms).floor().max(0.0) as usize;
     let k1 = ((last_ms.min(f64::from(model.duration_ms)) / bucket_ms).ceil()).max(0.0) as usize;
-    let loud = logic::loudest(columns);
+    let peaks = logic::band_peaks(columns);
+    let blue = logic::is_blue(columns);
     let mid = (c0 + c1) / 2.0;
     let half = (c1 - c0) / 2.0 - 3.0;
-    let mut mesh = Mesh::default();
+    // one mesh a band, the low at the back and the high in front
+    let mut meshes = [Mesh::default(), Mesh::default(), Mesh::default()];
     for k in k0..k1 {
         let a = ((k as f64 * bucket_ms / col_ms) as usize).min(n - 1);
         let b = (((k + 1) as f64 * bucket_ms / col_ms).ceil() as usize).clamp(a + 1, n);
-        let cols = &columns[a..b];
-        let Some(col) = cols.iter().max_by_key(|c| c[0].max(c[1]).max(c[2])) else {
-            continue;
-        };
-        let Some((height, [r, g, b])) = logic::column_look(*col, loud) else {
-            continue;
+        let heights = if blue {
+            [logic::blue_height(&columns[a..b], peaks), 0.0, 0.0]
+        } else {
+            logic::band_heights(&columns[a..b], peaks)
         };
         let start = k as f64 * bucket_ms;
         // what has played is dimmed
-        let color = if start + bucket_ms / 2.0 < pos {
-            Color32::from_rgb(r / 3, g / 3, b / 3)
-        } else {
-            Color32::from_rgb(r, g, b)
-        };
-        let h = (height * half).max(0.5);
-        mesh.add_colored_rect(
-            ax.span((to_t(start), to_t(start + bucket_ms)), (mid - h, mid + h)),
-            color,
-        );
+        let dim = if start + bucket_ms / 2.0 < pos { 3 } else { 1 };
+        let along = (to_t(start), to_t(start + bucket_ms));
+        for (band, mesh) in meshes.iter_mut().enumerate() {
+            if heights[band] <= 0.0 {
+                continue;
+            }
+            let [r, g, b] = logic::BAND_COLORS[band].map(|v| v / dim);
+            let h = (heights[band] * half).max(0.5);
+            mesh.add_colored_rect(ax.span(along, (mid - h, mid + h)), Color32::from_rgb(r, g, b));
+        }
     }
-    p.add(Shape::mesh(mesh));
+    for mesh in meshes {
+        p.add(Shape::mesh(mesh));
+    }
 }
 
 /// A faint line each beat, stronger each bar, strongest and numbered every 4 bars.

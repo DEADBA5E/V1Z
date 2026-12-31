@@ -162,6 +162,16 @@ fn db_analysis(c: &mut Client, device: u8, k: Key) -> (Analysis, io::Result<()>)
         Ok(())
     };
     let done = run();
+    // The three-band overview a CDJ-3000 draws, in place of the color one. A
+    // player or a track without it leaves what the color one gave.
+    if done.is_ok() {
+        let args = vec![rmst, track, four_cc("PWV6"), four_cc("2EX")];
+        if let Ok(b) = reply_blob(c.request(msg::ANLZ_TAG, args)) {
+            if let Some(w) = b.get(REPLY_LENGTH..).and_then(analysis::bands) {
+                a.waveform = w;
+            }
+        }
+    }
     (a, done)
 }
 
@@ -276,20 +286,40 @@ impl Resolver {
         if self.stopped() {
             return Err(io::Error::other("stopped"));
         }
+        // Three bands first (what a CDJ-3000 draws), else the color detail:
+        // each on a connection of its own, so one a player won't answer
+        // costs the other nothing.
+        type Parse = fn(&[u8]) -> Option<Vec<u8>>;
+        let asks: [(&str, &str, Parse); 2] = [
+            ("PWV7", "2EX", analysis::bands),
+            ("PWV5", "EXT", analysis::detail),
+        ];
+        let mut last = None;
+        for (tag, file, parse) in asks {
+            let found = self.detail_tag(k, addr, tag, file).map(|b| b.get(REPLY_LENGTH..).and_then(parse));
+            match found {
+                Ok(Some(d)) => return Ok((d, DETAIL_RATE)),
+                Ok(None) => {}
+                Err(e) => last = Some(e),
+            }
+            if self.stopped() {
+                break;
+            }
+        }
+        Err(last.unwrap_or_else(|| io::Error::other(format!("no detail waveform for {k}"))))
+    }
+
+    fn detail_tag(&self, k: Key, addr: Ipv4Addr, tag: &str, file: &str) -> io::Result<Vec<u8>> {
         let device = k.source;
         let mut c = Client::dial_with_stop(addr, device, TIMEOUT, self.tcp.as_ref(), Some(self.stop.clone()))?;
         c.set_deadline(Some(Instant::now() + DETAIL_TIMEOUT));
         let args = vec![
             Field::number(rmst(device, MENU_ANALYSIS, k.slot, TRACK_TYPE_AUDIO)),
             Field::number(k.track),
-            four_cc("PWV5"),
-            four_cc("EXT"),
+            four_cc(tag),
+            four_cc(file),
         ];
-        let b = reply_blob(c.request(msg::ANLZ_TAG, args))?;
-        let found = b.get(REPLY_LENGTH..).and_then(analysis::detail);
-        found
-            .map(|d| (d, DETAIL_RATE))
-            .ok_or_else(|| io::Error::other(format!("no detail waveform for {k}")))
+        reply_blob(c.request(msg::ANLZ_TAG, args))
     }
 
     fn artwork(&self, k: Key, addr: Ipv4Addr, file: &str, blob: Vec<u8>) -> (String, &'static str) {

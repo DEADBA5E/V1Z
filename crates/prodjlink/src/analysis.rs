@@ -45,7 +45,9 @@ pub struct Cue {
 pub struct Analysis {
     pub cues: Vec<Cue>,
     pub grid: Vec<GridBeat>,
-    /// Red, green and blue of each column, each up to 127.
+    /// Three bytes a column, each up to 127: the low, mid and high of a
+    /// three-band overview, else the red, green and blue of a color one
+    /// (rekordbox colors the bass red and the highs blue, so the same order).
     pub waveform: Vec<u8>,
 }
 
@@ -136,6 +138,29 @@ pub fn waveform(tag: &[u8]) -> Option<Vec<u8>> {
         }
         _ => {}
     }
+    (!out.is_empty()).then_some(out)
+}
+
+/// A three-band tag of an `ANLZ0000.2EX` (`PWV6` the overview, `PWV7` the
+/// detail at [`DETAIL_RATE`]; header included): the low, mid and high of each
+/// column, each up to 127. What a CDJ-3000 draws. Three bytes a column, in
+/// that order (checked against rekordbox's own files: the first byte moves
+/// with the red of `PWV5`, the last with its blue).
+pub fn bands(tag: &[u8]) -> Option<Vec<u8>> {
+    if tag.len() < SECTION_HEADER + 4 || !matches!(&tag[..4], b"PWV6" | b"PWV7") {
+        return None;
+    }
+    let (header, size) = (be32(tag, 4) as usize, be32(tag, 8) as usize);
+    if header < SECTION_HEADER + 4 || size < header || size > tag.len() || be32(tag, 12) != 3 {
+        return None;
+    }
+    let out: Vec<u8> = tag[header..size]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .flatten()
+        .map(|&v| v.min(LOUDEST as u8))
+        .collect();
     (!out.is_empty()).then_some(out)
 }
 
@@ -333,6 +358,25 @@ mod tests {
         assert_eq!(detail(&tag(b"PWV4", 24, &body)), None);
         assert_eq!(detail(&t[..t.len() - 4]), None);
         assert_eq!(detail(&tag(b"PWV5", 24, &[])), None);
+    }
+
+    #[test]
+    fn three_band_tags_are_low_mid_high_capped() {
+        let mut t = tag(b"PWV7", 24, &[1, 2, 3, 200, 5, 6, 9]);
+        t[12..16].copy_from_slice(&3u32.to_be_bytes());
+        assert_eq!(bands(&t).unwrap(), [1, 2, 3, 127, 5, 6]);
+        let mut t = tag(b"PWV6", 20, &[7, 8, 9]);
+        t[12..16].copy_from_slice(&3u32.to_be_bytes());
+        assert_eq!(bands(&t).unwrap(), [7, 8, 9]);
+        // not three bytes a column, another tag, nothing in it, a short one
+        assert_eq!(bands(&tag(b"PWV7", 24, &[1, 2, 3])), None);
+        let mut t = tag(b"PWV5", 24, &[1, 2, 3]);
+        t[12..16].copy_from_slice(&3u32.to_be_bytes());
+        assert_eq!(bands(&t), None);
+        let mut t = tag(b"PWV7", 24, &[]);
+        t[12..16].copy_from_slice(&3u32.to_be_bytes());
+        assert_eq!(bands(&t), None);
+        assert_eq!(bands(b"PWV7"), None);
     }
 
     #[test]

@@ -128,13 +128,15 @@ pub struct Track {
     /// Seconds.
     pub duration: u32,
     pub cues: Vec<Cue>,
-    /// Red, green and blue of each overview column, each up to 127: the bytes
+    /// Three bytes for each overview column, each up to 127: its low, mid and
+    /// high when the player has a three-band overview, else its red, green
+    /// and blue (the same order: rekordbox colors the bass red). The bytes
     /// L1NK serves at `/waveform/{hash}`.
     pub waveform: Vec<u8>,
     /// Beat times in ms, beat 1 first; empty if unavailable.
     pub grid: Vec<u32>,
-    /// The scrolling waveform in the encoding of `waveform`: red, green and
-    /// blue of each column, `detail_rate` columns for each second of track.
+    /// The scrolling waveform in the encoding of `waveform`: three bands of
+    /// each column, `detail_rate` columns for each second of track.
     /// It arrives after the rest of the track; empty until then and when the
     /// player has none.
     pub detail: Vec<u8>,

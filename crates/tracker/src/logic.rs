@@ -251,29 +251,43 @@ pub fn grid_from_beats(beats: &[u32]) -> Option<Grid> {
     })
 }
 
-/// The loudest channel value in a waveform (at least 1), the height scale.
-pub fn loudest(columns: &[[u8; 3]]) -> u8 {
+/// The colors of a waveform's three bands, low, mid and high, as DEADCA7
+/// draws them: blue, orange and near white, the low at the back.
+pub const BAND_COLORS: [[u8; 3]; 3] = [[46, 89, 242], [250, 158, 41], [242, 242, 242]];
+
+/// How tall each band may stand, of the lane's half height: DEADCA7's
+/// balance (127, 90 and 45 of 127). Highs run as tall as lows, and drawn
+/// white over them they wash the waveform out; held to a third they sit
+/// inside the mids and lows.
+pub const BAND_CEILINGS: [f32; 3] = [1.0, 90.0 / 127.0, 45.0 / 127.0];
+
+/// The tallest each band stands anywhere in the track, never 0.
+pub fn band_peaks(columns: &[[u8; 3]]) -> [u8; 3] {
     columns
         .iter()
-        .map(|c| c[0].max(c[1]).max(c[2]))
-        .max()
-        .unwrap_or(1)
-        .max(1)
+        .fold([1; 3], |p, c| [p[0].max(c[0]), p[1].max(c[1]), p[2].max(c[2])])
 }
 
-/// One waveform column as the web draws it: height is the strongest channel
-/// over the loudest in the track, color is the triple scaled so its strongest
-/// channel is 255. `None` for silence.
-pub fn column_look(col: [u8; 3], loudest: u8) -> Option<(f32, [u8; 3])> {
-    let top = col[0].max(col[1]).max(col[2]);
-    if top == 0 {
-        return None;
-    }
-    let shade = |v: u8| ((f32::from(v) / f32::from(top)) * 255.0).round() as u8;
-    Some((
-        f32::from(top) / f32::from(loudest.max(1)),
-        [shade(col[0]), shade(col[1]), shade(col[2])],
-    ))
+/// A stretch of columns as one bar: each band's tallest in the stretch, over
+/// its tallest in the track, under its ceiling. 0..1, low, mid and high.
+pub fn band_heights(columns: &[[u8; 3]], peaks: [u8; 3]) -> [f32; 3] {
+    std::array::from_fn(|band| {
+        let most = columns.iter().map(|c| c[band]).max().unwrap_or(0);
+        f32::from(most) / f32::from(peaks[band].max(1)) * BAND_CEILINGS[band]
+    })
+}
+
+/// A blue waveform (an old player's, one height a column, carried as a white
+/// level twice and then the height): drawn as the low band alone.
+pub fn is_blue(columns: &[[u8; 3]]) -> bool {
+    !columns.is_empty() && columns.iter().all(|c| c[0] == c[1])
+}
+
+/// A stretch of a blue waveform as one bar: its tallest height over the
+/// track's, 0..1.
+pub fn blue_height(columns: &[[u8; 3]], peaks: [u8; 3]) -> f32 {
+    let most = columns.iter().map(|c| c[2]).max().unwrap_or(0);
+    f32::from(most) / f32::from(peaks[2].max(1))
 }
 
 /// Default zoom: about 16 bars along a lane `len_pt` long.
@@ -484,13 +498,22 @@ mod tests {
     }
 
     #[test]
-    fn column_matches_the_web_waveform() {
-        assert_eq!(column_look([0, 0, 0], 200), None);
-        let (h, c) = column_look([100, 50, 25], 200).unwrap();
-        assert!((h - 0.5).abs() < 1e-6);
-        assert_eq!(c, [255, 128, 64]);
-        assert_eq!(loudest(&[[1, 2, 3], [9, 200, 4]]), 200);
-        assert_eq!(loudest(&[]), 1);
+    fn bands_stand_under_their_ceilings() {
+        let track = [[100, 40, 10], [50, 80, 20], [0, 0, 0]];
+        let peaks = band_peaks(&track);
+        assert_eq!(peaks, [100, 80, 20]);
+        assert_eq!(band_peaks(&[]), [1, 1, 1]);
+        // each band at its tallest stands at its ceiling
+        assert_eq!(band_heights(&track[..2], peaks), BAND_CEILINGS);
+        let [low, mid, high] = band_heights(&track[1..2], peaks);
+        assert_eq!((low, mid, high), (0.5, BAND_CEILINGS[1], BAND_CEILINGS[2]));
+        // silence, and no columns at all, draw nothing
+        assert_eq!(band_heights(&track[2..], peaks), [0.0; 3]);
+        assert_eq!(band_heights(&[], peaks), [0.0; 3]);
+        // an old player's blue waveform is one band, as tall as it was
+        let blue = [[10, 10, 127], [0, 0, 64]];
+        assert!(is_blue(&blue) && !is_blue(&track) && !is_blue(&[]));
+        assert_eq!(blue_height(&blue[1..], band_peaks(&blue)), 64.0 / 127.0);
     }
 
     #[test]
