@@ -574,7 +574,9 @@ pub fn into_library(path: &str, share: &str) -> io::Result<crate::library::Libra
 
 /// The same, from an already-opened database.
 pub fn into_library_with(db: &Database, share: &str) -> io::Result<crate::library::Library> {
-    use crate::library::{self, Library, Playlist, Track};
+    use crate::library::{self, DirSource, Library, Playlist, Track};
+    use std::path::PathBuf;
+    use std::sync::Arc;
 
     let tracks = db.tracks()?;
     let playlists = db.playlists()?;
@@ -590,13 +592,17 @@ pub fn into_library_with(db: &Database, share: &str) -> io::Result<crate::librar
     let mut beats = BTreeMap::new();
     let mut cues = BTreeMap::new();
     let mut waves = BTreeMap::new();
-    let mut files = BTreeMap::new();
+    let mut paths = BTreeMap::new();
+    let mut sizes = BTreeMap::new();
 
     for t in &tracks {
         let file_name = nfs_component(&file_base(&t.folder_path));
-        // The audio, served over NFS at its library path.
-        if let Ok(bytes) = std::fs::read(&t.folder_path) {
-            files.insert(library::nfs_path(&t.artist.name, &file_name), bytes);
+        // The audio, served over NFS at its library path, read from disk as
+        // a deck asks.
+        if let Ok(size) = std::fs::metadata(&t.folder_path).map(|m| m.len()) {
+            let path = library::nfs_path(&t.artist.name, &file_name);
+            paths.insert(path.clone(), PathBuf::from(&t.folder_path));
+            sizes.insert(path, size);
         }
         // The cover art, served over the dbserver.
         if let Some(bytes) = read_artwork(db, share, t) {
@@ -659,7 +665,8 @@ pub fn into_library_with(db: &Database, share: &str) -> io::Result<crate::librar
         beats,
         cues,
         waves,
-        files,
+        sizes,
+        Arc::new(DirSource::new(paths)),
     ))
 }
 

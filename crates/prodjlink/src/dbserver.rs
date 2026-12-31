@@ -440,7 +440,42 @@ impl Client {
         if port == 0xffff {
             return Err(io::Error::other("dbserver: server not ready"));
         }
-        let timeout = if stop_ref.is_some_and(|s| s.load(Ordering::Relaxed)) {
+        Client::dial_port_with_stop(host, port, device, timeout, tcp, stop)
+    }
+
+    /// Connect to a dbserver whose port is already known, and introduce
+    /// ourselves as `device`. A host that learned the port another way (a
+    /// test, a cached answer) skips the port query.
+    pub fn dial_port(
+        host: Ipv4Addr,
+        port: u16,
+        device: u8,
+        timeout: Duration,
+    ) -> io::Result<Client> {
+        Client::dial_port_with(host, port, device, timeout, None)
+    }
+
+    /// [`Client::dial_port`], its connections made by `tcp` when there is one.
+    pub fn dial_port_with(
+        host: Ipv4Addr,
+        port: u16,
+        device: u8,
+        timeout: Duration,
+        tcp: Option<&Tcp>,
+    ) -> io::Result<Client> {
+        Client::dial_port_with_stop(host, port, device, timeout, tcp, None)
+    }
+
+    /// [`Client::dial_port_with`], cut short once `stop` is set.
+    fn dial_port_with_stop(
+        host: Ipv4Addr,
+        port: u16,
+        device: u8,
+        timeout: Duration,
+        tcp: Option<&Tcp>,
+        stop: Option<Arc<AtomicBool>>,
+    ) -> io::Result<Client> {
+        let timeout = if stop.as_deref().is_some_and(|s| s.load(Ordering::Relaxed)) {
             STOP_TIMEOUT
         } else {
             timeout

@@ -67,7 +67,7 @@ pub mod tags;
 pub mod write;
 
 pub use analysis::Cue;
-pub use library::{AudioSource, Library};
+pub use library::{DirSource, FileSource, Library, MemorySource};
 pub use link::{Config, Joined, Link, Packet, Tcp, Udp, WriteError};
 pub use load::TrackKey;
 pub use nfsd::{Export, Server as NfsServer};

@@ -261,12 +261,12 @@ fn discovery_loop(listener: TcpListener, db_port: u16, stop: Arc<AtomicBool>) {
 mod tests {
     use super::*;
     use crate::cdb;
-    use crate::library::AudioSource;
+    use crate::library::MemorySource;
 
     fn library() -> Library {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fixture.cdb");
         let catalog = cdb::Catalog::open(std::path::Path::new(path)).unwrap();
-        Library::from_catalog("fixture", &catalog, &AudioSource::None).unwrap()
+        Library::from_catalog("fixture", &catalog, Arc::new(MemorySource::empty())).unwrap()
     }
 
     #[test]

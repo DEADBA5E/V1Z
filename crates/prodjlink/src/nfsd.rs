@@ -36,6 +36,7 @@ const PROC_STATFS: u32 = 17;
 
 // Status codes.
 const OK: u32 = 0;
+const IO: u32 = 5;
 const NO_ENT: u32 = 2;
 const NOT_DIR: u32 = 20;
 const IS_DIR: u32 = 21;
@@ -102,22 +103,21 @@ impl Export {
     }
 
     /// The file or directory attributes at `path`, or `None` when it is not
-    /// in the export.
+    /// in the export. A file's size is the library's, known without a read.
     pub fn attributes(&self, path: &str) -> Option<(bool, u64)> {
         if self.dirs.contains(path) {
             return Some((true, BLOCK_SIZE as u64));
         }
         self.library
-            .file(&library_key(path))
-            .map(|b| (false, b.len() as u64))
+            .size(&library_key(path))
+            .map(|size| (false, size))
     }
 
-    /// A slice of a file, `count` bytes from `offset`.
-    pub fn read(&self, path: &str, offset: u64, count: usize) -> Option<Vec<u8>> {
-        let data = self.library.file(&library_key(path))?;
-        let start = (offset as usize).min(data.len());
-        let end = (start + count).min(data.len());
-        Some(data[start..end].to_vec())
+    /// A slice of a file, `count` bytes from `offset`, asked of the library's
+    /// source. An error is the source's: the deck sees that read fail, and
+    /// the server keeps answering.
+    pub fn read(&self, path: &str, offset: u64, count: usize) -> io::Result<Vec<u8>> {
+        self.library.read(&library_key(path), offset, count)
     }
 
     /// The entries of a directory, in name order.
@@ -258,7 +258,12 @@ fn nfs_dispatch(proc_: u32, args: &[u8], export: &Export) -> Option<Vec<u8>> {
                 return Some(status(IS_DIR));
             }
             let want = count.min(MAX_READ);
-            let data = export.read(path, offset, want)?;
+            // A source that fails mid-read is an I/O error for that one read,
+            // never a dead server: the next request is answered as ever.
+            let data = match export.read(path, offset, want) {
+                Ok(data) => data,
+                Err(_) => return Some(status(IO)),
+            };
             let mut e = Encoder::default();
             e.uint32(&[OK]);
             e.b.extend(fattr(TYPE_REG, size, export.file_id(path)));
@@ -503,17 +508,20 @@ fn run(
 mod tests {
     use super::*;
     use crate::cdb;
-    use crate::library::{AudioSource, Library};
+    use crate::library::{Library, MemorySource};
 
     fn library() -> Arc<Library> {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fixture.cdb");
         let catalog = cdb::Catalog::open(std::path::Path::new(path)).unwrap();
         let mut audio = BTreeMap::new();
         audio.insert(
-            "Various Artists/The WIRED CD _ Rip. Sample. Mash. Share/12 - The Rapture - Sister Saviour (Blackstrobe Remix).mp3".to_string(),
+            "/Contents/Various Artists/12 - The Rapture - Sister Saviour (Blackstrobe Remix).mp3"
+                .to_string(),
             b"ID3 fake audio bytes".to_vec(),
         );
-        Arc::new(Library::from_catalog("fixture", &catalog, &AudioSource::Memory(audio)).unwrap())
+        Arc::new(
+            Library::from_catalog("fixture", &catalog, Arc::new(MemorySource::new(audio))).unwrap(),
+        )
     }
 
     #[test]

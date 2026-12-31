@@ -10,7 +10,9 @@
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::cdb;
 use crate::dbserver::{kind, msg, Field, Message};
@@ -121,16 +123,121 @@ pub enum Reply {
     Unknown,
 }
 
-/// Where the audio files of a catalog come from.
+/// A source of a library's file bytes, asked for as a deck reads them over
+/// NFS. The library calls it with an NFS path, an offset and a length, and it
+/// returns that range of bytes or an I/O error the deck sees for that one
+/// read. It may block (a fetch from the network, a slow disk), so the host
+/// decides how slow is too slow; a size is always known without a read.
+pub trait FileSource: Send + Sync {
+    /// The size of the file served at `path`, or `None` when this source does
+    /// not hold it. Asked without reading the file.
+    fn size(&self, path: &str) -> Option<u64>;
+
+    /// `length` bytes from `offset` of the file served at `path`, or an I/O
+    /// error for that one read. The path is the library's NFS path, with its
+    /// leading slash (`/Contents/…`).
+    fn read(&self, path: &str, offset: u64, length: usize) -> io::Result<Vec<u8>>;
+}
+
+/// A [`FileSource`] whose files are already in memory: a catalog whose blobs
+/// were read whole, or a host that keeps a booth's worth cached.
 #[derive(Debug, Clone, Default)]
-pub enum AudioSource {
-    /// No audio served (a catalog that only embeds analysis and artwork).
-    #[default]
-    None,
-    /// Audio files under this directory, by their `file_path`.
-    Dir(PathBuf),
-    /// Audio bytes by `file_path`, for a catalog whose files are in memory.
-    Memory(BTreeMap<String, Vec<u8>>),
+pub struct MemorySource {
+    files: BTreeMap<String, Vec<u8>>,
+}
+
+impl MemorySource {
+    /// A source over these bytes, keyed by the library's NFS path.
+    pub fn new(files: BTreeMap<String, Vec<u8>>) -> MemorySource {
+        MemorySource { files }
+    }
+
+    /// A source that holds no files.
+    pub fn empty() -> MemorySource {
+        MemorySource::default()
+    }
+}
+
+impl FileSource for MemorySource {
+    fn size(&self, path: &str) -> Option<u64> {
+        self.files.get(path).map(|b| b.len() as u64)
+    }
+
+    fn read(&self, path: &str, offset: u64, length: usize) -> io::Result<Vec<u8>> {
+        let data = self
+            .files
+            .get(path)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no file for {path}"))?;
+        let start = (offset as usize).min(data.len());
+        let end = (start + length).min(data.len());
+        Ok(data[start..end].to_vec())
+    }
+}
+
+/// A [`FileSource`] that reads each file from disk as a deck asks: the
+/// library's NFS path mapped to the file on disk. Sizes come from the file's
+/// metadata, never from reading it.
+#[derive(Debug, Clone, Default)]
+pub struct DirSource {
+    files: BTreeMap<String, PathBuf>,
+}
+
+impl DirSource {
+    /// A source over these files, keyed by the library's NFS path.
+    pub fn new(files: BTreeMap<String, PathBuf>) -> DirSource {
+        DirSource { files }
+    }
+
+    /// A source that holds no files.
+    pub fn empty() -> DirSource {
+        DirSource::default()
+    }
+
+    /// Add a file, at the NFS path it is served under.
+    pub fn insert(&mut self, path: impl Into<String>, file: impl Into<PathBuf>) {
+        self.files.insert(path.into(), file.into());
+    }
+
+    /// The directory source for a catalog whose audio sits under `root`,
+    /// keyed by the NFS path each track is served at.
+    pub fn for_catalog(catalog: &cdb::Catalog, root: &Path) -> DirSource {
+        let mut files = BTreeMap::new();
+        if let Ok(tracks) = catalog.tracks() {
+            for t in &tracks {
+                files.insert(
+                    nfs_path(&t.artist, &nfs_component(&t.file_name)),
+                    root.join(&t.file_path),
+                );
+            }
+        }
+        DirSource::new(files)
+    }
+}
+
+impl FileSource for DirSource {
+    fn size(&self, path: &str) -> Option<u64> {
+        let file = self.files.get(path)?;
+        std::fs::metadata(file).map(|m| m.len()).ok()
+    }
+
+    fn read(&self, path: &str, offset: u64, length: usize) -> io::Result<Vec<u8>> {
+        let file = self
+            .files
+            .get(path)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no file for {path}"))?;
+        let f = std::fs::File::open(file)?;
+        let mut buf = vec![0u8; length];
+        let n = read_at(&f, &mut buf, offset)?;
+        buf.truncate(n);
+        Ok(buf)
+    }
+}
+
+/// A read at an offset that does not move the file's cursor, so one file may
+/// serve reads from several threads at once.
+fn read_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    use std::os::unix::fs::FileExt;
+    file.read_at(buf, offset)
 }
 
 // MARK: - the library
@@ -146,25 +253,48 @@ pub struct Library {
     beats: BTreeMap<u32, Vec<Beat>>,
     cues: BTreeMap<u32, Vec<Cue>>,
     waves: BTreeMap<u32, Wave>,
-    files: BTreeMap<String, Vec<u8>>,
+    /// Every NFS path this library serves, with its size. The sizes are
+    /// known up front (a catalog's own, or a source's metadata), so a deck
+    /// asks for them without a read.
+    sizes: BTreeMap<String, u64>,
+    /// Small blobs served whole from memory (a catalog's embedded exports
+    /// and artwork), ahead of the source.
+    embedded: BTreeMap<String, Vec<u8>>,
+    /// The bytes of everything else, asked for as a deck reads them.
+    source: Arc<dyn FileSource>,
 }
 
 impl Library {
     /// Open a `.cdb` from a path and build the model, named as the catalog
-    /// names itself.
-    pub fn open_cdb(path: &std::path::Path, audio: &AudioSource) -> cdb::Result<Library> {
+    /// names itself. Its audio is served from `audio_dir` when one is given
+    /// (the directory its tracks' `file_path`s sit under); a catalog whose
+    /// audio is fetched another way uses [`Library::open_cdb_with`].
+    pub fn open_cdb(path: &Path, audio_dir: Option<&Path>) -> cdb::Result<Library> {
+        let catalog = cdb::Catalog::open(path)?;
+        let source: Arc<dyn FileSource> = match audio_dir {
+            Some(dir) => Arc::new(DirSource::for_catalog(&catalog, dir)),
+            None => Arc::new(MemorySource::empty()),
+        };
+        Library::open_cdb_with(path, source)
+    }
+
+    /// Open a `.cdb` from a path with the audio supplied by a source the
+    /// host owns (a fetch, a cache). The source is keyed by the NFS path
+    /// each track is served at, which [`Library::nfs_path`] names.
+    pub fn open_cdb_with(path: &Path, source: Arc<dyn FileSource>) -> cdb::Result<Library> {
         let catalog = cdb::Catalog::open(path)?;
         let name = catalog.name()?;
-        Library::from_catalog(&name, &catalog, audio)
+        Library::from_catalog(&name, &catalog, source)
     }
 
     /// Build the model from a catalog. Track and playlist u32 ids are
     /// assigned deterministically (FNV-1a of the uuid, collision-resolved),
-    /// so the same catalog always yields the same ids.
+    /// so the same catalog always yields the same ids. `source` supplies
+    /// the audio bytes as a deck reads them.
     pub fn from_catalog(
         name: &str,
         catalog: &cdb::Catalog,
-        audio: &AudioSource,
+        source: Arc<dyn FileSource>,
     ) -> cdb::Result<Library> {
         let cdb_tracks = catalog.tracks()?;
         let cdb_playlists = catalog.playlists()?;
@@ -239,7 +369,9 @@ impl Library {
             beats: BTreeMap::new(),
             cues: BTreeMap::new(),
             waves: BTreeMap::new(),
-            files: BTreeMap::new(),
+            sizes: BTreeMap::new(),
+            embedded: BTreeMap::new(),
+            source,
         };
 
         for t in &cdb_tracks {
@@ -275,22 +407,19 @@ impl Library {
                     library.waves.insert(id, wave);
                 }
             }
-            // The audio file, when a source names it.
-            let bytes = match audio {
-                AudioSource::None => None,
-                AudioSource::Dir(root) => std::fs::read(root.join(&t.file_path)).ok(),
-                AudioSource::Memory(map) => map.get(&t.file_path).cloned(),
-            };
-            if let Some(bytes) = bytes {
-                let path = nfs_path(&library.by_id[&id].artist, &library.by_id[&id].file_name);
-                library.files.insert(path, bytes);
+            // The audio file's size, from the source, without reading it.
+            let path = nfs_path(&library.by_id[&id].artist, &library.by_id[&id].file_name);
+            if let Some(size) = library.source.size(&path) {
+                library.sizes.insert(path, size);
             }
         }
 
         // The embedded files (rekordbox exports, ANLZ, artwork) are the NFS
-        // tree's own files.
+        // tree's own files, held in memory: they are a catalog's own small
+        // blobs, not the audio a deck streams.
         for (path, data) in catalog.embedded_files()? {
-            library.files.entry(path).or_insert(data);
+            library.sizes.entry(path.clone()).or_insert(data.len() as u64);
+            library.embedded.insert(path, data);
         }
 
         Ok(library)
@@ -301,6 +430,11 @@ impl Library {
     /// assignment and file reading. The tracks, playlists, artwork, analysis
     /// and files go straight in — the same shape [`Library::from_catalog`]
     /// builds from a `.cdb`.
+    /// Build the model from already-read parts: a folder or rekordbox USB
+    /// export assembled by [`crate::source`], which owns its own id
+    /// assignment and file reading. The tracks, playlists, artwork and
+    /// analysis go straight in; `sizes` and `source` serve the files, the
+    /// same shape [`Library::from_catalog`] builds from a `.cdb`.
     #[allow(clippy::too_many_arguments)]
     pub fn from_tracks(
         name: &str,
@@ -310,7 +444,8 @@ impl Library {
         beats: BTreeMap<u32, Vec<Beat>>,
         cues: BTreeMap<u32, Vec<Cue>>,
         waves: BTreeMap<u32, Wave>,
-        files: BTreeMap<String, Vec<u8>>,
+        sizes: BTreeMap<String, u64>,
+        source: Arc<dyn FileSource>,
     ) -> Library {
         Library {
             name: name.to_string(),
@@ -321,7 +456,9 @@ impl Library {
             beats,
             cues,
             waves,
-            files,
+            sizes,
+            embedded: BTreeMap::new(),
+            source,
         }
     }
 
@@ -365,14 +502,26 @@ impl Library {
             .unwrap_or_default()
     }
 
-    /// The bytes at an NFS path (audio, artwork, ANLZ, the exports).
-    pub fn file(&self, nfs_path: &str) -> Option<&[u8]> {
-        self.files.get(nfs_path).map(Vec::as_slice)
+    /// The bytes at an NFS path, asked for as a deck reads them. Embedded
+    /// blobs come from memory; everything else from the source, which may
+    /// block.
+    pub fn read(&self, nfs_path: &str, offset: u64, length: usize) -> io::Result<Vec<u8>> {
+        if let Some(data) = self.embedded.get(nfs_path) {
+            let start = (offset as usize).min(data.len());
+            let end = (start + length).min(data.len());
+            return Ok(data[start..end].to_vec());
+        }
+        self.source.read(nfs_path, offset, length)
+    }
+
+    /// The size of a file at an NFS path, without reading it.
+    pub fn size(&self, nfs_path: &str) -> Option<u64> {
+        self.sizes.get(nfs_path).copied()
     }
 
     /// Every NFS path this library serves, with its size.
     pub fn files(&self) -> impl Iterator<Item = (&str, u64)> {
-        self.files.iter().map(|(p, b)| (p.as_str(), b.len() as u64))
+        self.sizes.iter().map(|(p, s)| (p.as_str(), *s))
     }
 }
 
@@ -2111,7 +2260,7 @@ mod tests {
     fn fixture() -> Library {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fixture.cdb");
         let catalog = cdb::Catalog::open(std::path::Path::new(path)).unwrap();
-        Library::from_catalog("fixture", &catalog, &AudioSource::None).unwrap()
+        Library::from_catalog("fixture", &catalog, Arc::new(MemorySource::empty())).unwrap()
     }
 
     fn req(kind: u16, args: &[u32]) -> Message {
@@ -2304,6 +2453,34 @@ mod tests {
     fn an_unknown_request_is_unknown() {
         let lib = fixture();
         assert_eq!(lib.handle(&req(0x9999, &[0])), Reply::Unknown);
+    }
+
+    #[test]
+    fn memory_and_dir_sources_serve_ranges_without_reading_whole_files() {
+        let mut memory = BTreeMap::new();
+        memory.insert("/a.mp3".to_string(), b"0123456789".to_vec());
+        let mem = MemorySource::new(memory);
+        assert_eq!(mem.size("/a.mp3"), Some(10));
+        assert_eq!(mem.read("/a.mp3", 3, 4).unwrap(), b"3456");
+        assert!(mem.read("/missing", 0, 1).is_err());
+
+        // A directory source reports its size from metadata and reads a
+        // range from disk.
+        let file = std::env::temp_dir().join(format!(
+            "prodjlink-dir-source-{}-{:x}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(&file, b"0123456789").unwrap();
+        let mut paths = BTreeMap::new();
+        paths.insert("/a.mp3".to_string(), file.clone());
+        let dirsrc = DirSource::new(paths);
+        assert_eq!(dirsrc.size("/a.mp3"), Some(10));
+        assert_eq!(dirsrc.read("/a.mp3", 2, 5).unwrap(), b"23456");
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]

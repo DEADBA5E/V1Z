@@ -10,10 +10,11 @@
 pub mod anlz;
 pub mod xml;
 
-use crate::library::{nfs_path, Beat, Cue, Library, Playlist, Track, Wave};
+use crate::library::{nfs_path, Beat, Cue, DirSource, Library, Playlist, Track, Wave};
 use crate::tags;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The audio file kinds a folder scan lists.
 const AUDIO_EXTENSIONS: [&str; 8] = ["mp3", "m4a", "aac", "flac", "wav", "aiff", "aif", "ogg"];
@@ -51,7 +52,8 @@ pub fn folder(root: &Path) -> std::io::Result<Library> {
     walk_dir(root, &mut walk)?;
     walk.sort();
     let mut tracks = Vec::new();
-    let mut files = BTreeMap::new();
+    let mut paths = BTreeMap::new();
+    let mut sizes = BTreeMap::new();
     let mut artwork = BTreeMap::new();
     for (i, audio) in walk.into_iter().enumerate() {
         let id = i as u32 + 1;
@@ -64,7 +66,6 @@ pub fn folder(root: &Path) -> std::io::Result<Library> {
         if let Ok(bytes) = std::fs::read(&audio) {
             meta = tags::meta(&mut &bytes[..]).unwrap_or_default();
             art = tags::artwork(&mut &bytes[..]).ok().flatten();
-            files.insert(nfs_path(&meta.artist, &file_name), bytes);
         }
         if meta.title.is_empty() {
             meta.title = audio
@@ -75,6 +76,9 @@ pub fn folder(root: &Path) -> std::io::Result<Library> {
             artwork.insert(id, ("image/jpeg".to_string(), a));
         }
         let artist = meta.artist.clone();
+        let path = nfs_path(&artist, &file_name);
+        paths.insert(path.clone(), audio.clone());
+        sizes.insert(path, size);
         tracks.push(Track {
             id,
             title: meta.title,
@@ -107,7 +111,8 @@ pub fn folder(root: &Path) -> std::io::Result<Library> {
         BTreeMap::new(),
         BTreeMap::new(),
         BTreeMap::new(),
-        files,
+        sizes,
+        Arc::new(DirSource::new(paths)),
     ))
 }
 
@@ -120,7 +125,8 @@ pub fn usb(pioneer: &Path) -> std::io::Result<Library> {
     let xml = std::fs::read_to_string(&xml_path)?;
     let drive = pioneer.parent().unwrap_or(pioneer);
     let mut tracks = Vec::new();
-    let mut files = BTreeMap::new();
+    let mut paths = BTreeMap::new();
+    let mut sizes = BTreeMap::new();
     let mut artwork = BTreeMap::new();
     let mut beats = BTreeMap::new();
     let mut cues = BTreeMap::new();
@@ -137,15 +143,19 @@ pub fn usb(pioneer: &Path) -> std::io::Result<Library> {
         let file_name = content.rsplit('/').next().unwrap_or(&content).to_string();
         let artist = e.attr("Artist").unwrap_or_default().to_string();
         let audio_fs = drive.join(content.trim_start_matches('/'));
-        let size = std::fs::metadata(&audio_fs).map(|m| m.len()).unwrap_or(0);
+        let audio_size = std::fs::metadata(&audio_fs).map(|m| m.len()).ok();
         if let Ok(bytes) = std::fs::read(&audio_fs) {
-            files.insert(nfs_path(&artist, &file_name), bytes.clone());
             if let Ok(Some(a)) = tags::artwork(&mut &bytes[..]) {
                 artwork.insert(id, ("image/jpeg".to_string(), a));
             }
         }
+        let path = nfs_path(&artist, &file_name);
+        if let Some(size) = audio_size {
+            paths.insert(path.clone(), audio_fs.clone());
+            sizes.insert(path, size);
+        }
         read_analysis(
-            pioneer, &content, id, &mut beats, &mut cues, &mut waves, &mut files,
+            pioneer, &content, id, &mut beats, &mut cues, &mut waves, &mut paths, &mut sizes,
         );
         tracks.push(Track {
             id,
@@ -169,7 +179,7 @@ pub fn usb(pioneer: &Path) -> std::io::Result<Library> {
             color: 0,
             file_name: file_name.clone(),
             file_ext: extension_of(&file_name),
-            file_size: size,
+            file_size: audio_size.unwrap_or(0),
             bitrate: 0,
             date_added: String::new(),
             remixer: String::new(),
@@ -177,9 +187,12 @@ pub fn usb(pioneer: &Path) -> std::io::Result<Library> {
         });
     }
     let playlists = vec![all_tracks_playlist(&tracks)];
-    files
-        .entry("/PIONEER/rekordbox.xml".to_string())
-        .or_insert_with(|| xml.into_bytes());
+    // rekordbox.xml, served over NFS at its export path.
+    if let Ok(size) = std::fs::metadata(&xml_path).map(|m| m.len()) {
+        let path = "/PIONEER/rekordbox.xml".to_string();
+        paths.insert(path.clone(), xml_path.clone());
+        sizes.insert(path, size);
+    }
     Ok(Library::from_tracks(
         "rekordbox",
         tracks,
@@ -188,7 +201,8 @@ pub fn usb(pioneer: &Path) -> std::io::Result<Library> {
         beats,
         cues,
         waves,
-        files,
+        sizes,
+        Arc::new(DirSource::new(paths)),
     ))
 }
 
@@ -224,7 +238,8 @@ fn is_audio(path: &Path) -> bool {
 }
 
 /// Read the three analysis files (`.DAT`, `.EXT`, `.2EX`) for a track into
-/// its grid, cues and waveform, and into the NFS tree at their export paths.
+/// its grid, cues and waveform, and into the NFS tree at their export paths
+/// (their bytes stay on disk, served by the [`DirSource`]).
 fn read_analysis(
     pioneer: &Path,
     content: &str,
@@ -232,7 +247,8 @@ fn read_analysis(
     beats: &mut BTreeMap<u32, Vec<Beat>>,
     cues: &mut BTreeMap<u32, Vec<Cue>>,
     waves: &mut BTreeMap<u32, Wave>,
-    files: &mut BTreeMap<String, Vec<u8>>,
+    paths: &mut BTreeMap<String, PathBuf>,
+    sizes: &mut BTreeMap<String, u64>,
 ) {
     let dir = anlz::usbanlz_directory(content);
     let rel = dir
@@ -248,9 +264,9 @@ fn read_analysis(
         let Ok(data) = std::fs::read(&path) else {
             continue;
         };
-        files
-            .entry(format!("{dir}/{name}"))
-            .or_insert_with(|| data.clone());
+        let nfs = format!("{dir}/{name}");
+        paths.insert(nfs.clone(), path.clone());
+        sizes.insert(nfs, data.len() as u64);
         let Ok(f) = anlz::read_with_extension(&data, extension) else {
             continue;
         };
@@ -294,9 +310,9 @@ mod tests {
         assert!(lib.wave(1).is_some());
         // The audio and analysis are in the NFS tree at their export paths.
         assert!(lib
-            .file("/Contents/Leo Leonski, Shoao/12A - 125 - Leo Leonski, Shoao - Acid Gato .aiff")
-            .is_none()); // no audio bytes in the fixture
-        assert!(lib.file("/PIONEER/rekordbox.xml").is_some());
+            .size("/Contents/Leo Leonski, Shoao/12A - 125 - Leo Leonski, Shoao - Acid Gato .aiff")
+            .is_none()); // no audio file in the fixture
+        assert!(lib.size("/PIONEER/rekordbox.xml").is_some());
         // The second track has no analysis files.
         let t2 = lib.track(2).unwrap();
         assert_eq!(t2.title, "Windowlicker");
@@ -315,7 +331,7 @@ mod tests {
         assert_eq!(lib.track(1).unwrap().title, "a");
         assert_eq!(lib.track(2).unwrap().file_name, "c.wav");
         // The audio is served at /Contents/{artist}/{file}.
-        assert!(lib.file("/Contents/Unknown Artist/a.mp3").is_some());
+        assert!(lib.size("/Contents/Unknown Artist/a.mp3").is_some());
     }
 
     struct TempDir(PathBuf);
