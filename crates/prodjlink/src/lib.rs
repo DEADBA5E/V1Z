@@ -44,6 +44,7 @@ pub mod analysis;
 pub mod announce;
 mod cache;
 pub mod cdb;
+pub mod clock;
 pub mod dbserver;
 pub mod fader;
 mod json;
