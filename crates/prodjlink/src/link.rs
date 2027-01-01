@@ -143,8 +143,126 @@ pub struct Joined {
     pub number: Option<u8>,
 }
 
+/// What the system did with the last packet this link sent to the network's
+/// broadcast address: a claim, a keep-alive or a status.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Announce {
+    /// Nothing has been sent to the broadcast address yet.
+    #[default]
+    Unsent,
+    /// The system took the last one, and this many in a row before it.
+    Going { packets: u64 },
+    /// The system refused the last one.
+    Refused(Refusal),
+}
+
+/// A send the system refused: its errno where it gave one, and its words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub errno: Option<i32>,
+    pub words: String,
+}
+
+impl Refusal {
+    pub fn of(e: &io::Error) -> Refusal {
+        let words = e.to_string();
+        let words = words.split(" (os error").next().unwrap_or_default().to_string();
+        Refusal { errno: e.raw_os_error(), words }
+    }
+}
+
+impl Refusal {
+    /// The errno's name, when it is one a send fails with.
+    pub fn name(&self) -> Option<&'static str> {
+        self.errno.and_then(errno_name)
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match (self.errno, self.name()) {
+            (Some(n), Some(name)) => write!(f, "{name} (errno {n})"),
+            (Some(n), None) => write!(f, "errno {n}: {}", self.words),
+            (None, _) => write!(f, "{}", self.words),
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+const ERRNO_NAMES: [(i32, &str); 9] = [
+    (1, "EPERM"),
+    (13, "EACCES"),
+    (40, "EMSGSIZE"),
+    (49, "EADDRNOTAVAIL"),
+    (50, "ENETDOWN"),
+    (51, "ENETUNREACH"),
+    (55, "ENOBUFS"),
+    (64, "EHOSTDOWN"),
+    (65, "EHOSTUNREACH"),
+];
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+const ERRNO_NAMES: [(i32, &str); 9] = [
+    (1, "EPERM"),
+    (13, "EACCES"),
+    (90, "EMSGSIZE"),
+    (99, "EADDRNOTAVAIL"),
+    (100, "ENETDOWN"),
+    (101, "ENETUNREACH"),
+    (105, "ENOBUFS"),
+    (112, "EHOSTDOWN"),
+    (113, "EHOSTUNREACH"),
+];
+
+/// The name of an errno a send can fail with, as this system numbers them.
+pub fn errno_name(errno: i32) -> Option<&'static str> {
+    ERRNO_NAMES.iter().find(|(n, _)| *n == errno).map(|(_, name)| *name)
+}
+
+impl Announce {
+    /// Take in the outcome of one more send. `Some` is what to say: only a
+    /// change is said, so ten refusals a second are one line.
+    fn took(&mut self, sent: io::Result<usize>, to: Ipv4Addr) -> Option<String> {
+        match sent {
+            Ok(_) => {
+                let was_refused = matches!(self, Announce::Refused(_));
+                let packets = match self {
+                    Announce::Going { packets } => *packets + 1,
+                    _ => 1,
+                };
+                *self = Announce::Going { packets };
+                was_refused.then(|| format!("the announce to {to} is going out again"))
+            }
+            Err(e) if quiet(&e) => None,
+            Err(e) => {
+                let refusal = Refusal::of(&e);
+                if matches!(self, Announce::Refused(r) if *r == refusal) {
+                    return None;
+                }
+                let say = format!(
+                    "the system refused the announce to {to}: {refusal}; no player hears this device"
+                );
+                *self = Announce::Refused(refusal);
+                Some(say)
+            }
+        }
+    }
+
+    /// The report's lines for a device announcing to `to`: short ones, a
+    /// phone's drawer does not wrap them.
+    pub fn lines(&self, to: Ipv4Addr) -> Vec<String> {
+        let mut out = vec![format!("  announcing to {to}")];
+        match self {
+            Announce::Unsent => {}
+            Announce::Going { .. } => out.push("  going out".into()),
+            Announce::Refused(r) => out.push(format!("  REFUSED: {r}")),
+        }
+        out
+    }
+}
+
 struct Shared {
     cfg: Config,
+    announced: Mutex<Announce>,
     /// Bumped whenever the number is given up, so its announcer stops.
     generation: AtomicU64,
     identity: Mutex<Option<Identity>>,
@@ -329,8 +447,21 @@ impl Shared {
     /// Send an announce or status packet to the network's broadcast and, in
     /// directed mode, to each known deck address too.
     fn announce_to(&self, packet: &[u8], broadcast: Ipv4Addr, port: u16) {
+        self.announce_from(self.send.as_ref(), packet, broadcast, port);
+    }
+
+    /// The same from `out`; what the system did with the broadcast is kept
+    /// for [`Link::announce`], and said when it changes.
+    fn announce_from(&self, out: Option<&UdpSocket>, packet: &[u8], broadcast: Ipv4Addr, port: u16) {
+        let Some(out) = out else { return };
         for to in destinations(broadcast, &self.cfg.targets) {
-            self.send_to(packet, to, port);
+            let sent = out.send_to(packet, SocketAddrV4::new(to, port));
+            if to == broadcast {
+                let say = lock(&self.announced).took(sent, to);
+                if let Some(say) = say {
+                    (self.trace)(&say);
+                }
+            }
         }
     }
 
@@ -704,6 +835,7 @@ fn passive(shared: &Arc<Shared>, socket: &UdpSocket) {
 /// number until the link stops or the address moves.
 fn join(shared: &Arc<Shared>, socket: &UdpSocket, announcers: &mut Vec<JoinHandle<()>>) {
     *lock(&shared.joined) = Joined::default();
+    *lock(&shared.announced) = Announce::default();
     // A serving device on a known network joins at once, without waiting to
     // hear a player; a reader waits to hear one to learn the network.
     let (player, addr, broadcast) = match (shared.cfg.local, shared.cfg.broadcast) {
@@ -907,14 +1039,8 @@ fn keep_alive(shared: Arc<Shared>, id: Identity, broadcast: Ipv4Addr, generation
     } else {
         shared.send.as_ref()
     };
-    let targets = shared.cfg.targets.clone();
-    let send = |packet: &[u8]| {
-        if let Some(out) = out {
-            for to in destinations(broadcast, &targets) {
-                let _ = out.send_to(packet, SocketAddrV4::new(to, shared.ports.announce));
-            }
-        }
-    };
+    let send =
+        |packet: &[u8]| shared.announce_from(out, packet, broadcast, shared.ports.announce);
     let (claims, wait) = if id.rekordbox() {
         (6, ms(200))
     } else {
@@ -1098,6 +1224,7 @@ impl Link {
             joined: Mutex::new(Joined::default()),
             resolver,
             cfg,
+            announced: Mutex::new(Announce::default()),
             seen: Mutex::new(BTreeMap::new()),
             announce: bound.as_ref().map(|(a, _, _)| a.try_clone()).transpose()?,
             send: bound.as_ref().map(|(_, _, s)| s.try_clone()).transpose()?,
@@ -1150,10 +1277,16 @@ impl Link {
             _ => "  waiting to hear a player".to_string(),
         });
         if let Some(b) = j.broadcast {
-            out.push(format!("  announcing to {b}"));
+            out.extend(self.announce().lines(b));
         }
         out.extend(lock(&self.shared.store).report(j.number));
         out
+    }
+
+    /// What the system did with the last packet sent to the broadcast
+    /// address: going out, or refused and with which error.
+    pub fn announce(&self) -> Announce {
+        lock(&self.shared.announced).clone()
     }
 
     /// Whether the link is reading without a number (it claims none and
@@ -1458,6 +1591,116 @@ mod tests {
             vec![bc, targets[0], targets[1]]
         );
         assert_eq!(destinations(bc, &[]), vec![bc]);
+    }
+
+    #[test]
+    fn a_refused_announce_is_said_once_with_its_errno() {
+        let to = Ipv4Addr::new(192, 168, 1, 255);
+        let unreachable = errno_of("EHOSTUNREACH");
+        let mut a = Announce::default();
+        assert_eq!(a.lines(to), ["  announcing to 192.168.1.255"]);
+        let said = a.took(Err(io::Error::from_raw_os_error(unreachable)), to).unwrap();
+        assert_eq!(
+            said,
+            format!(
+                "the system refused the announce to 192.168.1.255: EHOSTUNREACH (errno {unreachable}); no player hears this device"
+            )
+        );
+        assert_eq!(a.took(Err(io::Error::from_raw_os_error(unreachable)), to), None);
+        assert_eq!(
+            a.lines(to),
+            [
+                "  announcing to 192.168.1.255".to_string(),
+                format!("  REFUSED: EHOSTUNREACH (errno {unreachable})")
+            ]
+        );
+        let down = errno_of("ENETDOWN");
+        assert!(a
+            .took(Err(io::Error::from_raw_os_error(down)), to)
+            .unwrap()
+            .contains(&format!("ENETDOWN (errno {down})")));
+        assert_eq!(
+            a.took(Ok(54), to).as_deref(),
+            Some("the announce to 192.168.1.255 is going out again")
+        );
+        assert_eq!(a.took(Ok(54), to), None);
+        assert_eq!(a, Announce::Going { packets: 2 });
+        assert_eq!(a.lines(to), ["  announcing to 192.168.1.255", "  going out"]);
+    }
+
+    #[test]
+    fn a_send_that_would_block_is_not_a_refusal() {
+        let to = Ipv4Addr::new(192, 168, 1, 255);
+        let mut a = Announce::Going { packets: 7 };
+        assert_eq!(a.took(Err(io::ErrorKind::WouldBlock.into()), to), None);
+        assert_eq!(a, Announce::Going { packets: 7 });
+    }
+
+    #[test]
+    fn an_errno_without_a_name_keeps_its_number_and_words() {
+        let r = Refusal::of(&io::Error::from_raw_os_error(2));
+        assert_eq!(r.errno, Some(2));
+        assert_eq!(r.to_string(), "errno 2: No such file or directory");
+        let r = Refusal::of(&io::Error::other("no socket"));
+        assert_eq!(r.to_string(), "no socket");
+    }
+
+    fn errno_of(name: &str) -> i32 {
+        ERRNO_NAMES.iter().find(|(_, n)| *n == name).unwrap().0
+    }
+
+    fn joined_at_once(ports: &[u16], broadcast: Ipv4Addr) -> Config {
+        let mut cfg = Config::new("test");
+        cfg.ports = Ports { announce: ports[0], beat: ports[1], status: ports[2] };
+        cfg.local = Some(Ipv4Addr::LOCALHOST);
+        cfg.broadcast = Some(broadcast);
+        cfg
+    }
+
+    fn wait_for(link: &Link, want: impl Fn(&Announce) -> bool) -> Announce {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let a = link.announce();
+            if want(&a) || Instant::now() > until {
+                return a;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_link_says_its_announce_is_going_out() {
+        let ports = free_ports(3);
+        let link = Link::spawn_with(joined_at_once(&ports, Ipv4Addr::LOCALHOST)).unwrap();
+        let a = wait_for(&link, |a| matches!(a, Announce::Going { .. }));
+        assert!(matches!(a, Announce::Going { .. }), "{a:?}");
+        assert_eq!(link.report()[2..4], ["  announcing to 127.0.0.1", "  going out"]);
+    }
+
+    #[test]
+    fn a_link_says_the_send_the_system_refused() {
+        let ports = free_ports(3);
+        let said = Arc::new(Mutex::new(Vec::<String>::new()));
+        let mut cfg = joined_at_once(&ports, Ipv4Addr::BROADCAST);
+        // ! A socket with SO_BROADCAST off is refused a broadcast: EHOSTUNREACH on a Mac, EACCES on Linux.
+        cfg.udp = Some(Arc::new(|s: &UdpSocket| {
+            let _ = s.set_broadcast(false);
+        }));
+        let to = said.clone();
+        cfg.trace = Some(Arc::new(move |line: &str| lock(&to).push(line.to_string())));
+        let link = Link::spawn_with(cfg).unwrap();
+        let a = wait_for(&link, |a| matches!(a, Announce::Refused(_)));
+        let Announce::Refused(refusal) = a else { panic!("{a:?}") };
+        let errno = refusal.errno.unwrap();
+        let name = errno_name(errno).unwrap();
+        assert!(["EHOSTUNREACH", "EACCES", "ENETUNREACH"].contains(&name), "{refusal}");
+        assert_eq!(
+            link.report()[2..4],
+            ["  announcing to 255.255.255.255".to_string(), format!("  REFUSED: {name} (errno {errno})")]
+        );
+        std::thread::sleep(Duration::from_millis(400));
+        let refused = lock(&said).iter().filter(|l| l.contains("refused the announce")).count();
+        assert_eq!(refused, 1, "{:?}", lock(&said));
     }
 
     #[test]

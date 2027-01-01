@@ -69,7 +69,7 @@ pub mod write;
 
 pub use analysis::Cue;
 pub use library::{DirSource, FileSource, Library, MemorySource};
-pub use link::{Config, Joined, Link, Packet, Tcp, Udp, WriteError};
+pub use link::{Announce, Config, Joined, Link, Packet, Refusal, Tcp, Udp, WriteError};
 pub use load::TrackKey;
 pub use nfsd::{Export, Server as NfsServer};
 pub use resolve::{lookup, Lookup};
