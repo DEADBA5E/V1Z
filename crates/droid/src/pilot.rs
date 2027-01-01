@@ -954,6 +954,27 @@ impl Pilot {
         Some(open[(self.rng.next_u64() % open.len() as u64) as usize].clone())
     }
 
+    /// The cut before or after the one on air in `cuts`' own order (`by` -1 or
+    /// 1), going round at the ends and past the ones skipped for good. With
+    /// no cut on air, the first or the last.
+    pub fn step_cut(&self, cuts: &[String], current: &str, by: isize) -> Option<String> {
+        let open: Vec<&String> = cuts
+            .iter()
+            .filter(|name| !name.is_empty() && !self.taste.skipped(name))
+            .collect();
+        if open.is_empty() {
+            return None;
+        }
+        let n = open.len() as isize;
+        let at = match open.iter().position(|name| *name == current) {
+            Some(i) => (i as isize + by).rem_euclid(n),
+            None if by < 0 => n - 1,
+            None => 0,
+        };
+        let next = open[at as usize];
+        (next != current).then(|| next.clone())
+    }
+
     /// Plan the co-pilot's cues: a scene change at every phrase boundary ahead
     /// of `beat` (up to [`COPILOT_HORIZON`] beats), and a cut on the same
     /// phrase every other phrase, cut off on the one between — a cut at each
@@ -1109,6 +1130,26 @@ mod tests {
         // one cut, and it is on air: nothing to change to
         assert_eq!(p.random_cut(&cuts[..2], "a"), None);
         assert_eq!(p.random_cut(&[], ""), None);
+    }
+
+    #[test]
+    fn step_cut_walks_the_list_round_and_past_the_skipped() {
+        let cuts: Vec<String> = ["", "a", "b", "c", "d"].map(String::from).into();
+        let mut p = Pilot::new(&[], &cuts, 7);
+        p.skip_forever("c");
+        let step = |p: &Pilot, at: &str, by| p.step_cut(&cuts, at, by);
+        assert_eq!(step(&p, "a", 1).as_deref(), Some("b"));
+        assert_eq!(step(&p, "b", 1).as_deref(), Some("d"));
+        assert_eq!(step(&p, "d", 1).as_deref(), Some("a"));
+        assert_eq!(step(&p, "a", -1).as_deref(), Some("d"));
+        // nothing on air: the first, or the last
+        assert_eq!(step(&p, "", 1).as_deref(), Some("a"));
+        assert_eq!(step(&p, "", -1).as_deref(), Some("d"));
+        // a cut that is not in the list any more starts over
+        assert_eq!(step(&p, "gone", 1).as_deref(), Some("a"));
+        // one cut, and it is on air: nowhere to go
+        assert_eq!(p.step_cut(&cuts[..2], "a", 1), None);
+        assert_eq!(p.step_cut(&[], "", 1), None);
     }
 
     #[test]

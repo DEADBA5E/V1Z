@@ -8,9 +8,26 @@ use render::{Compositor, FrameInfo, Gpu, Scene};
 use stage::{Heard, Kind, Picture, Player, Refused, Registry, Resolution, Setup, Sources, Tier, Trouble};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tracker::{CueAction, Model, Tracker};
+
+/// Which lanes the pilot may change, while it flies: CYCLE, else STAY.
+static CYCLE: [AtomicBool; 2] = [AtomicBool::new(true), AtomicBool::new(true)];
+
+/// A lane of the show a person switches on and off and steps through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lane {
+    Scenes = 0,
+    Cuts = 1,
+}
+
+/// Whether the pilot changes this lane by itself right now: it is flying
+/// (`autopilot`) and the lane is not told to stay.
+pub fn cycling(lane: Lane, autopilot: bool) -> bool {
+    autopilot && CYCLE[lane as usize].load(Ordering::Relaxed)
+}
 
 const BLEND: f32 = 2.7;
 const MESH: u32 = 32;
@@ -126,6 +143,8 @@ pub struct Show {
     pilot: droid::pilot::Pilot,
     /// The taste file, in the app's files dir beside `skipped.txt`.
     pilot_file: PathBuf,
+    /// The cut that was on air when CUTS' OFF took it off, for OFF to put back.
+    cut_was: String,
     /// What the GPU spent on the last frame it has timed (0 when it cannot).
     gpu_ms: f32,
 }
@@ -213,7 +232,13 @@ impl Show {
             output: comp.size(),
             palette: String::new(),
             plug: Default::default(),
-            rotation: Rotation::new(SWITCH_SECONDS, Instant::now()),
+            // ! V1Z's own timer stays unarmed: the pilot is the one thing that
+            // changes a scene unasked, so a lane told to STAY stays
+            rotation: {
+                let mut rotation = Rotation::new(SWITCH_SECONDS, Instant::now());
+                rotation.auto = false;
+                rotation
+            },
             stage: Stage {
                 hub,
                 player: Player::new(registry, picture, resolution, 1000.0 / comp.period_ms()),
@@ -224,6 +249,7 @@ impl Show {
             },
             pilot,
             pilot_file,
+            cut_was: String::new(),
             gpu_ms: 0.0,
         };
         show.advance(false, 0.0);
@@ -441,6 +467,12 @@ impl Show {
     /// Do what the pilot chose and log its one line.
     fn pilot_act(&mut self, action: droid::pilot::Action) {
         let droid::pilot::Action { scene, cut, why } = action;
+        // a lane told to STAY is not the pilot's to change
+        let scene = scene.filter(|_| cycling(Lane::Scenes, true));
+        let cut = cut.filter(|_| cycling(Lane::Cuts, true));
+        if scene.is_none() && cut.is_none() {
+            return;
+        }
         if let Some(cut) = cut {
             // the autopilot's cut changes use the drawer's transition
             crate::transition::note(None);
@@ -576,13 +608,73 @@ impl Show {
         let _ = self.pilot.save(&self.pilot_file);
     }
 
-    /// RANDOM's other half: a cut out of `cuts` that isn't the one on air,
-    /// with the drawer's transition. Not a pick, so the pilot learns nothing.
+    /// A lane's CYCLE or STAY. The pilot flies while either lane cycles and
+    /// lands when both stay; switching one lane leaves the other as it was.
+    pub(crate) fn set_cycle(&mut self, lane: Lane, on: bool) {
+        let flying = self.hub().read(|s| s.autopilot);
+        let mut now = [cycling(Lane::Scenes, flying), cycling(Lane::Cuts, flying)];
+        now[lane as usize] = on;
+        for (flag, on) in CYCLE.iter().zip(now) {
+            flag.store(on, Ordering::Relaxed);
+        }
+        let fly = now[0] || now[1];
+        if fly != flying {
+            crate::controls::apply(self, "pilot", tracker::Setting::Pick(if fly { "AUTO" } else { "OFF" }.into()));
+        }
+    }
+
+    /// PILOT AUTO picked by name: both lanes cycle.
+    pub(crate) fn cycle_all(&mut self) {
+        for flag in &CYCLE {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Put a cut on air (or none, with ""), with the drawer's transition. Not
+    /// a pick: the pilot learns nothing from it.
+    fn set_cut(&mut self, cut: String) {
+        crate::transition::note(None);
+        if cut.is_empty() {
+            self.hub().update(|s| s.cut.clear());
+        } else {
+            self.hub().load_cut(cut);
+        }
+    }
+
+    /// The cuts' RANDOM (and MIX's RANDOM's other half): a cut out of `cuts`
+    /// that isn't the one on air.
     pub(crate) fn random_cut(&mut self, cuts: &[String]) {
         let current = self.hub().read(|s| s.cut.clone());
         if let Some(cut) = self.pilot.random_cut(cuts, &current) {
-            crate::transition::note(None);
-            self.hub().load_cut(cut);
+            self.set_cut(cut);
+        }
+    }
+
+    /// The cuts' PREV and NEXT: the cut before or after the one on air.
+    pub(crate) fn step_cut(&mut self, cuts: &[String], by: isize) {
+        let current = self.hub().read(|s| s.cut.clone());
+        if let Some(cut) = self.pilot.step_cut(cuts, &current, by) {
+            self.set_cut(cut);
+        }
+    }
+
+    /// The cuts' ON and OFF: off takes the cut off air and remembers it, on
+    /// puts it back (a random one when there is none to put back, or it has
+    /// gone from the list).
+    pub(crate) fn cut_off(&mut self, off: bool, cuts: &[String]) {
+        let current = self.hub().read(|s| s.cut.clone());
+        if off {
+            if !current.is_empty() {
+                self.cut_was = current;
+                self.set_cut(String::new());
+            }
+        } else if current.is_empty() {
+            let back = std::mem::take(&mut self.cut_was);
+            if cuts.contains(&back) && !back.is_empty() {
+                self.set_cut(back);
+            } else {
+                self.random_cut(cuts);
+            }
         }
     }
 

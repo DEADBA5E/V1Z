@@ -2,7 +2,7 @@
 //! level and choice the web admin has, read from and written to the same hub
 //! state, so the two always agree.
 
-use crate::show::Show;
+use crate::show::{Lane, Show};
 use hud::protocol::{ArtEffect, HudMode, LightsStatus};
 use tracker::{Control, Setting};
 
@@ -35,6 +35,14 @@ fn control(key: &str, label: &str, value: Setting) -> Control {
 /// What only Android lets an app do.
 const ANDROID_ONLY: [&str; 4] = ["lights.usb", "net.hotspot", "net.tether", "output.again"];
 
+fn on_off(on: bool) -> &'static str {
+    if on { "ON" } else { "OFF" }
+}
+
+fn cycle_stay(cycling: bool) -> &'static str {
+    if cycling { "CYCLE" } else { "STAY" }
+}
+
 pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> Vec<Control> {
     let effect = EFFECTS
         .iter()
@@ -46,9 +54,27 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
     cut_names.extend(cuts.iter().cloned());
     let mut list = vec![
         control("v1z.prev", "PREV", Setting::Press),
-        control("v1z.random", "RANDOM", Setting::Press),
+        control("v1z.random", "RANDOM BOTH", Setting::Press),
         control("v1z.next", "NEXT", Setting::Press),
         control("v1z.blackout", "BLACKOUT", Setting::On(blackout)),
+        // the lanes' rows (MIX, SCENES, CUTS): the same for scenes and cuts, each
+        // switch named for what the lane is doing now
+        control("scene.on", on_off(!blackout), Setting::On(!blackout)),
+        control("scene.random", "RANDOM", Setting::Press),
+        control(
+            "scene.cycle",
+            cycle_stay(crate::show::cycling(Lane::Scenes, s.autopilot)),
+            Setting::On(crate::show::cycling(Lane::Scenes, s.autopilot)),
+        ),
+        control("cut.on", on_off(!s.cut.is_empty()), Setting::On(!s.cut.is_empty())),
+        control("cut.prev", "PREV", Setting::Press),
+        control("cut.random", "RANDOM", Setting::Press),
+        control("cut.next", "NEXT", Setting::Press),
+        control(
+            "cut.cycle",
+            cycle_stay(crate::show::cycling(Lane::Cuts, s.autopilot)),
+            Setting::On(crate::show::cycling(Lane::Cuts, s.autopilot)),
+        ),
         Control {
             options: cut_names,
             ..control("cut", "CUT", Setting::Pick(s.cut.clone()))
@@ -522,6 +548,12 @@ pub fn apply(show: &mut Show, key: &str, value: Setting) {
         _ => None,
     };
     if let Some(mode) = pilot {
+        // AUTO picked by name flies both lanes; a lane's CYCLE or STAY calls
+        // this itself, with its own lanes already set
+        let neither = !crate::show::cycling(Lane::Scenes, true) && !crate::show::cycling(Lane::Cuts, true);
+        if key == "pilot" && mode == "AUTO" && neither {
+            show.cycle_all();
+        }
         show.set_autopilot(mode == "AUTO");
         crate::copilot::set(mode == "CUES");
         return crate::copilot::keep_mode(mode);

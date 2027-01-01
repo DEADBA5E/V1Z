@@ -176,7 +176,8 @@ pub fn settings_from_controls(controls: &[Control]) -> BTreeMap<String, serde_js
     use serde_json::{json, Value};
     let mut out = BTreeMap::new();
     for c in controls {
-        if c.key.starts_with("output.") {
+        // ! a lane's ON and CYCLE say what the look's scene, cut and pilot already hold
+        if c.key.starts_with("output.") || ["scene.on", "cut.on", "scene.cycle", "cut.cycle"].contains(&c.key.as_str()) {
             continue;
         }
         let v = match &c.value {

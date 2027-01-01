@@ -894,6 +894,45 @@ impl Host {
                         stage.show.random_cut(&cuts);
                     }
                     ("v1z.prev", _) => stage.show.act(hud::Action::PresetPrev),
+                    // ! the lanes' own rows: SCENES' RANDOM is a scene alone, CUTS' a cut alone
+                    ("scene.random", _) => stage.fire(
+                        tracker::Fired {
+                            action: CueAction::PresetRandom,
+                            transition: None,
+                        },
+                        false,
+                    ),
+                    ("cut.random", _) => {
+                        let cuts = stage.model.cuts();
+                        stage.show.random_cut(&cuts);
+                    }
+                    ("cut.prev", _) => {
+                        let cuts = stage.model.cuts();
+                        stage.show.step_cut(&cuts, -1);
+                    }
+                    ("cut.next", _) => {
+                        let cuts = stage.model.cuts();
+                        stage.show.step_cut(&cuts, 1);
+                    }
+                    ("cut.on", tracker::Setting::On(on)) => {
+                        let cuts = stage.model.cuts();
+                        stage.show.cut_off(!on, &cuts);
+                    }
+                    // ! fire's BLACKOUT is a toggle: fired only when it would change
+                    ("scene.on", tracker::Setting::On(on)) if stage.show.blackout() == on => stage.fire(
+                        tracker::Fired {
+                            action: CueAction::Blackout,
+                            transition: None,
+                        },
+                        false,
+                    ),
+                    ("scene.on", _) => {}
+                    ("scene.cycle", tracker::Setting::On(on)) => {
+                        stage.show.set_cycle(crate::show::Lane::Scenes, on);
+                    }
+                    ("cut.cycle", tracker::Setting::On(on)) => {
+                        stage.show.set_cycle(crate::show::Lane::Cuts, on);
+                    }
                     ("v1z.blackout", _) => stage.fire(
                         tracker::Fired {
                             action: CueAction::Blackout,

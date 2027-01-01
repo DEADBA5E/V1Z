@@ -1192,8 +1192,50 @@ fn cuts_control(c: &Control) -> bool {
         || c.key.starts_with("cut.length")
 }
 
+/// A lane's own buttons, the same for the scenes and the cuts: on air or
+/// off, back, a random one, on, and whether the pilot changes it (CYCLE) or
+/// leaves it (STAY). They stay at the top of the SCENES and the CUTS page
+/// while the pictures scroll under them, and open the MIX page, where each
+/// lane is a row under its name (RANDOM there is one button for both).
+const SCENES_LANE: [&str; 5] = ["scene.on", "v1z.prev", "scene.random", "v1z.next", "scene.cycle"];
+const CUTS_LANE: [&str; 5] = ["cut.on", "cut.prev", "cut.random", "cut.next", "cut.cycle"];
+
+/// A control drawn only in a lane's row, never in a page's list. BLACKOUT is
+/// the scenes' OFF by its older name: kept for a look and a remote's key.
+fn row_only(c: &Control) -> bool {
+    let key = c.key.as_str();
+    SCENES_LANE.contains(&key) || CUTS_LANE.contains(&key) || key == "v1z.blackout"
+}
+
+/// A lane's row: the controls the host offers of `keys`, side by side in `at`.
+fn lane_row(ui: &mut Ui, at: Rect, keys: &[&str], model: &Model, out: &mut Vec<Intent>) {
+    let row: Vec<&Control> = keys
+        .iter()
+        .filter_map(|key| model.controls.iter().find(|c| c.key == *key))
+        .collect();
+    let n = row.len().max(1) as f32;
+    let bw = (at.width() - GAP * (n - 1.0)) / n;
+    for (j, c) in row.iter().enumerate() {
+        let cell = Rect::from_min_size(
+            pos2(at.left() + j as f32 * (bw + GAP), at.top()),
+            vec2(bw, at.height()),
+        );
+        let (look, next) = match c.value {
+            Setting::On(true) => (Look::On, Setting::On(false)),
+            Setting::On(false) => (Look::Plain, Setting::On(true)),
+            _ => (Look::Call, Setting::Press),
+        };
+        if button(ui, cell, ("tracker-lane", &c.key), &c.label, look, 12.0) {
+            out.push(Intent::Set(c.key.clone(), next));
+        }
+    }
+}
+
 /// Whether a control is shown on a page of the drawer.
 fn on_tab(tab: Tab, c: &Control) -> bool {
+    if row_only(c) {
+        return false;
+    }
     match tab {
         Tab::Mix => {
             !input_control(c)
@@ -1311,9 +1353,24 @@ fn drawer_ui(
     let tab = t.tab;
     let mut nav = scene_nav(t, model);
     let mut wanted: Vec<String> = vec![];
-    let list = Rect::from_min_max(pos2(inner.left(), inner.top() + 34.0 + GAP), inner.max);
     let set =
         |out: &mut Vec<Intent>, c: &Control, v: Setting| out.push(Intent::Set(c.key.clone(), v));
+    // the lane's own row, fixed under the tabs while its pictures scroll
+    let lane: &[&str] = match tab {
+        Tab::Scenes => &SCENES_LANE,
+        Tab::Cuts => &CUTS_LANE,
+        _ => &[],
+    };
+    let offered = |key: &str| model.controls.iter().any(|c| c.key == key);
+    let mut top = inner.top() + 34.0 + GAP;
+    if lane.iter().any(|key| offered(key)) {
+        let at = Rect::from_min_size(pos2(inner.left(), top), vec2(inner.width(), TOUCH));
+        lane_row(ui, at, lane, model, out);
+        top += TOUCH + GAP;
+    }
+    // with ON and OFF in the row, the cuts' pictures are the cuts alone
+    let cut_off_in_row = tab == Tab::Cuts && offered("cut.on");
+    let list = Rect::from_min_max(pos2(inner.left(), top), inner.max);
     ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
         ui.set_clip_rect(list);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -1326,6 +1383,27 @@ fn drawer_ui(
                 let cell = |r: Rect, j: usize| {
                     Rect::from_min_size(r.min + vec2(j as f32 * (bw + GAP), 0.0), vec2(bw, TOUCH))
                 };
+                // MIX opens with the two lanes, a row each under its name: the
+                // same buttons as their pages, less RANDOM (one for both, below)
+                if tab == Tab::Mix {
+                    for (name, keys) in [("SCENES", &SCENES_LANE), ("CUTS", &CUTS_LANE)] {
+                        let keys: Vec<&str> =
+                            keys.iter().copied().filter(|k| !k.ends_with(".random")).collect();
+                        if !keys.iter().any(|key| model.controls.iter().any(|c| c.key == *key)) {
+                            continue;
+                        }
+                        let (h, _) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
+                        ui.painter().text(
+                            h.left_bottom() + vec2(2.0, -4.0),
+                            Align2::LEFT_BOTTOM,
+                            name,
+                            FontId::monospace(11.0),
+                            DIM,
+                        );
+                        let (r, _) = ui.allocate_exact_size(vec2(w, TOUCH + GAP), Sense::hover());
+                        lane_row(ui, Rect::from_min_size(r.min, vec2(w, TOUCH)), &keys, model, out);
+                    }
+                }
                 // what to do now comes first, then the switches
                 let switches: Vec<&Control> = model
                     .controls
@@ -1450,7 +1528,11 @@ fn drawer_ui(
                             );
                             // the cuts are picked by their picture
                             if c.key == "cut" {
-                                let names: Vec<&String> = c.options.iter().collect();
+                                let names: Vec<&String> = c
+                                    .options
+                                    .iter()
+                                    .filter(|o| !(cut_off_in_row && o.is_empty()))
+                                    .collect();
                                 let on = |o: &str| o == now;
                                 if let Some(o) = tiles(
                                     t, ui, w, PER, &names, &on, ON_AIR, model, None, None, "cut",
@@ -2443,6 +2525,28 @@ mod tests {
         assert_eq!(battery_label(b(72, false)), ("BATTERY 72%".into(), true));
         assert_eq!(battery_label(b(0, false)), ("BATTERY 0%".into(), true));
         assert_eq!(battery_label(b(250, true)), ("100%".into(), false));
+    }
+
+    #[test]
+    fn a_lane_row_control_is_in_no_page_list() {
+        let c = |key: &str| Control {
+            key: key.into(),
+            label: String::new(),
+            value: Setting::Press,
+            options: vec![],
+        };
+        let tabs = [Tab::Mix, Tab::Scenes, Tab::Cuts, Tab::Input, Tab::Qr, Tab::Stream, Tab::Output, Tab::Link, Tab::Debug];
+        for key in SCENES_LANE.iter().chain(&CUTS_LANE).chain(&["v1z.blackout"]) {
+            for tab in tabs {
+                assert!(!on_tab(tab, &c(key)), "{key}");
+            }
+        }
+        // MIX keeps RANDOM for both, and the cut's picker stays CUTS'
+        assert!(on_tab(Tab::Mix, &c("v1z.random")));
+        assert!(on_tab(Tab::Cuts, &c("cut")) && !on_tab(Tab::Mix, &c("cut")));
+        // the two lanes are the same row: on, back, random, on, cycle
+        let shape = |lane: &[&str; 5]| lane.map(|k| k.rsplit('.').next().unwrap().to_owned());
+        assert_eq!(shape(&SCENES_LANE), shape(&CUTS_LANE));
     }
 
     #[test]
