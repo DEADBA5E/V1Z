@@ -55,6 +55,9 @@ pub fn controls(decks: usize, link: &[String]) -> Vec<Control> {
         },
         crate::stream::watching(),
     );
+    if let Some(group) = crate::sync::group_says() {
+        text += &format!("  app group: {group}\n");
+    }
     text += if crate::wire::up() {
         "  ethernet: a router's network\n"
     } else {

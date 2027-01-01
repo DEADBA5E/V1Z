@@ -257,6 +257,9 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         "SIGN IN CODE",
         Setting::Text(String::new()),
     ));
+    if crate::sync::can_ask_deadstream() {
+        list.push(control("sync.deadstream", "SIGN IN WITH DEADSTREAM", Setting::Press));
+    }
     list.push(control("sync.signout", "SIGN OUT", Setting::Press));
     // the word the type cuts set: picked from the phrases kept, typed where
     // there is a keyboard (a browser), forgotten when it is not the default

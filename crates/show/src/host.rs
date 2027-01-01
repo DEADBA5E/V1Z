@@ -874,6 +874,7 @@ impl Host {
                 Intent::Set(key, value) => match (key.as_str(), value) {
                     ("sync.claim", tracker::Setting::Text(code)) => stage.sync.claim(code),
                     ("sync.signout", _) => stage.sync.sign_out(),
+                    ("sync.deadstream", _) => stage.sync.deadstream(),
                     ("v1z.next", _) => stage.fire(
                         tracker::Fired {
                             action: CueAction::PresetNext,

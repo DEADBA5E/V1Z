@@ -5,8 +5,8 @@
 #   --check    ask App Store Connect (app ID, profile, record); no archive
 #   --archive  sign and archive, read the entitlements back; no upload
 # The project keeps com.deadba5e.v1z and automatic signing for Xcode; everything for the
-# record is passed to xcodebuild here. The build carries the multicast entitlement when the
-# profile grants it. V1Z_BUILD and V1Z_SHA name the build where there is no git (a copied tree);
+# record is passed to xcodebuild here. The build carries the multicast entitlement and the app
+# group it shares with DEADSTREAM, each when the profile grants it. V1Z_BUILD and V1Z_SHA name the build where there is no git (a copied tree);
 # VKD3D_SRC and SPIRV_INCLUDE pass through to build-rust.sh.
 set -eu
 cd "$(dirname "$0")"
@@ -14,6 +14,8 @@ BID=com.deadba5e.v1z
 TEAM=4Y69XHF6L6
 PROFILE="$BID appstore"
 MULTICAST=com.apple.developer.networking.multicast
+GROUPS_KEY=com.apple.security.application-groups
+GROUP=group.app.deadca7.stream
 mode=upload
 case "${1:-}" in
 "") ;;
@@ -112,11 +114,27 @@ if [ -z "$(prof pick "$PROFILE" < "$P")" ]; then
 fi
 STEP="reading the profile"
 UUID=$(prof write "$PROFILE" "$MP" < "$P")
-if [ -z "$(prof lacks "$MP" "$MULTICAST")" ]; then
-	mc="with multicast"
-	set -- CODE_SIGN_ENTITLEMENTS=V1Z/Multicast.entitlements
+# The entitlements the build is signed with: each one the profile grants, and no other (an
+# entitlement the profile lacks fails the archive).
+E=$B/ship.entitlements
+lacks=$(prof lacks "$MP" "$MULTICAST" "group:$GROUP")
+{
+	printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n'
+	case "$lacks" in *"$MULTICAST"*) ;; *) printf '\t<key>%s</key>\n\t<true/>\n' "$MULTICAST" ;; esac
+	case "$lacks" in *"group:$GROUP"*) ;; *) printf '\t<key>%s</key>\n\t<array>\n\t\t<string>%s</string>\n\t</array>\n' "$GROUPS_KEY" "$GROUP" ;; esac
+	printf '</dict>\n</plist>\n'
+} > "$E"
+case "$lacks" in
+*"$MULTICAST"*) mc="without multicast (Multicast Networking is not on the app ID $BID: developer.apple.com, Identifiers, $BID, Additional Capabilities)" ;;
+*) mc="with multicast" ;;
+esac
+case "$lacks" in
+*"group:$GROUP"*) mc="$mc, without the app group (App Groups with $GROUP is not on the app ID $BID: developer.apple.com, Identifiers, $BID, App Groups)" ;;
+*) mc="$mc, with the app group $GROUP" ;;
+esac
+if grep -q '<key>' "$E"; then
+	set -- CODE_SIGN_ENTITLEMENTS="$E"
 else
-	mc="without multicast (Multicast Networking is not on the app ID $BID: developer.apple.com, Identifiers, $BID, Additional Capabilities)"
 	set --
 fi
 

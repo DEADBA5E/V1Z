@@ -219,3 +219,12 @@ pub unsafe extern "C" fn v1z_mic_hear(samples: *const i16, len: usize) {
 pub extern "C" fn v1z_battery(percent: i32, plugged: bool) {
     show::battery::report(u8::try_from(percent).ok(), plugged);
 }
+
+/// What the app group the app shares with DEADSTREAM held: whether iOS gave
+/// its container, the keychain query's `OSStatus`, and DEADSTREAM's server
+/// and token when it is signed in (null otherwise).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn v1z_deadstream(container: bool, keychain: i32, server: *const c_char, token: *const c_char) {
+    let (server, token) = unsafe { (text(server), text(token)) };
+    show::sync::group(container, keychain, &server, &token);
+}

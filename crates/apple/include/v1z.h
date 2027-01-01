@@ -23,3 +23,4 @@ void v1z_mic_state(int32_t state);
 void v1z_mic_hear(const int16_t *samples, size_t len);
 void v1z_battery(int32_t percent, bool plugged);
 void v1z_encoded(const uint8_t *data, size_t len, bool keyframe);
+void v1z_deadstream(bool container, int32_t keychain, const char *server, const char *token);

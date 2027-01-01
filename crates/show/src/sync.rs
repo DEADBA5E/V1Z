@@ -11,6 +11,7 @@
 //! HTTP/1.1 over `std::net` (a blocking call on this thread), so the offline
 //! host type-check needs no extra network crates.
 
+use droid::stream::{Device, Group, Offer, Standing};
 use droid::sync::{Base, Decisions, Error, Files, Transport};
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -28,6 +29,9 @@ pub const DEFAULT_BASE: &str = "https://stream.deadca7.app";
 const STREAM_FILE: &str = "stream.json";
 /// The sync base (what the phone last agreed with the server), beside the rest.
 const SYNC_FILE: &str = "sync.json";
+/// Kept from SIGN OUT until the next sign-in: while it is there, V1Z does not
+/// take DEADSTREAM's session by itself.
+const LEFT_FILE: &str = "stream.left";
 
 // ------------------------------------------------------------------ sign-in
 
@@ -36,8 +40,13 @@ pub fn base_url() -> String {
     crate::property("debug.deadsh0w.stream").unwrap_or_else(|| DEFAULT_BASE.to_owned())
 }
 
-/// The last account line the sync reported, for the INPUT page.
-static ACCOUNT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// The signed-in device as the token file has it, read once the files dir is
+/// known and again after every sign-in and sign-out.
+static DEVICE: std::sync::Mutex<Option<Option<Device>>> = std::sync::Mutex::new(None);
+/// What the iPhone's app group held when the app last looked.
+static GROUP: std::sync::Mutex<Group> = std::sync::Mutex::new(Group::Unasked);
+/// Where a signed-out V1Z stands with DEADSTREAM's session.
+static STANDING: std::sync::Mutex<Standing> = std::sync::Mutex::new(Standing::Idle);
 /// Whether the last pass reached the server.
 static ONLINE: AtomicBool = AtomicBool::new(false);
 /// A global tick the routes use, so a local write wakes the sync.
@@ -50,19 +59,80 @@ pub fn tick() {
     }
 }
 
-/// The INPUT page's status line: whose account it is, and "offline" while the
-/// sync cannot reach the server.
+/// What the iPhone app read from the app group it shares with DEADSTREAM
+/// ([`Group::read`]); it looks at launch and whenever it comes to the front.
+pub fn group(container: bool, keychain: i32, server: &str, token: &str) {
+    let now = Group::read(container, keychain, server, token);
+    {
+        let mut group = GROUP.lock().unwrap();
+        if *group == now {
+            return;
+        }
+        *group = now;
+    }
+    // a refusal was of the session that was there before
+    let mut standing = STANDING.lock().unwrap();
+    if matches!(*standing, Standing::Refused(_) | Standing::Offline) {
+        *standing = Standing::Idle;
+    }
+    drop(standing);
+    tick();
+}
+
+fn standing() -> Standing {
+    STANDING.lock().unwrap().clone()
+}
+
+fn stand(now: Standing) {
+    *STANDING.lock().unwrap() = now;
+}
+
+/// The INPUT page's sync lines ([`droid::stream::status`]).
 pub fn status_line() -> String {
-    let account = ACCOUNT.lock().map(|s| s.clone()).unwrap_or_default();
-    let account = if account.is_empty() {
-        account_line()
-    } else {
-        account
-    };
-    if !ONLINE.load(Ordering::Relaxed) && account.starts_with("SIGNED IN") {
-        format!("{account} · OFFLINE")
-    } else {
-        account
+    let group = GROUP.lock().unwrap().clone();
+    let base = base_url();
+    droid::stream::status(
+        device().as_ref(),
+        ONLINE.load(Ordering::Relaxed),
+        &group,
+        &droid::stream::offer(&group, &base, DEFAULT_BASE),
+        &standing(),
+    )
+}
+
+/// The DEBUG page's line on the app group; none off an iPhone.
+pub fn group_says() -> Option<String> {
+    droid::stream::group_says(&GROUP.lock().unwrap(), DEFAULT_BASE)
+}
+
+/// Whether the drawer offers SIGN IN WITH DEADSTREAM.
+pub fn can_ask_deadstream() -> bool {
+    let group = GROUP.lock().unwrap().clone();
+    let base = base_url();
+    droid::stream::can_ask(
+        device().as_ref(),
+        &droid::stream::offer(&group, &base, DEFAULT_BASE),
+        &standing(),
+    )
+}
+
+/// With `V1Z_CONSOLE` set, the sync lines go to stderr whenever they change,
+/// as the LINK page does ([`crate::link`]).
+fn say_to_console() {
+    static SAID: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    if std::env::var_os("V1Z_CONSOLE").is_none() {
+        return;
+    }
+    let mut now = status_line();
+    if let Some(group) = group_says() {
+        now += &format!("\napp group: {group}");
+    }
+    let mut said = SAID.lock().unwrap();
+    if *said != now {
+        for line in now.lines() {
+            eprintln!("drawer: INPUT {line}");
+        }
+        *said = now;
     }
 }
 
@@ -70,17 +140,37 @@ fn files_dir() -> Option<PathBuf> {
     crate::library::state_dir()
 }
 
-/// The signed-in device, read from the token file (never logged or served).
-pub fn device() -> Option<droid::stream::Device> {
+/// The signed-in device, from the token file (never logged or served).
+pub fn device() -> Option<Device> {
+    let mut kept = DEVICE.lock().unwrap();
+    if let Some(device) = &*kept {
+        return device.clone();
+    }
     let dir = files_dir()?;
-    let text = std::fs::read_to_string(dir.join(STREAM_FILE)).ok()?;
-    droid::stream::Device::parse(&text)
+    let device = read_device(&dir);
+    *kept = Some(device.clone());
+    device
 }
 
-/// One line for the INPUT page: the account the sync reaches, or that it is
-/// signed out.
-pub fn account_line() -> String {
-    droid::stream::account_line(device().as_ref())
+fn read_device(dir: &Path) -> Option<Device> {
+    Device::parse(&std::fs::read_to_string(dir.join(STREAM_FILE)).ok()?)
+}
+
+/// Keep a sign-in: the token file, and no longer signed out on purpose.
+fn keep(dir: &Path, device: &Device) {
+    let _ = std::fs::write(dir.join(STREAM_FILE), device.format());
+    let _ = std::fs::remove_file(dir.join(LEFT_FILE));
+    *DEVICE.lock().unwrap() = Some(Some(device.clone()));
+    stand(Standing::Idle);
+}
+
+/// Forget V1Z's own sign-in. DEADSTREAM's is its own: nothing of it is
+/// touched, and it is not taken again until someone asks.
+fn forget(dir: &Path) {
+    let _ = std::fs::remove_file(dir.join(STREAM_FILE));
+    let _ = std::fs::write(dir.join(LEFT_FILE), "");
+    *DEVICE.lock().unwrap() = Some(None);
+    stand(Standing::Left);
 }
 
 /// What the background thread is asked to do.
@@ -90,6 +180,9 @@ pub enum Cmd {
     Claim(String),
     /// Forget the token and delete the device on the server.
     SignOut,
+    /// Sign in with DEADSTREAM's session on this phone (after a sign-out or a
+    /// refusal, when V1Z no longer takes it by itself).
+    Deadstream,
     /// A local change (the manager patched, saved or deleted): run a pass now.
     Tick,
 }
@@ -208,7 +301,35 @@ fn parse_response(buf: &[u8]) -> std::io::Result<(u16, Vec<u8>)> {
         .nth(1)
         .and_then(|s| s.parse::<u16>().ok())
         .ok_or_else(|| std::io::Error::other("bad status"))?;
-    Ok((status, buf[header_end + 4..].to_vec()))
+    let body = &buf[header_end + 4..];
+    let chunked = String::from_utf8_lossy(head).lines().any(|l| {
+        l.split_once(':').is_some_and(|(k, v)| {
+            k.eq_ignore_ascii_case("transfer-encoding") && v.to_ascii_lowercase().contains("chunked")
+        })
+    });
+    if chunked {
+        return Ok((status, unchunk(body)?));
+    }
+    Ok((status, body.to_vec()))
+}
+
+/// A chunked body joined: the server sends a listing of any size this way.
+fn unchunk(mut body: &[u8]) -> std::io::Result<Vec<u8>> {
+    let bad = || std::io::Error::other("bad chunk");
+    let mut out = Vec::new();
+    loop {
+        let line_end = body.windows(2).position(|w| w == b"\r\n").ok_or_else(bad)?;
+        let size = std::str::from_utf8(&body[..line_end]).map_err(|_| bad())?;
+        let size = size.split(';').next().unwrap_or("").trim();
+        let size = usize::from_str_radix(size, 16).map_err(|_| bad())?;
+        body = &body[line_end + 2..];
+        if size == 0 {
+            return Ok(out);
+        }
+        let chunk = body.get(..size).ok_or_else(bad)?;
+        out.extend_from_slice(chunk);
+        body = body.get(size + 2..).ok_or_else(bad)?;
+    }
 }
 
 /// Percent-encode a query value (a name may hold slashes and unicode).
@@ -455,7 +576,40 @@ impl Transport for HttpTransport {
 /// The claim and the inbox wait live outside the library trait, on the
 /// transport itself.
 impl HttpTransport {
-    fn claim(&mut self, code: &str) -> Result<droid::stream::Device, Error> {
+    /// A device of V1Z's own on the account DEADSTREAM is signed in to on this
+    /// phone. DEADSTREAM's token asks its server for a one-use code (Add
+    /// device) and is dropped; V1Z claims the code and keeps the token that
+    /// answers.
+    fn claim_with(&mut self, theirs: &str) -> Result<Device, Standing> {
+        let url = self.url("/api/devices", None, None);
+        let headers = [("Authorization", format!("Bearer {theirs}"))];
+        let (status, bytes) =
+            request("POST", &url, &headers, &[], None).map_err(|_| Standing::Offline)?;
+        let code = droid::stream::code_in(&bytes).filter(|_| status == 200).ok_or_else(|| {
+            let said: String = String::from_utf8_lossy(&bytes).trim().chars().take(60).collect();
+            Standing::Refused(format!("HTTP {status} {said}").trim().to_owned())
+        })?;
+        let mut device = self.claim(&code).map_err(|e| match e {
+            Error::Io(_) => Standing::Offline,
+            _ => Standing::Refused("ITS CODE WAS NOT TAKEN".into()),
+        })?;
+        device.from = droid::stream::FROM_DEADSTREAM.to_owned();
+        Ok(device)
+    }
+
+    /// Signed out with DEADSTREAM's session in the app group: take it, unless
+    /// it was refused or V1Z was signed out on purpose.
+    fn take_session(&mut self, group: &Group, standing: &Standing) -> Option<Result<Device, Standing>> {
+        if self.token.is_some() || !matches!(standing, Standing::Idle | Standing::Offline) {
+            return None;
+        }
+        let Offer::Take(theirs) = droid::stream::offer(group, &self.base, DEFAULT_BASE) else {
+            return None;
+        };
+        Some(self.claim_with(theirs))
+    }
+
+    fn claim(&mut self, code: &str) -> Result<Device, Error> {
         let body = serde_json::to_vec(&droid::stream::claim_body(code))
             .map_err(|e| Error::Io(e.to_string()))?;
         let (status, bytes) = self.send(
@@ -470,7 +624,7 @@ impl HttpTransport {
         if status != 200 {
             return Err(Error::Refused);
         }
-        let d: droid::stream::Device =
+        let d: Device =
             serde_json::from_slice(&bytes).map_err(|e| Error::Io(e.to_string()))?;
         self.token = Some(d.token.clone());
         Ok(d)
@@ -510,6 +664,186 @@ impl HttpTransport {
             }
             Err(e) => Err(Error::Io(e.to_string())),
         }
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    /// A server that answers each request in turn and keeps what it was sent.
+    fn serve(answers: Vec<(u16, &'static str)>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let heard = std::thread::spawn(move || {
+            let mut heard = Vec::new();
+            for (status, body) in answers {
+                let (mut conn, _) = listener.accept().unwrap();
+                let mut req = Vec::new();
+                let mut buf = [0u8; 1024];
+                let end = loop {
+                    let n = conn.read(&mut buf).unwrap();
+                    req.extend_from_slice(&buf[..n]);
+                    if let Some(at) = req.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break at + 4;
+                    }
+                };
+                let head = String::from_utf8_lossy(&req[..end]).into_owned();
+                let len: usize = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("Content-Length: "))
+                    .and_then(|n| n.trim().parse().ok())
+                    .unwrap_or(0);
+                while req.len() < end + len {
+                    let n = conn.read(&mut buf).unwrap();
+                    req.extend_from_slice(&buf[..n]);
+                }
+                heard.push(String::from_utf8_lossy(&req).into_owned());
+                let sep = if body.starts_with("Transfer-Encoding") { "" } else { "\r\n" };
+                let _ = write!(conn, "HTTP/1.1 {status} X\r\nConnection: close\r\n{sep}{body}");
+            }
+            heard
+        });
+        (base, heard)
+    }
+
+    fn signed_out(base: &str) -> HttpTransport {
+        HttpTransport { base: base.to_owned(), token: None }
+    }
+
+    fn session(server: &str) -> Group {
+        Group::read(true, 0, server, "theirs")
+    }
+
+    #[test]
+    fn deadstreams_session_becomes_a_device_of_v1zs_own() {
+        let (base, heard) = serve(vec![
+            (200, r#"{"code":"ABCD-EFGH","expires":"2026-12-31T00:10:00Z"}"#),
+            (200, r#"{"token":"ours","user":"u-1a2b","name":"deadsh0w 2"}"#),
+        ]);
+        let mut t = signed_out(&base);
+        let d = t.take_session(&session(&base), &Standing::Idle).unwrap().unwrap();
+        assert_eq!(
+            d,
+            Device {
+                token: "ours".into(),
+                user: "u-1a2b".into(),
+                name: "deadsh0w 2".into(),
+                from: "deadstream".into()
+            }
+        );
+        assert_eq!(t.token.as_deref(), Some("ours"));
+        assert_eq!(t.auth(), vec![("Authorization", "Bearer ours".to_owned())]);
+        let heard = heard.join().unwrap();
+        assert!(heard[0].starts_with("POST /api/devices HTTP/1.1\r\n"));
+        assert!(heard[0].contains("Authorization: Bearer theirs\r\n"));
+        assert!(heard[1].starts_with("POST /api/devices/claim HTTP/1.1\r\n"));
+        assert!(!heard[1].contains("Authorization"), "the claim carries the code alone");
+        assert!(!heard[1].contains("theirs"));
+        assert!(heard[1].ends_with(r#"{"code":"ABCD-EFGH","name":"deadsh0w"}"#));
+        assert!(!d.format().contains("theirs"), "the token file holds V1Z's token only");
+    }
+
+    #[test]
+    fn a_refused_session_says_what_the_server_said() {
+        let (base, heard) = serve(vec![(403, "demo is read-only\n")]);
+        let mut t = signed_out(&base);
+        assert_eq!(
+            t.take_session(&session(&base), &Standing::Idle),
+            Some(Err(Standing::Refused("HTTP 403 demo is read-only".into())))
+        );
+        assert_eq!(t.token, None);
+        assert_eq!(heard.join().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_code_the_server_no_longer_takes_is_a_refusal() {
+        let (base, _heard) = serve(vec![
+            (200, r#"{"code":"ABCD-EFGH"}"#),
+            (403, "unknown or expired code"),
+        ]);
+        let mut t = signed_out(&base);
+        assert_eq!(
+            t.take_session(&session(&base), &Standing::Idle),
+            Some(Err(Standing::Refused("ITS CODE WAS NOT TAKEN".into())))
+        );
+    }
+
+    #[test]
+    fn a_server_that_cannot_be_reached_is_tried_again() {
+        let gone = {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}", l.local_addr().unwrap())
+        };
+        let mut t = signed_out(&gone);
+        let first = t.take_session(&session(&gone), &Standing::Idle);
+        assert_eq!(first, Some(Err(Standing::Offline)));
+        let (base, _heard) = serve(vec![
+            (200, r#"{"code":"ABCD-EFGH"}"#),
+            (200, r#"{"token":"ours","user":"u-1a2b","name":"deadsh0w"}"#),
+        ]);
+        let mut t = signed_out(&base);
+        assert!(matches!(t.take_session(&session(&base), &Standing::Offline), Some(Ok(_))));
+    }
+
+    #[test]
+    fn a_chunked_answer_is_joined() {
+        let answer = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n\
+            a\r\n{\"pieces\":\r\n7;x=y\r\n[],\"loo\r\n7\r\nks\":[]}\r\n0\r\n\r\n";
+        assert_eq!(parse_response(answer).unwrap(), (200, br#"{"pieces":[],"looks":[]}"#.to_vec()));
+        let plain = b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n";
+        assert_eq!(parse_response(plain).unwrap(), (204, Vec::new()));
+        let sized = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n7\r";
+        assert_eq!(parse_response(sized).unwrap(), (200, b"7\r".to_vec()));
+        for cut in [&b"HTTP/1.1 200 OK\r\ntransfer-encoding: Chunked\r\n\r\na\r\nshort"[..], b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n"] {
+            assert!(parse_response(cut).is_err());
+        }
+    }
+
+    #[test]
+    fn a_library_of_any_size_is_read() {
+        let (base, _heard) = serve(vec![(
+            200,
+            "Transfer-Encoding: chunked\r\n\r\n45\r\n{\"pieces\":[{\"kind\":\"scene\",\"name\":\"native/a\",\"rev\":\"1\",\"state\":\"new\",\r\n36\r\n\"tags\":[],\"checked\":null,\"thumb\":true,\"source\":true}],\r\nb\r\n\"looks\":[]}\r\n0\r\n\r\n",
+        )]);
+        let mut t = HttpTransport { base, token: Some("ours".into()) };
+        let library = t.library().unwrap();
+        assert_eq!(library.pieces.len(), 1);
+        assert_eq!(library.pieces[0].name, "native/a");
+    }
+
+    #[test]
+    fn a_held_inbox_wait_that_times_out_is_no_change() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let held = std::thread::spawn(move || {
+            let (conn, _) = listener.accept().unwrap();
+            std::thread::sleep(Duration::from_millis(600));
+            drop(conn);
+        });
+        let mut t = HttpTransport { base, token: Some("ours".into()) };
+        assert_eq!(t.inbox_wait(7, Duration::from_millis(200)), Ok(None));
+        held.join().unwrap();
+    }
+
+    #[test]
+    fn nothing_is_asked_of_a_server_when_there_is_nothing_to_take() {
+        let base = "http://127.0.0.1:1";
+        let mut t = signed_out(base);
+        for standing in [Standing::Left, Standing::Refused("HTTP 401".into())] {
+            assert_eq!(t.take_session(&session(base), &standing), None);
+        }
+        for group in [
+            Group::Unasked,
+            Group::read(false, -34018, "", ""),
+            Group::read(true, -25300, "", ""),
+            session("https://stream.deadca7.app"),
+        ] {
+            assert_eq!(t.take_session(&group, &Standing::Idle), None);
+        }
+        let mut signed_in = HttpTransport { base: base.to_owned(), token: Some("ours".into()) };
+        assert_eq!(signed_in.take_session(&session(base), &Standing::Idle), None);
     }
 }
 
@@ -691,6 +1025,10 @@ impl Sync {
     pub fn sign_out(&self) {
         let _ = self.cmd.send(Cmd::SignOut);
     }
+
+    pub fn deadstream(&self) {
+        let _ = self.cmd.send(Cmd::Deadstream);
+    }
 }
 
 /// Start the sync thread. `dir` is the app's files dir; `root` is the bundle
@@ -719,46 +1057,64 @@ fn run_loop(
     let mut files = LocalFiles::new(root, &dir);
     files.events = Some(event_tx.clone());
     let mut inbox = 0u64;
+    if transport.token.is_none() && dir.join(LEFT_FILE).exists() {
+        stand(Standing::Left);
+    }
+
+    // a command that ended the inbox wait, kept for the top of the loop
+    let mut woke: Option<Cmd> = None;
 
     loop {
         // drain every pending command (sign in/out, a local change)
-        while let Ok(cmd) = cmd_rx.try_recv() {
+        while let Some(cmd) = woke.take().or_else(|| cmd_rx.try_recv().ok()) {
             match cmd {
                 Cmd::Claim(code) => match transport.claim(&code) {
-                    Ok(d) => {
-                        let _ = std::fs::write(dir.join(STREAM_FILE), d.format());
-                        if let Ok(mut a) = ACCOUNT.lock() {
-                            *a = account_line();
-                        }
-                    }
+                    Ok(d) => keep(&dir, &d),
                     Err(e) => eprintln!("deadsh0w: sign-in failed: {e:?}"),
                 },
                 Cmd::SignOut => {
                     if let Err(e) = transport.sign_out() {
                         eprintln!("deadsh0w: sign-out failed: {e:?}");
                     }
-                    let _ = std::fs::remove_file(dir.join(STREAM_FILE));
-                    if let Ok(mut a) = ACCOUNT.lock() {
-                        *a = account_line();
+                    transport.token = None;
+                    forget(&dir);
+                }
+                Cmd::Deadstream => {
+                    if transport.token.is_none() {
+                        stand(Standing::Idle);
                     }
                 }
                 Cmd::Tick => {}
             }
         }
 
+        let group = GROUP.lock().unwrap().clone();
+        match transport.take_session(&group, &standing()) {
+            Some(Ok(d)) => keep(&dir, &d),
+            Some(Err(why)) => {
+                eprintln!("deadsh0w: DEADSTREAM's session on this phone: {why:?}");
+                stand(why);
+            }
+            None => {}
+        }
+        say_to_console();
+
         // one pass; offline is not an error, it is the INPUT page's "offline"
         let online = droid::sync::pass(&mut files, &mut transport).is_ok();
         ONLINE.store(online, Ordering::Relaxed);
+        say_to_console();
 
         if !online {
-            std::thread::sleep(Duration::from_secs(5));
+            // try again in a while, or at once when something is asked
+            woke = cmd_rx.recv_timeout(Duration::from_secs(5)).ok();
             continue;
         }
 
         // hold the inbox open in short slices, so a local change is seen within
         // a slice, and the server's own tick ends it at once
         loop {
-            if cmd_rx.try_recv().is_ok() {
+            if let Ok(cmd) = cmd_rx.try_recv() {
+                woke = Some(cmd);
                 break;
             }
             match transport.inbox_wait(inbox, Duration::from_secs(5)) {

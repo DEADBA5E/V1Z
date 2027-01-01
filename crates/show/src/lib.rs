@@ -29,7 +29,7 @@ mod scenes;
 mod show;
 mod source;
 pub mod stream;
-mod sync;
+pub mod sync;
 mod tls;
 mod transition;
 pub mod webcuts;
