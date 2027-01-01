@@ -197,7 +197,33 @@ fn refresh_page(link: &prodjlink::Link, hub: &Hub) {
         .map(|l| l.text.clone())
         .collect();
     said.reverse();
-    *PAGE.lock().unwrap() = (report(link), said);
+    let report = report(link);
+    if std::env::var_os(CONSOLE).is_some() {
+        say_to_console(&report, &said);
+    }
+    *PAGE.lock().unwrap() = (report, said);
+}
+
+/// Set in the app's environment (`devicectl device process launch --console
+/// --environment-variables`), the LINK page down to its decks, its log and
+/// the ART-NET switch's name go to stderr whenever they change: how a Mac
+/// with the phone on a cable reads what the drawer says.
+const CONSOLE: &str = "V1Z_CONSOLE";
+
+fn say_to_console(report: &[String], log: &[String]) {
+    static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let mut now: Vec<String> =
+        report.iter().take_while(|l| *l != "DECKS").cloned().collect();
+    now.push("LOG".into());
+    now.extend(log.iter().map(|l| format!("  {l}")));
+    now.push(crate::lights::artnet_label());
+    let mut said = SAID.lock().unwrap();
+    if *said != now {
+        for line in &now {
+            eprintln!("drawer: {line}");
+        }
+        *said = now;
+    }
 }
 
 /// How often an iPhone that has not announced yet asks iOS what it does with

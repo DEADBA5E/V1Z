@@ -2,7 +2,7 @@
 //! with its IPv4 address when it has one. `droid::net` says which is which.
 
 use droid::net::Interface;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, UdpSocket};
 
 pub fn interfaces() -> Vec<Interface> {
     let mut out: Vec<Interface> = Vec::new();
@@ -49,19 +49,34 @@ pub fn station() -> Option<Ipv4Addr> {
 
 /// Send one byte to the discard port of everyone on the station's network,
 /// to learn what the system does with a broadcast from this app: where it
-/// went, and whether it was taken. `None` with no network to send on.
+/// went, and whether it was taken. `None` with no network to send on. Every
+/// call sends from the same socket while the station's address stands: iOS
+/// can take a socket's first broadcast and refuse the ones after it, and it
+/// is the later ones that say what a device announcing ten times a second gets.
 pub fn try_broadcast() -> Option<(Ipv4Addr, prodjlink::Announce)> {
+    static FROM: std::sync::Mutex<Option<(Ipv4Addr, UdpSocket)>> = std::sync::Mutex::new(None);
     let from = station()?;
     let to = prodjlink::link::guess_broadcast(from);
-    Some((to, broadcast(from, to, DISCARD)))
+    let mut held = FROM.lock().unwrap();
+    if held.as_ref().is_none_or(|(ip, _)| *ip != from) {
+        *held = match broadcaster(from) {
+            Ok(socket) => Some((from, socket)),
+            Err(e) => return Some((to, said(Err(e)))),
+        };
+    }
+    let (_, socket) = held.as_ref()?;
+    Some((to, said(socket.send_to(&[0], (to, DISCARD)))))
 }
 
 const DISCARD: u16 = 9;
 
-fn broadcast(from: Ipv4Addr, to: Ipv4Addr, port: u16) -> prodjlink::Announce {
-    let sent = std::net::UdpSocket::bind((from, 0))
-        .and_then(|s| s.set_broadcast(true).map(|()| s))
-        .and_then(|s| s.send_to(&[0], (to, port)));
+fn broadcaster(from: Ipv4Addr) -> std::io::Result<UdpSocket> {
+    let socket = UdpSocket::bind((from, 0))?;
+    socket.set_broadcast(true)?;
+    Ok(socket)
+}
+
+fn said(sent: std::io::Result<usize>) -> prodjlink::Announce {
     match sent {
         Ok(_) => prodjlink::Announce::Going { packets: 1 },
         Err(e) => prodjlink::Announce::Refused(prodjlink::Refusal::of(&e)),
@@ -75,10 +90,11 @@ mod tests {
 
     #[test]
     fn a_broadcast_the_system_takes_is_going_out() {
-        let heard = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = heard.local_addr().unwrap().port();
-        let sent = broadcast(Ipv4Addr::LOCALHOST, Ipv4Addr::LOCALHOST, port);
-        assert_eq!(sent, Announce::Going { packets: 1 });
+        let heard = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let to = heard.local_addr().unwrap();
+        let from = broadcaster(Ipv4Addr::LOCALHOST).unwrap();
+        assert!(from.broadcast().unwrap());
+        assert_eq!(said(from.send_to(&[0], to)), Announce::Going { packets: 1 });
         let mut buf = [1u8; 4];
         assert_eq!(heard.recv(&mut buf).unwrap(), 1);
     }
@@ -86,8 +102,7 @@ mod tests {
     #[test]
     fn a_broadcast_the_system_refuses_keeps_its_errno() {
         // ! An address this host does not have cannot be sent from: EADDRNOTAVAIL.
-        let from = Ipv4Addr::new(192, 0, 2, 77);
-        let Announce::Refused(r) = broadcast(from, Ipv4Addr::new(192, 0, 2, 255), DISCARD) else {
+        let Announce::Refused(r) = said(broadcaster(Ipv4Addr::new(192, 0, 2, 77)).map(|_| 0)) else {
             panic!("sent from an address this host does not have");
         };
         assert_eq!(r.name(), Some("EADDRNOTAVAIL"));
