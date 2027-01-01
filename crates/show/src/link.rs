@@ -87,6 +87,9 @@ impl Link {
                 std::thread::Builder::new()
                     .name("decks".into())
                     .spawn(move || publish(&follow, &to))?;
+                if cfg!(target_os = "ios") {
+                    try_broadcasts(link.clone())?;
+                }
                 hub.log("link", Level::Info, "reading the decks with prodjlink");
                 hub.update(|s| s.link = "prodjlink".into());
                 Some(link)
@@ -230,6 +233,23 @@ fn say_to_console(report: &[String], log: &[String]) {
 /// a broadcast.
 const TRY_BROADCAST: Duration = Duration::from_secs(5);
 
+/// What iOS did with the last broadcast sent to find out.
+static TRIED: std::sync::Mutex<Option<(Ipv4Addr, prodjlink::Announce)>> = std::sync::Mutex::new(None);
+
+/// Until the link announces, send a broadcast every [`TRY_BROADCAST`] and
+/// keep what iOS did with it. On a thread of its own: iOS can hold a send,
+/// and the decks' state must not wait on it.
+fn try_broadcasts(link: Arc<prodjlink::Link>) -> std::io::Result<()> {
+    std::thread::Builder::new().name("broadcast-check".into()).spawn(move || loop {
+        if link.announce() == prodjlink::Announce::Unsent {
+            let tried = crate::net::try_broadcast();
+            *TRIED.lock().unwrap() = tried;
+        }
+        std::thread::sleep(TRY_BROADCAST);
+    })?;
+    Ok(())
+}
+
 /// The link's report. An iPhone adds what iOS did with its broadcasts: iOS
 /// refuses them to an app signed without the multicast entitlement, and the
 /// person setting the link up reads that here instead of a number no deck lists.
@@ -238,17 +258,8 @@ fn report(link: &prodjlink::Link) -> Vec<String> {
     if !cfg!(target_os = "ios") {
         return report;
     }
-    static TRIED: std::sync::Mutex<Option<(Instant, Option<(Ipv4Addr, prodjlink::Announce)>)>> =
-        std::sync::Mutex::new(None);
-    let announce = link.announce();
-    let mut tried = TRIED.lock().unwrap();
-    if announce != prodjlink::Announce::Unsent {
-        *tried = None;
-    } else if tried.as_ref().is_none_or(|(at, _)| at.elapsed() >= TRY_BROADCAST) {
-        *tried = Some((Instant::now(), crate::net::try_broadcast()));
-    }
-    let probe = tried.as_ref().and_then(|(_, sent)| sent.as_ref());
-    droid::net::ios_report(report, &announce, probe)
+    let tried = crate::net::broadcast_held().or_else(|| TRIED.lock().unwrap().clone());
+    droid::net::ios_report(report, &link.announce(), tried.as_ref())
 }
 
 /// The player the show runs on, as the tracker's model last had it; 0 until

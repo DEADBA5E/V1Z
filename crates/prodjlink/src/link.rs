@@ -154,6 +154,39 @@ pub enum Announce {
     Going { packets: u64 },
     /// The system refused the last one.
     Refused(Refusal),
+    /// The system has had the last one for this many seconds and has neither
+    /// taken nor refused it: the send has not returned.
+    Held { seconds: u64 },
+}
+
+/// How long a send may take before it is said to be held.
+const HELD: Duration = Duration::from_secs(2);
+
+/// A send in flight, for whoever reads the state from another thread: a
+/// system that holds a send (iOS, while it waits on a person's answer about
+/// the local network) would otherwise look like a link that has sent nothing.
+#[derive(Default)]
+pub struct Sending(Mutex<Option<Instant>>);
+
+impl Sending {
+    pub const fn new() -> Sending {
+        Sending(Mutex::new(None))
+    }
+
+    /// Send, marked as in flight until the system returns.
+    pub fn send<T>(&self, send: impl FnOnce() -> T) -> T {
+        *lock(&self.0) = Some(Instant::now());
+        let sent = send();
+        *lock(&self.0) = None;
+        sent
+    }
+
+    /// The whole seconds the send in flight has been held, once it is [`HELD`].
+    pub fn held(&self, now: Instant) -> Option<u64> {
+        let since = (*lock(&self.0))?;
+        let held = now.saturating_duration_since(since);
+        (held >= HELD).then_some(held.as_secs())
+    }
 }
 
 /// A send the system refused: its errno where it gave one, and its words.
@@ -255,6 +288,7 @@ impl Announce {
             Announce::Unsent => {}
             Announce::Going { .. } => out.push("  going out".into()),
             Announce::Refused(r) => out.push(format!("  REFUSED: {r}")),
+            Announce::Held { seconds } => out.push(format!("  HELD by the system for {seconds} s")),
         }
         out
     }
@@ -263,6 +297,7 @@ impl Announce {
 struct Shared {
     cfg: Config,
     announced: Mutex<Announce>,
+    sending: Sending,
     /// Bumped whenever the number is given up, so its announcer stops.
     generation: AtomicU64,
     identity: Mutex<Option<Identity>>,
@@ -455,8 +490,13 @@ impl Shared {
     fn announce_from(&self, out: Option<&UdpSocket>, packet: &[u8], broadcast: Ipv4Addr, port: u16) {
         let Some(out) = out else { return };
         for to in destinations(broadcast, &self.cfg.targets) {
-            let sent = out.send_to(packet, SocketAddrV4::new(to, port));
-            if to == broadcast {
+            let to_port = SocketAddrV4::new(to, port);
+            if to != broadcast {
+                let _ = out.send_to(packet, to_port);
+                continue;
+            }
+            let sent = self.sending.send(|| out.send_to(packet, to_port));
+            {
                 let say = lock(&self.announced).took(sent, to);
                 if let Some(say) = say {
                     (self.trace)(&say);
@@ -1225,6 +1265,7 @@ impl Link {
             resolver,
             cfg,
             announced: Mutex::new(Announce::default()),
+            sending: Sending::new(),
             seen: Mutex::new(BTreeMap::new()),
             announce: bound.as_ref().map(|(a, _, _)| a.try_clone()).transpose()?,
             send: bound.as_ref().map(|(_, _, s)| s.try_clone()).transpose()?,
@@ -1286,7 +1327,10 @@ impl Link {
     /// What the system did with the last packet sent to the broadcast
     /// address: going out, or refused and with which error.
     pub fn announce(&self) -> Announce {
-        lock(&self.shared.announced).clone()
+        match self.shared.sending.held(Instant::now()) {
+            Some(seconds) => Announce::Held { seconds },
+            None => lock(&self.shared.announced).clone(),
+        }
     }
 
     /// Whether the link is reading without a number (it claims none and
@@ -1626,6 +1670,26 @@ mod tests {
         assert_eq!(a.took(Ok(54), to), None);
         assert_eq!(a, Announce::Going { packets: 2 });
         assert_eq!(a.lines(to), ["  announcing to 192.168.1.255", "  going out"]);
+    }
+
+    #[test]
+    fn a_send_the_system_holds_is_said_after_two_seconds() {
+        let sending = Sending::new();
+        let now = Instant::now();
+        assert_eq!(sending.held(now + Duration::from_secs(9)), None);
+        let during = sending.send(|| {
+            (
+                sending.held(Instant::now()),
+                sending.held(Instant::now() + Duration::from_millis(1900)),
+                sending.held(Instant::now() + Duration::from_secs(31)),
+            )
+        });
+        assert_eq!(during, (None, None, Some(31)));
+        assert_eq!(sending.held(Instant::now() + Duration::from_secs(31)), None);
+        assert_eq!(
+            Announce::Held { seconds: 31 }.lines(Ipv4Addr::new(10, 0, 0, 255)),
+            ["  announcing to 10.0.0.255", "  HELD by the system for 31 s"]
+        );
     }
 
     #[test]

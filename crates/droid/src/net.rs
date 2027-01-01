@@ -139,7 +139,8 @@ pub fn summary(all: &[Interface], hotspot: Option<Ipv4Addr>) -> String {
 /// What iOS is known to mean by what it did with a broadcast: it takes one
 /// from an app signed with the multicast entitlement, and refuses the rest
 /// with EHOSTUNREACH, as it does every send on the local network when the
-/// person has switched Local Network off for the app.
+/// person has switched Local Network off for the app. A send it holds is
+/// most likely waiting on that answer.
 pub fn ios_says(broadcast: &Announce) -> &'static [&'static str] {
     match broadcast {
         Announce::Going { .. } => &["  iOS allows it: multicast entitlement"],
@@ -147,6 +148,7 @@ pub fn ios_says(broadcast: &Announce) -> &'static [&'static str] {
             "  iOS: no multicast entitlement, or",
             "  Local Network is off for V1Z",
         ],
+        Announce::Held { .. } => &["  iOS: is Local Network allowed for V1Z?"],
         _ => &[],
     }
 }
@@ -353,6 +355,10 @@ mod tests {
         );
         // another errno is the system's to name: nothing is guessed about it
         assert!(ios_says(&refused("ENETDOWN")).is_empty());
+        assert_eq!(
+            ios_says(&Announce::Held { seconds: 12 }),
+            ["  iOS: is Local Network allowed for V1Z?"]
+        );
     }
 
     #[test]
@@ -374,7 +380,12 @@ mod tests {
     #[test]
     fn every_line_an_iphone_adds_fits_its_drawer() {
         let to = Ipv4Addr::new(192, 168, 100, 255);
-        for sent in [Announce::Going { packets: 1 }, refused("EHOSTUNREACH"), refused("EADDRNOTAVAIL")] {
+        for sent in [
+            Announce::Going { packets: 1 },
+            Announce::Held { seconds: 86_400 },
+            refused("EHOSTUNREACH"),
+            refused("EADDRNOTAVAIL"),
+        ] {
             for line in ios_report(vec!["THIS DEVICE".into(), "  waiting".into()], &Announce::Unsent, Some(&(to, sent))) {
                 assert!(line.len() <= 40, "{line}");
             }

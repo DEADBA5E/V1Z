@@ -65,7 +65,20 @@ pub fn try_broadcast() -> Option<(Ipv4Addr, prodjlink::Announce)> {
         };
     }
     let (_, socket) = held.as_ref()?;
-    Some((to, said(socket.send_to(&[0], (to, DISCARD)))))
+    *TRYING.lock().unwrap() = Some(to);
+    let sent = SENDING.send(|| socket.send_to(&[0], (to, DISCARD)));
+    Some((to, said(sent)))
+}
+
+static SENDING: prodjlink::Sending = prodjlink::Sending::new();
+static TRYING: std::sync::Mutex<Option<Ipv4Addr>> = std::sync::Mutex::new(None);
+
+/// The broadcast [`try_broadcast`] sent that the system has neither taken nor
+/// refused: where it was going, and for how long it has been held.
+pub fn broadcast_held() -> Option<(Ipv4Addr, prodjlink::Announce)> {
+    let seconds = SENDING.held(std::time::Instant::now())?;
+    let to = (*TRYING.lock().unwrap())?;
+    Some((to, prodjlink::Announce::Held { seconds }))
 }
 
 const DISCARD: u16 = 9;

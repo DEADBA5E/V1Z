@@ -485,6 +485,7 @@ pub fn start_artnet(hub: Arc<Hub>, file: std::path::PathBuf) {
 type Sent = (Ipv4Addr, Option<prodjlink::Refusal>);
 
 static ARTNET_SENT: Mutex<Vec<Sent>> = Mutex::new(Vec::new());
+static ARTNET_SENDING: prodjlink::Sending = prodjlink::Sending::new();
 
 fn artnet_socket(ip: Ipv4Addr) -> io::Result<std::net::UdpSocket> {
     let socket = std::net::UdpSocket::bind((ip, 0))?;
@@ -495,15 +496,19 @@ fn artnet_socket(ip: Ipv4Addr) -> io::Result<std::net::UdpSocket> {
 /// One packet to everyone on the socket's network: the refusal, when the
 /// system gave one (an iPhone without the multicast entitlement: EHOSTUNREACH).
 fn artnet_send(socket: &std::net::UdpSocket, packet: &[u8], port: u16) -> Option<prodjlink::Refusal> {
-    socket
-        .send_to(packet, (Ipv4Addr::BROADCAST, port))
+    ARTNET_SENDING
+        .send(|| socket.send_to(packet, (Ipv4Addr::BROADCAST, port)))
         .err()
         .map(|e| prodjlink::Refusal::of(&e))
 }
 
 /// What the ART-NET switch is called: where it sends from, or the refusal.
 pub fn artnet_label() -> String {
-    droid::lights::artnet_label(artnet(), &ARTNET_SENT.lock().unwrap())
+    droid::lights::artnet_label(
+        artnet(),
+        &ARTNET_SENT.lock().unwrap(),
+        ARTNET_SENDING.held(Instant::now()),
+    )
 }
 
 #[cfg(any(target_os = "android", target_os = "linux"))]
@@ -613,7 +618,7 @@ mod tests {
         // ! Without SO_BROADCAST the system refuses a broadcast: EHOSTUNREACH on a Mac, EACCES on Linux.
         let refusal = artnet_send(&socket, &art_dmx(1, 0, &[0; 512]), port).unwrap();
         assert!(refusal.name().is_some(), "{refusal}");
-        let label = droid::lights::artnet_label(true, &[(Ipv4Addr::LOCALHOST, Some(refusal.clone()))]);
+        let label = droid::lights::artnet_label(true, &[(Ipv4Addr::LOCALHOST, Some(refusal.clone()))], None);
         assert_eq!(label, format!("ART-NET: REFUSED, {refusal}").to_uppercase());
     }
 

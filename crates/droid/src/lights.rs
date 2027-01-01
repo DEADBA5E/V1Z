@@ -64,10 +64,14 @@ pub fn label(adapter: Adapter, usb: bool, asking: bool, artnet: bool) -> &'stati
 
 /// What the ART-NET switch is called: off it is only its name; on, where the
 /// packets leave from, or the error the system refused them with (an iPhone
-/// signed without the multicast entitlement is refused every broadcast).
-pub fn artnet_label(on: bool, from: &[(Ipv4Addr, Option<Refusal>)]) -> String {
+/// signed without the multicast entitlement is refused every broadcast), or
+/// for how many seconds the system has `held` a send without returning.
+pub fn artnet_label(on: bool, from: &[(Ipv4Addr, Option<Refusal>)], held: Option<u64>) -> String {
     if !on {
         return "ART-NET".into();
+    }
+    if let Some(seconds) = held {
+        return format!("ART-NET: HELD BY THE SYSTEM FOR {seconds} S");
     }
     if let Some(refusal) = from.iter().find_map(|(_, r)| r.as_ref()) {
         return format!("ART-NET: REFUSED, {refusal}").to_uppercase();
@@ -145,14 +149,16 @@ mod tests {
         let other = Ipv4Addr::new(172, 20, 10, 1);
         let errno = (1..200).find(|n| prodjlink::link::errno_name(*n) == Some("EHOSTUNREACH")).unwrap();
         let no = Refusal::of(&std::io::Error::from_raw_os_error(errno));
-        assert_eq!(artnet_label(false, &[(ip, None)]), "ART-NET");
-        assert_eq!(artnet_label(true, &[]), "ART-NET: NO NETWORK");
-        assert_eq!(artnet_label(true, &[(ip, None)]), "ART-NET: SENDING FROM 192.168.1.23");
-        assert_eq!(artnet_label(true, &[(ip, None), (other, None)]), "ART-NET: SENDING ON 2 NETWORKS");
+        assert_eq!(artnet_label(false, &[(ip, None)], None), "ART-NET");
+        assert_eq!(artnet_label(true, &[], None), "ART-NET: NO NETWORK");
+        assert_eq!(artnet_label(true, &[(ip, None)], None), "ART-NET: SENDING FROM 192.168.1.23");
+        assert_eq!(artnet_label(true, &[(ip, None), (other, None)], None), "ART-NET: SENDING ON 2 NETWORKS");
         assert_eq!(
-            artnet_label(true, &[(ip, None), (other, Some(no.clone()))]),
+            artnet_label(true, &[(ip, None), (other, Some(no.clone()))], None),
             format!("ART-NET: REFUSED, EHOSTUNREACH (ERRNO {errno})")
         );
+        assert_eq!(artnet_label(true, &[(ip, None)], Some(14)), "ART-NET: HELD BY THE SYSTEM FOR 14 S");
+        assert_eq!(artnet_label(false, &[(ip, None)], Some(14)), "ART-NET");
         assert_eq!(artnet_said(3, &[]), ["Art-Net: no network to send on"]);
         assert_eq!(
             artnet_said(3, &[(ip, None), (other, Some(no))]),
