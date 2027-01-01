@@ -197,7 +197,11 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath "$A" -
 	-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
 	> "$B/ship-export.log" 2>&1 || {
 	tail -30 "$B/ship-export.log" >&2
-	uploaded || die "xcodebuild export/upload of build $N failed: $(why "$B/ship-export.log")"
+	# Another run sent this build first (the build box follows main while mq deploys it): the
+	# build is there, whether App Store Connect lists it yet (uploaded) or has only just taken
+	# it and says so in its refusal, which names the version it already holds.
+	taken() { grep -Eq "previously uploaded version: [^0-9]{0,4}$N([^0-9]|\$)" "$B/ship-export.log"; }
+	uploaded || taken || die "xcodebuild export/upload of build $N failed: $(why "$B/ship-export.log")"
 	echo "ship: the export reported a failure, but build $N is on App Store Connect" >&2
 }
 
