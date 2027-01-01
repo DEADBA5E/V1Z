@@ -630,10 +630,13 @@ impl HttpTransport {
         Ok(d)
     }
 
+    /// Sign out the device this transport's token belongs to. The server's
+    /// plain `DELETE /api/devices/{name}` refuses a device removing itself
+    /// (409), so the transport posts the dedicated self-sign-out route with
+    /// only its own token.
     fn sign_out(&mut self) -> Result<(), Error> {
-        if let Some(d) = device() {
-            let path = format!("/api/devices/{}", pct(&d.name));
-            let (status, _) = self.send("DELETE", &path, None, None, None, &[], None)?;
+        if self.token.is_some() {
+            let (status, _) = self.send("POST", "/api/devices/signout", None, None, None, &[], None)?;
             if status != 204 {
                 return Err(Error::Refused);
             }
@@ -1129,5 +1132,79 @@ fn run_loop(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HttpTransport;
+    use droid::sync::Error;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    /// A one-request local HTTP server. It answers `status` (no body) and
+    /// hands back the request head it received, so a test can assert what the
+    /// transport sent.
+    fn one_shot(status: u16) -> (String, std::sync::mpsc::Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut head = Vec::new();
+            let mut chunk = [0u8; 1024];
+            while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut chunk).unwrap();
+                head.extend_from_slice(&chunk[..n]);
+            }
+            let _ = tx.send(String::from_utf8_lossy(&head).into_owned());
+            let reason = if status == 204 { "No Content" } else { "Conflict" };
+            write!(
+                stream,
+                "HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            stream.flush().unwrap();
+        });
+        (format!("http://{addr}"), rx)
+    }
+
+    fn transport(base: String, token: Option<&str>) -> HttpTransport {
+        HttpTransport {
+            base,
+            token: token.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn sign_out_posts_its_own_token_and_clears_it() {
+        let (base, rx) = one_shot(204);
+        let mut t = transport(base, Some("dev-token"));
+        t.sign_out().unwrap();
+        let head = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(head.starts_with("POST /api/devices/signout HTTP/1.1"), "{head}");
+        assert!(head.contains("Authorization: Bearer dev-token"), "{head}");
+        assert!(!head.contains("DELETE"), "{head}");
+        assert_eq!(t.token, None);
+    }
+
+    #[test]
+    fn sign_out_refused_keeps_the_token() {
+        let (base, rx) = one_shot(409);
+        let mut t = transport(base, Some("dev-token"));
+        assert!(matches!(t.sign_out(), Err(Error::Refused)));
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        assert_eq!(t.token, Some("dev-token".to_owned()));
+    }
+
+    #[test]
+    fn sign_out_with_no_token_is_a_noop() {
+        let mut t = transport("http://127.0.0.1:1".to_owned(), None);
+        t.sign_out().unwrap();
+        assert_eq!(t.token, None);
     }
 }
