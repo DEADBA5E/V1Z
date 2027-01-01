@@ -110,7 +110,7 @@ pub fn list(s: &hud::State, cuts: &[String], blackout: bool, skipped: usize) -> 
         control("lights.usb", "USB", Setting::On(crate::lights::usb_on())),
         control(
             "lights.artnet",
-            "ART-NET",
+            &crate::lights::artnet_label(),
             Setting::On(crate::lights::artnet()),
         ),
         control(

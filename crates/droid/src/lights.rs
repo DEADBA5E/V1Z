@@ -2,6 +2,9 @@
 //! android crate reads the lead from V1Z's hub and the tape from `mic`, and
 //! hands the choice back to V1Z's `dmx` rig; the choice itself is pure.
 
+use prodjlink::Refusal;
+use std::net::Ipv4Addr;
+
 /// What the rig moves to: a beat phase, a tempo, a low band and whether it is
 /// playing.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,6 +62,43 @@ pub fn label(adapter: Adapter, usb: bool, asking: bool, artnet: bool) -> &'stati
     }
 }
 
+/// What the ART-NET switch is called: off it is only its name; on, where the
+/// packets leave from, or the error the system refused them with (an iPhone
+/// signed without the multicast entitlement is refused every broadcast).
+pub fn artnet_label(on: bool, from: &[(Ipv4Addr, Option<Refusal>)]) -> String {
+    if !on {
+        return "ART-NET".into();
+    }
+    if let Some(refusal) = from.iter().find_map(|(_, r)| r.as_ref()) {
+        return format!("ART-NET: REFUSED, {refusal}").to_uppercase();
+    }
+    match from {
+        [] => "ART-NET: NO NETWORK".into(),
+        [(ip, _)] => format!("ART-NET: SENDING FROM {ip}"),
+        many => format!("ART-NET: SENDING ON {} NETWORKS", many.len()),
+    }
+}
+
+/// What the log says when where Art-Net leaves from, or what the system does
+/// with it, changes.
+pub fn artnet_said(universe: u16, from: &[(Ipv4Addr, Option<Refusal>)]) -> Vec<String> {
+    if from.is_empty() {
+        return vec!["Art-Net: no network to send on".into()];
+    }
+    let going: Vec<String> =
+        from.iter().filter(|(_, r)| r.is_none()).map(|(ip, _)| ip.to_string()).collect();
+    let mut out = Vec::new();
+    if !going.is_empty() {
+        out.push(format!("Art-Net: sending universe {universe} from {}", going.join(", ")));
+    }
+    for (ip, refusal) in from {
+        if let Some(refusal) = refusal {
+            out.push(format!("Art-Net from {ip}: the system refused the broadcast: {refusal}"));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,6 +137,30 @@ mod tests {
         assert_eq!(label(Unplugged, true, false, false), "LIGHTS: UNPLUGGED");
         assert_eq!(label(None, true, false, true), "LIGHTS: ART-NET");
         assert_eq!(label(None, true, false, false), "LIGHTS");
+    }
+
+    #[test]
+    fn the_artnet_switch_says_where_it_sends_or_the_refusal() {
+        let ip = Ipv4Addr::new(192, 168, 1, 23);
+        let other = Ipv4Addr::new(172, 20, 10, 1);
+        let errno = (1..200).find(|n| prodjlink::link::errno_name(*n) == Some("EHOSTUNREACH")).unwrap();
+        let no = Refusal::of(&std::io::Error::from_raw_os_error(errno));
+        assert_eq!(artnet_label(false, &[(ip, None)]), "ART-NET");
+        assert_eq!(artnet_label(true, &[]), "ART-NET: NO NETWORK");
+        assert_eq!(artnet_label(true, &[(ip, None)]), "ART-NET: SENDING FROM 192.168.1.23");
+        assert_eq!(artnet_label(true, &[(ip, None), (other, None)]), "ART-NET: SENDING ON 2 NETWORKS");
+        assert_eq!(
+            artnet_label(true, &[(ip, None), (other, Some(no.clone()))]),
+            format!("ART-NET: REFUSED, EHOSTUNREACH (ERRNO {errno})")
+        );
+        assert_eq!(artnet_said(3, &[]), ["Art-Net: no network to send on"]);
+        assert_eq!(
+            artnet_said(3, &[(ip, None), (other, Some(no))]),
+            [
+                "Art-Net: sending universe 3 from 192.168.1.23".to_string(),
+                format!("Art-Net from 172.20.10.1: the system refused the broadcast: EHOSTUNREACH (errno {errno})"),
+            ]
+        );
     }
 
     #[test]

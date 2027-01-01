@@ -429,13 +429,17 @@ pub fn start_artnet(hub: Arc<Hub>, file: std::path::PathBuf) {
             let mut sockets: Vec<(Ipv4Addr, std::net::UdpSocket)> = Vec::new();
             let mut looked: Option<Instant> = None;
             let mut sequence = 0u8;
-            let mut said: Vec<Ipv4Addr> = Vec::new();
+            let mut said: Option<Vec<Sent>> = None;
+            let mut next = Instant::now();
             loop {
-                std::thread::sleep(ARTNET_EVERY);
+                // ! By the clock, not a sleep after the work: 40 packets a second, not 38.
+                next = (next + ARTNET_EVERY).max(Instant::now());
+                std::thread::sleep(next.saturating_duration_since(Instant::now()));
                 if !artnet() {
                     sockets.clear();
-                    said.clear();
+                    said = None;
                     looked = None;
+                    ARTNET_SENT.lock().unwrap().clear();
                     continue;
                 }
                 // the adapter's thread works the frame out when there is one
@@ -452,9 +456,7 @@ pub fn start_artnet(hub: Arc<Hub>, file: std::path::PathBuf) {
                         if sockets.iter().any(|(have, _)| *have == ip) {
                             continue;
                         }
-                        let bound = std::net::UdpSocket::bind((ip, 0))
-                            .and_then(|s| s.set_broadcast(true).map(|()| s));
-                        if let Ok(socket) = bound {
+                        if let Ok(socket) = artnet_socket(ip) {
                             sockets.push((ip, socket));
                         }
                     }
@@ -462,28 +464,46 @@ pub fn start_artnet(hub: Arc<Hub>, file: std::path::PathBuf) {
                 // 0 is "no sequence" in Art-Net: count 1..=255
                 sequence = sequence % 255 + 1;
                 let packet = art_dmx(sequence, universe(), &frame);
-                sockets.retain(|(ip, socket)| {
-                    match socket.send_to(&packet, (Ipv4Addr::BROADCAST, ARTNET_PORT)) {
-                        Ok(_) => true,
-                        Err(e) => {
-                            hub.log("lights", Level::Warn, format!("Art-Net from {ip}: {e}"));
-                            false
-                        }
+                let sent: Vec<Sent> = sockets
+                    .iter()
+                    .map(|(ip, socket)| (*ip, artnet_send(socket, &packet, ARTNET_PORT)))
+                    .collect();
+                if said.as_ref() != Some(&sent) {
+                    for line in droid::lights::artnet_said(universe(), &sent) {
+                        let level = if line.contains("refused") { Level::Warn } else { Level::Info };
+                        hub.log("lights", level, line);
                     }
-                });
-                let sending: Vec<Ipv4Addr> = sockets.iter().map(|(ip, _)| *ip).collect();
-                if sending != said {
-                    let from = sending.iter().map(Ipv4Addr::to_string).collect::<Vec<_>>();
-                    let text = if from.is_empty() {
-                        "Art-Net: no network to send on".to_owned()
-                    } else {
-                        format!("Art-Net: sending universe {} from {}", universe(), from.join(", "))
-                    };
-                    hub.log("lights", Level::Info, text);
-                    said = sending;
+                    ARTNET_SENT.lock().unwrap().clone_from(&sent);
+                    said = Some(sent);
                 }
             }
         });
+}
+
+/// An address Art-Net leaves from, and the refusal when the system would not
+/// take the last packet sent from it.
+type Sent = (Ipv4Addr, Option<prodjlink::Refusal>);
+
+static ARTNET_SENT: Mutex<Vec<Sent>> = Mutex::new(Vec::new());
+
+fn artnet_socket(ip: Ipv4Addr) -> io::Result<std::net::UdpSocket> {
+    let socket = std::net::UdpSocket::bind((ip, 0))?;
+    socket.set_broadcast(true)?;
+    Ok(socket)
+}
+
+/// One packet to everyone on the socket's network: the refusal, when the
+/// system gave one (an iPhone without the multicast entitlement: EHOSTUNREACH).
+fn artnet_send(socket: &std::net::UdpSocket, packet: &[u8], port: u16) -> Option<prodjlink::Refusal> {
+    socket
+        .send_to(packet, (Ipv4Addr::BROADCAST, port))
+        .err()
+        .map(|e| prodjlink::Refusal::of(&e))
+}
+
+/// What the ART-NET switch is called: where it sends from, or the refusal.
+pub fn artnet_label() -> String {
+    droid::lights::artnet_label(artnet(), &ARTNET_SENT.lock().unwrap())
 }
 
 #[cfg(any(target_os = "android", target_os = "linux"))]
@@ -579,4 +599,29 @@ pub fn label(state: &hud::State) -> &'static str {
 pub fn plug(usb: Option<std::io::Result<OwnedFd>>) {
     ASKING.store(false, Ordering::Relaxed);
     *PLUGGED.lock().unwrap() = Some(usb.map_or(Plugged::Blocked, Plugged::Usb));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn artnet_keeps_the_refusal_the_system_gave() {
+        let heard = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        let port = heard.local_addr().unwrap().port();
+        let socket = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        // ! Without SO_BROADCAST the system refuses a broadcast: EHOSTUNREACH on a Mac, EACCES on Linux.
+        let refusal = artnet_send(&socket, &art_dmx(1, 0, &[0; 512]), port).unwrap();
+        assert!(refusal.name().is_some(), "{refusal}");
+        let label = droid::lights::artnet_label(true, &[(Ipv4Addr::LOCALHOST, Some(refusal.clone()))]);
+        assert_eq!(label, format!("ART-NET: REFUSED, {refusal}").to_uppercase());
+    }
+
+    #[test]
+    fn an_art_dmx_packet_is_530_bytes_for_the_universe() {
+        let packet = art_dmx(7, 3, &[9; 512]);
+        assert_eq!(packet.len(), 530);
+        assert_eq!(&packet[..12], b"Art-Net\0\x00\x50\x00\x0e");
+        assert_eq!(packet[12..18], [7, 0, 3, 0, 2, 0]);
+    }
 }

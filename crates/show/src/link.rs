@@ -197,7 +197,32 @@ fn refresh_page(link: &prodjlink::Link, hub: &Hub) {
         .map(|l| l.text.clone())
         .collect();
     said.reverse();
-    *PAGE.lock().unwrap() = (link.report(), said);
+    *PAGE.lock().unwrap() = (report(link), said);
+}
+
+/// How often an iPhone that has not announced yet asks iOS what it does with
+/// a broadcast.
+const TRY_BROADCAST: Duration = Duration::from_secs(5);
+
+/// The link's report. An iPhone adds what iOS did with its broadcasts: iOS
+/// refuses them to an app signed without the multicast entitlement, and the
+/// person setting the link up reads that here instead of a number no deck lists.
+fn report(link: &prodjlink::Link) -> Vec<String> {
+    let report = link.report();
+    if !cfg!(target_os = "ios") {
+        return report;
+    }
+    static TRIED: std::sync::Mutex<Option<(Instant, Option<(Ipv4Addr, prodjlink::Announce)>)>> =
+        std::sync::Mutex::new(None);
+    let announce = link.announce();
+    let mut tried = TRIED.lock().unwrap();
+    if announce != prodjlink::Announce::Unsent {
+        *tried = None;
+    } else if tried.as_ref().is_none_or(|(at, _)| at.elapsed() >= TRY_BROADCAST) {
+        *tried = Some((Instant::now(), crate::net::try_broadcast()));
+    }
+    let probe = tried.as_ref().and_then(|(_, sent)| sent.as_ref());
+    droid::net::ios_report(report, &announce, probe)
 }
 
 /// The player the show runs on, as the tracker's model last had it; 0 until

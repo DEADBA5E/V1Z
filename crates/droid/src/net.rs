@@ -6,6 +6,7 @@
 //! stream's uplink). The servers listen on all of them; this says which
 //! address belongs to which, for the codes and the status line.
 
+use prodjlink::Announce;
 use std::net::Ipv4Addr;
 
 /// An interface as `getifaddrs` lists it: its name, and its IPv4 address when
@@ -135,6 +136,46 @@ pub fn summary(all: &[Interface], hotspot: Option<Ipv4Addr>) -> String {
     parts.join("  ·  ")
 }
 
+/// What iOS is known to mean by what it did with a broadcast: it takes one
+/// from an app signed with the multicast entitlement, and refuses the rest
+/// with EHOSTUNREACH, as it does every send on the local network when the
+/// person has switched Local Network off for the app.
+pub fn ios_says(broadcast: &Announce) -> &'static [&'static str] {
+    match broadcast {
+        Announce::Going { .. } => &["  iOS allows it: multicast entitlement"],
+        Announce::Refused(r) if r.name() == Some("EHOSTUNREACH") => &[
+            "  iOS: no multicast entitlement, or",
+            "  Local Network is off for V1Z",
+        ],
+        _ => &[],
+    }
+}
+
+/// The link's report as an iPhone shows it: what iOS did with the announce
+/// under the line that says where it goes. Before the link has announced (no
+/// player heard yet, which a refused phone may never do), what iOS did with
+/// `probe`, one broadcast sent to find out, under this device's line.
+pub fn ios_report(
+    mut report: Vec<String>,
+    announce: &Announce,
+    probe: Option<&(Ipv4Addr, Announce)>,
+) -> Vec<String> {
+    let says = |a: &Announce| ios_says(a).iter().map(|l| (*l).to_string());
+    if *announce != Announce::Unsent {
+        if let Some(at) = report.iter().position(|l| l.starts_with("  announcing to ")) {
+            let at = (at + 2).min(report.len());
+            report.splice(at..at, says(announce));
+        }
+    } else if let Some((to, sent)) = probe {
+        let mut lines = sent.lines(*to);
+        lines[0] = format!("  broadcast to {to}");
+        lines.extend(says(sent));
+        let at = 2.min(report.len());
+        report.splice(at..at, lines);
+    }
+    report
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,5 +300,84 @@ mod tests {
         // on the wire alone, the wire is not called wifi
         let wire = ifs(&[("eth0", Some([192, 168, 9, 1]))]);
         assert_eq!(summary(&wire, None), "WIFI none  ·  ETHERNET 192.168.9.1");
+    }
+
+    fn refused(name: &str) -> Announce {
+        let errno = (1..200).find(|n| prodjlink::link::errno_name(*n) == Some(name)).unwrap();
+        Announce::Refused(prodjlink::Refusal::of(&std::io::Error::from_raw_os_error(errno)))
+    }
+
+    fn lines(list: &[&str]) -> Vec<String> {
+        list.iter().map(|l| (*l).to_string()).collect()
+    }
+
+    #[test]
+    fn an_iphone_says_what_the_entitlement_gave() {
+        let joined = lines(&[
+            "THIS DEVICE",
+            "   5  DEADVIZ  192.168.1.23",
+            "  announcing to 192.168.1.255",
+            "  going out",
+            "DEVICES",
+        ]);
+        assert_eq!(
+            ios_report(joined, &Announce::Going { packets: 9 }, None),
+            lines(&[
+                "THIS DEVICE",
+                "   5  DEADVIZ  192.168.1.23",
+                "  announcing to 192.168.1.255",
+                "  going out",
+                "  iOS allows it: multicast entitlement",
+                "DEVICES",
+            ])
+        );
+    }
+
+    #[test]
+    fn an_iphone_says_the_refusal_where_the_announce_is() {
+        let no = refused("EHOSTUNREACH");
+        let Announce::Refused(r) = &no else { unreachable!() };
+        let state = format!("  REFUSED: {r}");
+        let joined = lines(&[
+            "THIS DEVICE",
+            "   5  DEADVIZ  192.168.1.23",
+            "  announcing to 192.168.1.255",
+            &state,
+        ]);
+        let out = ios_report(joined, &no, None);
+        assert_eq!(out[3], state);
+        assert!(state.starts_with("  REFUSED: EHOSTUNREACH (errno "), "{state}");
+        assert_eq!(
+            out[4..],
+            lines(&["  iOS: no multicast entitlement, or", "  Local Network is off for V1Z"])
+        );
+        // another errno is the system's to name: nothing is guessed about it
+        assert!(ios_says(&refused("ENETDOWN")).is_empty());
+    }
+
+    #[test]
+    fn an_iphone_that_hears_no_player_still_says_what_ios_did() {
+        let waiting = lines(&["THIS DEVICE", "  waiting to hear a player", "DEVICES"]);
+        let to = Ipv4Addr::new(192, 168, 1, 255);
+        let out = ios_report(waiting.clone(), &Announce::Unsent, Some(&(to, refused("EHOSTUNREACH"))));
+        assert_eq!(out[..3], lines(&["THIS DEVICE", "  waiting to hear a player", "  broadcast to 192.168.1.255"]));
+        assert!(out[3].starts_with("  REFUSED: EHOSTUNREACH"));
+        assert_eq!(out[6], "DEVICES");
+        let out = ios_report(waiting.clone(), &Announce::Unsent, Some(&(to, Announce::Going { packets: 1 })));
+        assert_eq!(
+            out[2..5],
+            lines(&["  broadcast to 192.168.1.255", "  going out", "  iOS allows it: multicast entitlement"])
+        );
+        assert_eq!(ios_report(waiting.clone(), &Announce::Unsent, None), waiting);
+    }
+
+    #[test]
+    fn every_line_an_iphone_adds_fits_its_drawer() {
+        let to = Ipv4Addr::new(192, 168, 100, 255);
+        for sent in [Announce::Going { packets: 1 }, refused("EHOSTUNREACH"), refused("EADDRNOTAVAIL")] {
+            for line in ios_report(vec!["THIS DEVICE".into(), "  waiting".into()], &Announce::Unsent, Some(&(to, sent))) {
+                assert!(line.len() <= 40, "{line}");
+            }
+        }
     }
 }
