@@ -13,6 +13,7 @@ pub mod device;
 pub mod display;
 pub mod library;
 pub mod lights;
+pub mod pace;
 pub mod looks;
 pub mod mic;
 pub mod model;

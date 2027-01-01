@@ -87,14 +87,14 @@ pub struct Running {
 }
 
 impl Running {
-    /// Whether the encoder wants a frame now, to hold its rate.
+    /// Whether the encoder wants a frame now, to hold its rate. The show
+    /// draws at the display's rate, which the stream's need not divide (24
+    /// into 60): each frame is due a frame's length after the last was due,
+    /// not after it was drawn, so the rate asked for is the rate sent (2 and
+    /// 3 display frames by turns) and not the next one down that divides.
     pub fn due(&mut self, now: Instant) -> bool {
-        let due = self
-            .drawn
-            .is_none_or(|t| now.duration_since(t) + Duration::from_millis(4) >= self.frame);
-        if due {
-            self.drawn = Some(now);
-        }
+        let (due, next) = droid::pace::due(self.drawn, now, self.frame);
+        self.drawn = next;
         due
     }
 }

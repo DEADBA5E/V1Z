@@ -40,12 +40,18 @@ pub fn station(all: &[Interface], hotspot: Option<Ipv4Addr>) -> Option<Ipv4Addr>
         .or_else(|| with(&|n| !cellular_name(n)))
 }
 
+fn tunnel_name(name: &str) -> bool {
+    ["tun", "tap", "wg", "ppp", "ipsec", "utun"].iter().any(|p| name.starts_with(p))
+}
+
 /// Every address the servers are reached at, and every network a broadcast
-/// should go out on: each interface's real address but cellular's, once.
+/// should go out on: each interface's real address, once, but cellular's
+/// and a VPN's (a tunnel is a way out, not a room with lights in it).
 pub fn reachable(all: &[Interface]) -> Vec<Ipv4Addr> {
     let mut out = Vec::new();
     for (name, ip) in all {
-        if let Some(ip) = ip.filter(|ip| real(*ip) && !cellular_name(name)) {
+        let local = !cellular_name(name) && !tunnel_name(name);
+        if let Some(ip) = ip.filter(|ip| real(*ip) && local) {
             if !out.contains(&ip) {
                 out.push(ip);
             }
@@ -225,6 +231,8 @@ mod tests {
             ("eth0", None),
             ("eth1", Some([192, 168, 9, 1])),
             ("dummy0", Some([192, 168, 9, 1])),
+            ("tun0", Some([10, 66, 0, 7])),
+            ("wg0", Some([10, 66, 0, 8])),
         ]);
         let want = [[192, 168, 50, 3], [10, 112, 153, 85], [192, 168, 9, 1]].map(Ipv4Addr::from);
         assert_eq!(reachable(&all), want);
