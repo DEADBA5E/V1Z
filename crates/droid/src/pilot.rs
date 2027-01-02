@@ -918,13 +918,13 @@ impl Pilot {
             return None;
         }
         if self.cut_bag.is_empty() {
-            self.cut_bag = (0..self.cuts.len()).collect();
+            self.cut_bag = (0..self.cuts.len()).filter(|&i| !self.taste.skipped(&self.cuts[i])).collect();
             shuffle(&mut self.cut_bag, &mut self.rng);
         }
         let mut best: Option<(usize, f64)> = None;
         for (pos, &idx) in self.cut_bag.iter().enumerate() {
             let name = &self.cuts[idx];
-            if name == current {
+            if name == current || self.taste.skipped(name) {
                 continue;
             }
             let draw = match self.taste.cut(name) {
@@ -1130,6 +1130,20 @@ mod tests {
         // one cut, and it is on air: nothing to change to
         assert_eq!(p.random_cut(&cuts[..2], "a"), None);
         assert_eq!(p.random_cut(&[], ""), None);
+    }
+
+    #[test]
+    fn the_autopilot_never_chooses_a_cut_skipped_for_good() {
+        let cuts: Vec<String> = ["a", "b", "c"].map(String::from).into();
+        let mut p = Pilot::new(&[], &cuts, 7);
+        let _ = p.choose_cut("");
+        p.skip_forever("c");
+        for _ in 0..50 {
+            assert_ne!(p.choose_cut("").as_deref(), Some("c"));
+        }
+        p.skip_forever("a");
+        p.skip_forever("b");
+        assert_eq!(p.choose_cut(""), None);
     }
 
     #[test]
