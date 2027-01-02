@@ -223,22 +223,56 @@ export default {
 };
 `;
 
-export const pictureCut = (dataUrl, width, height) => around(
-  `const picture = new Image();\npicture.src = ${JSON.stringify(dataUrl)};\nawait picture.decode();`,
-  width, height, `c.drawImage(picture, 0, 0, ${width}, ${height});`);
+// The show's colors for a picture: black, then its three accents from dark to
+// light, as far along as the picture's own color is light.
+const INK = `const light = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b;
+const ramp = (colors) => [[0, 0, 0], ...colors.map((c) => c.map((v) => v * 255)).sort((a, b) => light(a) - light(b))];
+const ink = (stops, grade, rgb) => {
+  const at = Math.min(2.999, (light(rgb) / 255) * 3), k = Math.floor(at);
+  return rgb.map((v, i) => v + (stops[k][i] + (stops[k + 1][i] - stops[k][i]) * (at - k) - v) * grade);
+};
+`;
 
-/** `follow`: the shapes take the show's colors, as strongly as the color fader says. */
+/** `follow`: the picture takes the show's colors, as strongly as the color fader says. */
+export function pictureCut(dataUrl, width, height, follow) {
+  const load = `const picture = new Image();\npicture.src = ${JSON.stringify(dataUrl)};\nawait picture.decode();`;
+  if (!follow) return around(load, width, height, `c.drawImage(picture, 0, 0, ${width}, ${height});`);
+  const by = Math.min(1, 960 / width, 540 / height);
+  const [w, h] = [Math.max(1, Math.round(width * by)), Math.max(1, Math.round(height * by))];
+  return around(`${INK}${load}
+const inked = Object.assign(document.createElement("canvas"), { width: ${w}, height: ${h} });
+const ic = inked.getContext("2d", { willReadFrequently: true });
+ic.imageSmoothingQuality = "high";
+ic.drawImage(picture, 0, 0, ${w}, ${h});
+const own = ic.getImageData(0, 0, ${w}, ${h});
+const now = ic.createImageData(${w}, ${h});
+let last = "";
+function dye(colors, grade) {
+  const key = [...colors.flat(), grade].map((v) => v.toFixed(2)).join();
+  if (key === last) return;
+  last = key;
+  const stops = ramp(colors);
+  const shades = Array.from({ length: 256 }, (_, v) => ink(stops, 1, [v, v, v]));
+  for (let i = 0; i < own.data.length; i += 4) {
+    const shade = shades[Math.round(light([own.data[i], own.data[i + 1], own.data[i + 2]]))];
+    for (let k = 0; k < 3; k++) now.data[i + k] = own.data[i + k] + (shade[k] - own.data[i + k]) * grade;
+    now.data[i + 3] = own.data[i + 3];
+  }
+  ic.putImageData(now, 0, 0);
+}`, width, height, `dye(colors, grade);
+      c.drawImage(inked, 0, 0, ${width}, ${height});`);
+}
+
 export const tracedCut = ({ height, layers, width }, follow) => around(
-  `const shapes = ${JSON.stringify(layers.map((l) => [l.rgb, l.path]))}.map(([rgb, d]) => [rgb, new Path2D(d)]);`,
+  `${follow ? INK : ""}const shapes = ${JSON.stringify(layers.map((l) => [l.rgb, l.path]))}.map(([rgb, d]) => [rgb, new Path2D(d)]);`,
   width * 4, height * 4,
   `c.lineJoin = "round";
-      c.lineWidth = 2;
-      shapes.forEach(([rgb, path], i) => {
-        const ink = \`rgb(\${rgb.map((v, k) => ${follow ? "v + (colors[i % 3][k] * 255 - v) * grade" : "v"}).join(" ")})\`;
-        c.fillStyle = c.strokeStyle = ink;
+      c.lineWidth = 2;${follow ? "\n      const stops = ramp(colors);" : ""}
+      for (const [rgb, path] of shapes) {
+        c.fillStyle = c.strokeStyle = \`rgb(\${${follow ? "ink(stops, grade, rgb)" : "rgb"}.join(" ")})\`;
         c.fill(path, "evenodd");
         c.stroke(path);
-      });`);
+      }`);
 
 /** Four colors for a palette, darkest first: the picture's own, filled in where it has fewer. */
 export function paletteOf(colors) {

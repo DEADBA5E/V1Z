@@ -23,7 +23,7 @@
 <label id="drop"><input id="file" type="file" accept="image/png">Choose a PNG, or drop one here</label>
 <p id="said" role="status"></p>
 <div id="made" hidden>
-  <div class="row"><label>Name <input id="name" type="text" maxlength="48"></label><label><input id="follow" type="checkbox"> compiled takes the show's colors</label></div>
+  <div class="row"><label>Name <input id="name" type="text" maxlength="48"></label><label><input id="follow" type="checkbox"> takes the show's colors</label></div>
   <div id="both">
     <figure><canvas id="original" width="960" height="540"></canvas><figcaption><span>Original</span><span id="original-size"></span></figcaption><button id="use-original">USE ORIGINAL</button></figure>
     <figure><canvas id="compiled" width="960" height="540"></canvas><figcaption><span>Compiled</span><span id="compiled-size"></span></figcaption><button id="use-compiled">USE COMPILED</button></figure>
@@ -37,7 +37,7 @@
   const kb = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
   const say = (text) => { $("said").textContent = text; };
   const sides = { compiled: {}, original: {} };
-  let shapes, again = 0;
+  let original, shapes, again = 0;
 
   async function show(side, source) {
     const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
@@ -48,6 +48,10 @@
     const size = new Blob([source]).size;
     $(`${side}-size`).textContent = kb(size) + (size > MOST ? " · over 2 MB" : "");
     $(`use-${side}`).disabled = size > MOST;
+  }
+  async function showBoth() {
+    await show("original", pictureCut(...original, $("follow").checked));
+    await show("compiled", tracedCut(shapes, $("follow").checked));
   }
   const frame = (beat) => ({ beat, colors: [...$("colors").children].slice(1).map((i) => [1, 3, 5].map((at) => parseInt(i.value.slice(at, at + 2), 16) / 255)), grade: 0.72 });
   function play(ms) {
@@ -75,8 +79,8 @@
       c.drawImage(picture, 0, 0, w, h);
       shapes = trace(c.getImageData(0, 0, w, h));
       if (!shapes.layers.length) throw new Error("nothing to trace: the picture is see-through");
-      await show("original", pictureCut(dataUrl.replace(/^data:[^,]*,/, "data:image/png;base64,"), width, height));
-      await show("compiled", tracedCut(shapes, $("follow").checked));
+      original = [dataUrl.replace(/^data:[^,]*,/, "data:image/png;base64,"), width, height];
+      await showBoth();
       if (mine !== again) return;
       $("name").value = $("palette-name").value = file.name.replace(/\.png$/i, "");
       paletteOf(shapes.layers.map((l) => l.rgb)).forEach((hex, i) => { $("colors").children[i].value = hex; });
@@ -100,7 +104,7 @@
     };
   }
   $("use-palette").onclick = () => keep({ kind: "palette", name: $("palette-name").value, source: JSON.stringify([...$("colors").children].map((i) => i.value)) });
-  $("follow").onchange = () => show("compiled", tracedCut(shapes, $("follow").checked));
+  $("follow").onchange = showBoth;
   $("file").onchange = () => take($("file").files[0]);
   const drop = $("drop");
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };

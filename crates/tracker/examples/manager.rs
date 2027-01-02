@@ -289,7 +289,14 @@ impl eframe::App for Demo {
                 manager::Intent::DeleteLook(name) => {
                     self.library.looks.retain(|l| l.name != name);
                 }
-                manager::Intent::Thumb { .. } => {}
+                manager::Intent::Thumb { .. }
+                | manager::Intent::AddPack(_)
+                | manager::Intent::RefreshPack(_)
+                | manager::Intent::RemovePack(_)
+                | manager::Intent::SavePack(_)
+                | manager::Intent::DownloadPack(_)
+                | manager::Intent::OpenPng
+                | manager::Intent::MakePack { .. } => {}
             }
         }
 
