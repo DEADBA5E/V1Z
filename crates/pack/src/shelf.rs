@@ -139,7 +139,7 @@ mod tests {
     }
 
     fn manifest(id: &str, pieces: &str) -> String {
-        format!(r#"{{"format":1,"id":"{id}","name":"{id}","pieces":[{pieces}]}}"#)
+        format!(r#"{{"type":"cut-pack","id":"{id}","name":"{id}","pieces":[{pieces}]}}"#)
     }
 
     fn pack(id: &str, cut: &str, source: &str) -> Vec<u8> {
@@ -188,7 +188,7 @@ mod tests {
             (zip(&[("manifest.json", &cut("x", "")), ("a.js", &big)]), "over 2048 KB"),
             (zip(&[("manifest.json", &cut("../x", "")), ("a.js", "")]), "bad Cut name"),
             (zip(&[("manifest.json", &cut("x", r#","thumb":"a.js""#)), ("a.js", "1")]), "not a jpeg"),
-            (zip(&[("manifest.json", &manifest("one", "").replace("\"format\":1", "\"format\":2"))]), "pack format 2"),
+            (zip(&[("manifest.json", &manifest("one", "").replace("cut-pack", "app"))]), "is a \"app\", not a cut-pack"),
             (pack("../up", "x", ""), "bad pack id"),
             (zip(&[("manifest.json", &cut("x", "").replace("\"cut\"", "\"palette\"")), ("a.js", r##"["#000000","#ff0000","#00ff00","blue"]"##)]), "bad color"),
         ] {

@@ -11,7 +11,8 @@ use std::collections::HashSet;
 use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-pub const FORMAT: u32 = 1;
+/// What a cartridge with cuts, scenes and palettes inside says it is.
+pub const TYPE: &str = "cut-pack";
 pub const MAX_PACK: usize = 64 << 20;
 const MAX_MANIFEST: u64 = 1 << 20;
 /// Room for a cut with a picture inside it.
@@ -64,7 +65,8 @@ pub struct Piece {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
-    pub format: u32,
+    #[serde(rename = "type")]
+    pub is: String,
     pub id: String,
     pub name: String,
     #[serde(default)]
@@ -105,7 +107,7 @@ pub fn check(bytes: &[u8]) -> anyhow::Result<Manifest> {
     ensure!(bytes.len() <= MAX_PACK, "the pack is over {} MB", MAX_PACK >> 20);
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).context("not a zip")?;
     let manifest: Manifest = serde_json::from_slice(&read(&mut zip, "manifest.json", MAX_MANIFEST)?).context("manifest.json")?;
-    ensure!(manifest.format == FORMAT, "pack format {}; this V1Z reads {FORMAT}", manifest.format);
+    ensure!(manifest.is == TYPE, "this cartridge is a {:?}, not a {TYPE}", manifest.is);
     ensure!(is_id(&manifest.id), "bad pack id {:?}", manifest.id);
     let mut seen = HashSet::new();
     for piece in &manifest.pieces {

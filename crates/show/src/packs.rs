@@ -136,7 +136,7 @@ fn make(Make { name, pieces }: Make, find: impl Fn(Kind, &str) -> Option<(Vec<u8
         listed.push(pack::Piece { kind, name: piece, file, thumb });
     }
     let version = old.map_or(1, |h| h.pack.manifest.version + 1);
-    let manifest = pack::Manifest { format: pack::FORMAT, id, name: name.into(), author: String::new(), version, pieces: listed };
+    let manifest = pack::Manifest { is: pack::TYPE.into(), id, name: name.into(), author: String::new(), version, pieces: listed };
     let files: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
     let held = shelf().add(&pack::build(manifest, &files)?, "", "")?;
     CHANGED.store(true, Ordering::Release);
@@ -352,7 +352,7 @@ mod tests {
     fn zip(id: &str, source: &str) -> Vec<u8> {
         pack::build(
             pack::Manifest {
-                format: pack::FORMAT,
+                is: pack::TYPE.into(),
                 id: id.into(),
                 name: "Net".into(),
                 author: String::new(),

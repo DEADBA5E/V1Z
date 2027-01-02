@@ -5,7 +5,7 @@
 //! to take, where a trailing `*` takes every name that starts so.
 
 use anyhow::{Context, ensure};
-use pack::{FORMAT, Kind, Manifest, Piece};
+use pack::{Kind, Manifest, Piece, TYPE};
 use std::path::{Path, PathBuf};
 
 #[derive(serde::Deserialize)]
@@ -58,7 +58,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
     let count = pieces.len();
-    let manifest = Manifest { format: FORMAT, id: recipe.id, name: recipe.name, author: recipe.author, version: recipe.version, pieces };
+    let manifest = Manifest { is: TYPE.into(), id: recipe.id, name: recipe.name, author: recipe.author, version: recipe.version, pieces };
     let files: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
     let bytes = pack::build(manifest, &files)?;
     std::fs::write(out, &bytes)?;
