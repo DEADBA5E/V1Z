@@ -110,6 +110,15 @@ fn source_of(m: &Meta) -> Option<Vec<u8>> {
         .or_else(|| std::fs::read(m.source.as_ref()?).ok())
 }
 
+/// A piece's rev. A pack's preset goes by its pack: there can be thousands, and
+/// the sync never compares a packed piece.
+fn rev_of(m: &Meta) -> String {
+    match pack::Kind::parse(&m.kind).filter(|k| *k == pack::Kind::Preset).and_then(|k| pack::shelf().owner(k, &m.name)) {
+        Some(pack) => pack.sha256[..12].to_owned(),
+        None => source_of(m).map(|bytes| library::rev(&bytes)).unwrap_or_default(),
+    }
+}
+
 fn packed(kind: &str, name: &str) -> bool {
     pack::Kind::parse(kind).is_some_and(|kind| pack::shelf().has(kind, name))
 }
@@ -170,9 +179,7 @@ impl Store {
                     .map(|m| Entry {
                         kind: m.kind.to_owned(),
                         name: m.name.clone(),
-                        rev: source_of(m)
-                            .map(|bytes| library::rev(&bytes))
-                            .unwrap_or_default(),
+                        rev: rev_of(m),
                         source: m.source.is_some() || packed(&m.kind, &m.name),
                         // asked now, not at the store's making: the picture
                         // folders are placed after it, and pictures arrive later

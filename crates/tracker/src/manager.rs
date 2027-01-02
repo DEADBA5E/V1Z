@@ -142,6 +142,7 @@ pub struct ShelfPack {
     pub version: u32,
     pub cuts: u32,
     pub scenes: u32,
+    pub presets: u32,
     pub palettes: u32,
     /// Where it came from; empty when it was made here.
     pub url: String,
@@ -1037,7 +1038,7 @@ impl Manager {
                 for pack in self.packs.packs.clone() {
                     let by = if pack.author.is_empty() { String::new() } else { format!(" · {}", pack.author) };
                     let of = |n: u32, what: &str| if n == 0 { String::new() } else { format!(" · {n} {what}{}", if n == 1 { "" } else { "s" }) };
-                    let about = format!("v{}{by}{}{}{}", pack.version, of(pack.cuts, "cut"), of(pack.scenes, "scene"), of(pack.palettes, "palette"));
+                    let about = format!("v{}{by}{}{}{}{}", pack.version, of(pack.cuts, "cut"), of(pack.scenes, "scene"), of(pack.presets, "preset"), of(pack.palettes, "palette"));
                     let sure = self.removing.as_deref() == Some(&pack.id);
                     let remove = if sure { "SURE?" } else { "REMOVE" };
                     let mut buttons = vec![(if pack.url.is_empty() { "CHANGE" } else { "REFRESH" }, BtnLook::Plain), ("DOWNLOAD", BtnLook::Plain)];

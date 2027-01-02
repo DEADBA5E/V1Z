@@ -7,14 +7,15 @@ pub use shelf::{Held, Shelf, shelf};
 use anyhow::{Context, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 /// What a cartridge with cuts, scenes and palettes inside says it is.
 pub const TYPE: &str = "cut-pack";
 pub const MAX_PACK: usize = 64 << 20;
-const MAX_MANIFEST: u64 = 1 << 20;
+/// Room to list a whole MilkDrop library.
+const MAX_MANIFEST: u64 = 4 << 20;
 /// Room for a cut with a picture inside it.
 pub const MAX_SOURCE: u64 = 2 << 20;
 const MAX_THUMB: u64 = 512 << 10;
@@ -24,6 +25,7 @@ const MAX_THUMB: u64 = 512 << 10;
 pub enum Kind {
     Cut,
     Scene,
+    Preset,
     Palette,
 }
 
@@ -32,6 +34,7 @@ impl Kind {
         match kind {
             "cut" => Some(Self::Cut),
             "scene" => Some(Self::Scene),
+            "preset" => Some(Self::Preset),
             "palette" => Some(Self::Palette),
             _ => None,
         }
@@ -41,6 +44,7 @@ impl Kind {
         match self {
             Self::Cut => "cut",
             Self::Scene => "scene",
+            Self::Preset => "preset",
             Self::Palette => "palette",
         }
     }
@@ -50,6 +54,7 @@ impl Kind {
             && match self {
                 Self::Cut | Self::Palette => !name.contains('/'),
                 Self::Scene => name.starts_with("native/"),
+                Self::Preset => !name.starts_with("native/"),
             }
     }
 }
@@ -102,8 +107,8 @@ fn read(zip: &mut zip::ZipArchive<impl Read + Seek>, file: &str, max: u64) -> an
     Ok(bytes)
 }
 
-/// Read a pack whole, so nothing in it can fail once it is playing.
-pub fn check(bytes: &[u8]) -> anyhow::Result<Manifest> {
+/// Read what a pack lists, and that it holds each file.
+fn listed(bytes: &[u8]) -> anyhow::Result<(Manifest, zip::ZipArchive<Cursor<&[u8]>>)> {
     ensure!(bytes.len() <= MAX_PACK, "the pack is over {} MB", MAX_PACK >> 20);
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).context("not a zip")?;
     let manifest: Manifest = serde_json::from_slice(&read(&mut zip, "manifest.json", MAX_MANIFEST)?).context("manifest.json")?;
@@ -113,8 +118,18 @@ pub fn check(bytes: &[u8]) -> anyhow::Result<Manifest> {
     for piece in &manifest.pieces {
         ensure!(piece.kind.names(&piece.name), "bad {:?} name {:?}", piece.kind, piece.name);
         ensure!(seen.insert((piece.kind, &piece.name)), "{} is listed twice", piece.name);
+        ensure!(zip.index_for_name(&piece.file).is_some(), "{} is not in the pack", piece.file);
+    }
+    Ok((manifest, zip))
+}
+
+/// Read a pack whole, so nothing in it can fail once it is playing.
+pub fn check(bytes: &[u8]) -> anyhow::Result<Manifest> {
+    let (manifest, mut zip) = listed(bytes)?;
+    for piece in &manifest.pieces {
         let source = read(&mut zip, &piece.file, MAX_SOURCE)?;
-        if std::str::from_utf8(&source).is_err() {
+        // MilkDrop presets are older than UTF-8
+        if piece.kind != Kind::Preset && std::str::from_utf8(&source).is_err() {
             bail!("{} is not text", piece.file);
         }
         if piece.kind == Kind::Palette {
@@ -147,12 +162,21 @@ pub struct Pack {
     pub manifest: Manifest,
     pub sha256: String,
     path: PathBuf,
+    index: HashMap<Kind, HashMap<String, usize>>,
 }
 
 impl Pack {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-        Ok(Self { manifest: check(&bytes)?, sha256: sha256(&bytes), path: path.into() })
+        Ok(Self::new(listed(&bytes)?.0, &bytes, path.into()))
+    }
+
+    fn new(manifest: Manifest, bytes: &[u8], path: PathBuf) -> Self {
+        let mut index: HashMap<Kind, HashMap<String, usize>> = HashMap::new();
+        for (i, piece) in manifest.pieces.iter().enumerate() {
+            index.entry(piece.kind).or_default().insert(piece.name.clone(), i);
+        }
+        Self { manifest, sha256: sha256(bytes), path, index }
     }
 
     pub fn bytes(&self) -> std::io::Result<Vec<u8>> {
@@ -160,7 +184,7 @@ impl Pack {
     }
 
     fn piece(&self, kind: Kind, name: &str) -> Option<&Piece> {
-        self.manifest.pieces.iter().find(|p| p.kind == kind && p.name == name)
+        self.manifest.pieces.get(*self.index.get(&kind)?.get(name)?)
     }
 
     fn file(&self, file: &str, max: u64) -> Option<Vec<u8>> {

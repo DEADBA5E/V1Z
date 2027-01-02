@@ -123,10 +123,11 @@ fn make(Make { name, pieces }: Make, find: impl Fn(Kind, &str) -> Option<(Vec<u8
         let (folder, ext) = match kind {
             Kind::Cut => ("cuts", "js"),
             Kind::Scene => ("scenes", "wgsl"),
+            Kind::Preset => ("presets", "milk"),
             Kind::Palette => ("palettes", "json"),
         };
         let Some((source, still)) = find(kind, &piece) else { bail!("{piece} has no source here to pack") };
-        let stem = piece.rsplit('/').next().unwrap_or(&piece);
+        let stem = piece.strip_prefix("native/").unwrap_or(&piece);
         let file = format!("{folder}/{stem}.{ext}");
         files.push((file.clone(), source));
         let thumb = still.map(|still| {
@@ -159,7 +160,7 @@ struct Mine {
 fn keep_mine(new: Mine, find: impl Fn(Kind, &str) -> Option<(Vec<u8>, Option<Vec<u8>>)>) -> anyhow::Result<String> {
     let name = id_of(&new.name);
     ensure!(!name.is_empty(), "name it first");
-    ensure!(new.kind != Kind::Scene, "a picture makes a cut or a palette");
+    ensure!(matches!(new.kind, Kind::Cut | Kind::Palette), "a picture makes a cut or a palette");
     let held = shelf().get(&id_of(MINE));
     let had: Vec<(Kind, String)> = held.iter().flat_map(|h| h.pack.manifest.pieces.iter().map(|p| (p.kind, p.name.clone()))).collect();
     let this = (new.kind, name.clone());
@@ -218,7 +219,7 @@ fn listing() -> Packs {
             let count = |kind| pack.manifest.pieces.iter().filter(|p| p.kind == kind).count() as u32;
             let m = &pack.manifest;
             let pieces = m.pieces.iter().map(|p| (p.kind.as_str().to_owned(), p.name.clone())).collect();
-            ShelfPack { pieces, id: m.id.clone(), name: m.name.clone(), author: m.author.clone(), version: m.version, cuts: count(Kind::Cut), scenes: count(Kind::Scene), palettes: count(Kind::Palette), url }
+            ShelfPack { pieces, id: m.id.clone(), name: m.name.clone(), author: m.author.clone(), version: m.version, cuts: count(Kind::Cut), scenes: count(Kind::Scene), presets: count(Kind::Preset), palettes: count(Kind::Palette), url }
         })
         .collect();
     let palettes = palettes().into_iter().map(|(name, colors)| (name, colors.map(|c| format!("#{c:06x}")).to_vec())).collect();
@@ -404,6 +405,26 @@ mod tests {
         let heard = heard.join().unwrap();
         assert_eq!(heard[..4], ["GET /net.zip HTTP/1.1", "GET /real.zip HTTP/1.1", "HEAD /net.zip HTTP/1.1", "HEAD /net.zip HTTP/1.1"]);
         assert!(add("file:///etc/passwd").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_add_that_fails_leaves_nothing_and_the_next_try_works() {
+        let dir = std::env::temp_dir().join(format!("show-retry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _one = ONE.lock().unwrap();
+        open(&dir);
+        changed();
+        let good = zip("net", "1");
+        let length = format!("Content-Length: {}\r\n", good.len());
+        let (base, heard) = serve(vec![("502 Bad Gateway", String::new(), vec![]), ("200 OK", length, good)]);
+        let url = format!("{base}/net.zip");
+        assert!(add(&url).unwrap_err().to_string().contains("HTTP 502"));
+        assert!(!changed() && listing().packs.is_empty());
+        add(&url).unwrap();
+        assert!(changed());
+        assert_eq!(listing().packs.len(), 1);
+        heard.join().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
     }
 

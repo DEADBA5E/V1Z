@@ -19,6 +19,7 @@ pub fn tags(json: &[u8]) -> anyhow::Result<Tags> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
+    /// A preset file here; empty when only a pack holds it.
     Milkdrop(PathBuf),
     Native,
 }
@@ -50,6 +51,8 @@ pub struct Registry {
     cursor: usize,
     rng: u64,
     tagged: HashSet<usize>,
+    /// Every name the survey says to skip, for the ones a pack brings later.
+    unfit: HashSet<String>,
     avoided: HashSet<usize>,
     gone: HashSet<usize>,
     heavy: HashSet<usize>,
@@ -68,6 +71,10 @@ impl Registry {
         let milkdrop = library.presets.iter().map(|p| Scene { name: library.name(p), kind: Kind::Milkdrop(p.clone()) });
         let native = native::scan(from.root).into_iter().map(|name| Scene { name, kind: Kind::Native });
         let mut registry = Self::new(milkdrop.chain(native).collect(), from.tags, from.skip, seed);
+        for name in pack::shelf().names(pack::Kind::Preset) {
+            registry.add(Scene { name, kind: Kind::Milkdrop(PathBuf::new()) });
+        }
+        registry.shuffle();
         let kept = from.skipped.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
         registry.skipped = from.skipped;
         for name in kept.lines().filter(|l| !l.is_empty()) {
@@ -83,7 +90,9 @@ impl Registry {
         let index = scenes.iter().enumerate().map(|(i, s)| (s.name.clone(), i)).collect();
         let tagged: HashSet<usize> =
             scenes.iter().enumerate().filter(|(_, s)| tags.get(&s.name).is_some_and(|t| t.iter().any(|t| skip.contains(t)))).map(|(i, _)| i).collect();
+        let unfit = tags.iter().filter(|(_, t)| t.iter().any(|t| skip.contains(t))).map(|(n, _)| n.clone()).collect();
         let mut registry = Self {
+            unfit,
             order: (0..scenes.len()).collect(),
             scenes,
             index,
@@ -260,16 +269,23 @@ impl Registry {
         self.skipped_count = 0;
     }
 
-    /// Make these the native scenes there are, as when a pack comes or goes.
-    pub fn set_native(&mut self, names: Vec<String>) {
-        let names: HashSet<String> = names.into_iter().collect();
-        self.gone = self.scenes.iter().enumerate().filter(|(_, s)| s.kind == Kind::Native && !names.contains(&s.name)).map(|(i, _)| i).collect();
+    /// Make these the native scenes there are, and these the presets the packs
+    /// hold, as when a pack comes or goes.
+    pub fn set_packed(&mut self, native: Vec<String>, presets: Vec<String>) {
+        let (natives, packed): (HashSet<&String>, HashSet<&String>) = (native.iter().collect(), presets.iter().collect());
+        let gone = |s: &Scene| match &s.kind {
+            Kind::Native => !natives.contains(&s.name),
+            Kind::Milkdrop(file) => file.as_os_str().is_empty() && !packed.contains(&s.name),
+        };
+        self.gone = self.scenes.iter().enumerate().filter(|(_, s)| gone(s)).map(|(i, _)| i).collect();
         self.heavy.clear();
         let hidden = self.skipped.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
-        for name in names {
-            let new = !self.index.contains_key(&name);
-            self.add(Scene { name: name.clone(), kind: Kind::Native });
-            if new && hidden.lines().any(|l| l == name) {
+        let hidden: HashSet<&str> = hidden.lines().collect();
+        let native = native.into_iter().map(|name| Scene { name, kind: Kind::Native });
+        for scene in native.chain(presets.into_iter().map(|name| Scene { name, kind: Kind::Milkdrop(PathBuf::new()) })) {
+            let (new, hide) = (!self.index.contains_key(&scene.name), hidden.contains(scene.name.as_str()));
+            self.add(scene);
+            if new && hide {
                 self.avoided.insert(self.scenes.len() - 1);
             }
         }
@@ -281,6 +297,10 @@ impl Registry {
             return;
         }
         let i = self.scenes.len();
+        if self.unfit.contains(&scene.name) {
+            self.tagged.insert(i);
+            self.avoided.insert(i);
+        }
         self.index.insert(scene.name.clone(), i);
         self.scenes.push(scene);
         self.order.push(i);
@@ -292,16 +312,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_packs_presets_come_and_go_and_never_play_what_the_survey_skips() {
+        let tags = Tags::from([("b/flash".to_owned(), vec!["strobe".to_owned()])]);
+        let here = Scene { name: "a".into(), kind: Kind::Milkdrop("/p/a.milk".into()) };
+        let mut r = Registry::new(vec![here], &tags, &SKIP.map(String::from), 1);
+        r.set_packed(vec![], vec!["a".into(), "b/calm".into(), "b/flash".into()]);
+        assert_eq!(r.names(), ["a", "b/calm", "b/flash"]);
+        let mut playable = r.playable();
+        playable.sort();
+        assert_eq!(playable, ["a", "b/calm"]);
+        r.set_packed(vec![], vec![]);
+        assert_eq!(r.names(), ["a"], "the preset that is a file here stays");
+    }
+
+    #[test]
     fn a_packs_scenes_come_and_go() {
         let mut r = registry(&["a", "native/x"], &[]);
         r.played("native/x");
-        r.set_native(vec!["native/y".into()]);
+        r.set_packed(vec!["native/y".into()], vec![]);
         assert_eq!(r.names(), ["a", "native/y"]);
         assert_eq!(r.len(), 2);
         assert!(r.find("native/x").is_none());
         assert!((0..50).all(|_| r.next().unwrap().name != "native/x" && r.random().unwrap().name != "native/x"));
         assert_eq!(r.sibling(1).unwrap().name, "native/y");
-        r.set_native(vec!["native/x".into()]);
+        r.set_packed(vec!["native/x".into()], vec![]);
         assert_eq!(r.names(), ["a", "native/x"]);
     }
 

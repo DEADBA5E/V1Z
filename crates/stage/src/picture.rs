@@ -61,6 +61,8 @@ pub struct Picture {
     native: Option<Box<dyn Native>>,
     root: PathBuf,
     quiet: PathBuf,
+    on_air: PathBuf,
+    taken: u32,
     quieted: bool,
     unseen_frames: u32,
     reduced: bool,
@@ -90,6 +92,8 @@ impl Picture {
             queue: gpu.queue.clone(),
             native: None,
             root,
+            on_air: quiet.with_file_name("on-air"),
+            taken: 0,
             quiet,
             quieted: false,
             unseen_frames: 0,
@@ -109,12 +113,27 @@ impl Picture {
 
     pub fn load(&mut self, scene: &Scene, blend: f32) -> anyhow::Result<()> {
         match &scene.kind {
-            Kind::Milkdrop(path) => self.load_preset(path, blend),
+            Kind::Milkdrop(path) => match pack::shelf().source(pack::Kind::Preset, &scene.name) {
+                Some(source) => {
+                    let path = self.take_out(&source)?;
+                    self.load_preset(&path, blend)
+                }
+                None => self.load_preset(path, blend),
+            },
             Kind::Native => {
                 let source = native::source(&self.root, &scene.name)?;
                 self.load_native(&scene.name, source.as_deref())
             }
         }
+    }
+
+    /// A pack's preset as a file, which is what MilkDrop reads. The last few
+    /// stay, for the ones still loading or blending out.
+    fn take_out(&mut self, source: &[u8]) -> anyhow::Result<PathBuf> {
+        self.taken = (self.taken + 1) % 4;
+        let path = self.on_air.with_extension(format!("{}.milk", self.taken));
+        std::fs::write(&path, source).map_err(|e| anyhow::anyhow!("write {}: {e}", path.display()))?;
+        Ok(path)
     }
 
     pub fn load_preset(&mut self, path: &Path, blend: f32) -> anyhow::Result<()> {

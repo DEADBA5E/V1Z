@@ -29,6 +29,12 @@ pub fn cycling(lane: Lane, autopilot: bool) -> bool {
     autopilot && CYCLE[lane as usize].load(Ordering::Relaxed)
 }
 
+/// The lanes that cycle after one is told to cycle or to stay.
+fn turned(mut cycling: [bool; 2], lane: Lane, on: bool) -> [bool; 2] {
+    cycling[lane as usize] = on;
+    cycling
+}
+
 const BLEND: f32 = 2.7;
 const MESH: u32 = 32;
 const SWITCH_SECONDS: f32 = 30.0;
@@ -519,7 +525,7 @@ impl Show {
     /// Take up the scenes and cuts there are now that the packs changed.
     pub fn take_packs(&mut self, files: &Files, seed: u64) {
         let registry = &mut self.stage.player.registry;
-        registry.set_native(stage::native::scan(&files.root));
+        registry.set_packed(stage::native::scan(&files.root), pack::shelf().names(pack::Kind::Preset));
         let _ = self.pilot.save(&files.pilot);
         self.pilot = pilot_of(files, &self.stage.player.registry, seed);
         self.hub().set_cuts(hud::cuts_with(pack::shelf().names(pack::Kind::Cut), seed));
@@ -630,8 +636,7 @@ impl Show {
     /// lands when both stay; switching one lane leaves the other as it was.
     pub(crate) fn set_cycle(&mut self, lane: Lane, on: bool) {
         let flying = self.hub().read(|s| s.autopilot);
-        let mut now = [cycling(Lane::Scenes, flying), cycling(Lane::Cuts, flying)];
-        now[lane as usize] = on;
+        let now = turned([cycling(Lane::Scenes, flying), cycling(Lane::Cuts, flying)], lane, on);
         for (flag, on) in CYCLE.iter().zip(now) {
             flag.store(on, Ordering::Relaxed);
         }
@@ -844,5 +849,19 @@ impl Show {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grounded_pilot_cycles_nothing_and_one_lane_wakes_alone() {
+        assert!(!cycling(Lane::Scenes, false) && !cycling(Lane::Cuts, false));
+        let held = [false, false];
+        assert_eq!(turned(held, Lane::Scenes, true), [true, false]);
+        assert_eq!(turned(held, Lane::Cuts, true), [false, true]);
+        assert_eq!(turned([true, true], Lane::Scenes, false), [false, true]);
     }
 }

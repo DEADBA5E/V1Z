@@ -254,6 +254,15 @@ mod tests {
         let picture = Picture::new(&gpu, setup).unwrap();
         let mut player = Player::new(Registry::new(scenes.to_vec(), &Tags::new(), &[], 1), picture, Resolution::new(size, Tier::Low, None), 60.0);
         let [a, b, gone, native] = &scenes;
+        let piece = pack::Piece { kind: pack::Kind::Preset, name: "deep/quiet one".into(), file: "presets/q.milk".into(), thumb: None };
+        let manifest = pack::Manifest { is: pack::TYPE.into(), id: "stage-test".into(), name: "T".into(), author: String::new(), version: 1, pieces: vec![piece] };
+        pack::shelf().open(&dir.join("packs"));
+        pack::shelf().add(&pack::build(manifest, &[("presets/q.milk", QUIET.as_bytes())]).unwrap(), "", "").unwrap();
+        let packed = |name: &str| Scene { name: name.into(), kind: Kind::Milkdrop(Default::default()) };
+        player.play(&packed("deep/quiet one"), 0.0).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("on-air.1.milk")).unwrap(), QUIET);
+        assert!(player.play(&packed("not held"), 0.0).is_err());
+        pack::shelf().remove("stage-test").unwrap();
         player.play(a, 0.0).unwrap();
         assert!(!player.play(gone, 0.0).unwrap_err().forever);
         assert!(player.play(native, 0.0).unwrap_err().forever);

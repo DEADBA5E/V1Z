@@ -1,4 +1,4 @@
-use crate::{Kind, Pack, check, sha256};
+use crate::{Kind, Pack, check};
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -80,7 +80,7 @@ impl Shelf {
         std::fs::create_dir_all(&dir).with_context(|| format!("make {}", dir.display()))?;
         let path = dir.join(format!("{}.zip", manifest.id));
         write(&path, bytes)?;
-        let new = Held { pack: Arc::new(Pack { manifest, sha256: sha256(bytes), path }), url: url.into(), etag: etag.into() };
+        let new = Held { pack: Arc::new(Pack::new(manifest, bytes, path)), url: url.into(), etag: etag.into() };
         let mut held = self.held();
         match held.iter_mut().find(|h| h.pack.manifest.id == new.pack.manifest.id) {
             Some(old) => *old = new.clone(),
@@ -171,6 +171,55 @@ mod tests {
         assert_eq!(again.names(Kind::Cut), ["x"]);
         assert!(!dir.join("one.zip").exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_manifest_is_the_one_deadstream_and_older_packs_were_written_to() {
+        let made = crate::build(
+            crate::Manifest {
+                is: crate::TYPE.into(),
+                id: "one".into(),
+                name: "One".into(),
+                author: String::new(),
+                version: 1,
+                pieces: vec![crate::Piece { kind: Kind::Cut, name: "x".into(), file: "cuts/x.js".into(), thumb: None }],
+            },
+            &[("cuts/x.js", b"1")],
+        )
+        .unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(made)).unwrap();
+        let written: serde_json::Value = serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+        let contract = serde_json::json!({
+            "type": "cut-pack", "id": "one", "name": "One", "author": "", "version": 1,
+            "pieces": [{ "kind": "cut", "name": "x", "file": "cuts/x.js" }],
+        });
+        assert_eq!(written, contract);
+    }
+
+    #[test]
+    fn a_whole_milkdrop_library_is_a_pack() {
+        let dir = place("milk");
+        let names: Vec<String> = (0..10_000).map(|i| format!("Dancer/Martin (v{i}) - caf\u{e9} & co")).collect();
+        let files: Vec<String> = names.iter().map(|n| format!("presets/{n}.milk")).collect();
+        let pieces = names.iter().zip(&files).map(|(n, f)| crate::Piece { kind: Kind::Preset, name: n.clone(), file: f.clone(), thumb: None }).collect();
+        let manifest = crate::Manifest { is: crate::TYPE.into(), id: "milk".into(), name: "Milk".into(), author: String::new(), version: 1, pieces };
+        let latin = b"[preset00]\n// caf\xe9";
+        let bytes = crate::build(manifest, &files.iter().map(|f| (f.as_str(), latin.as_slice())).collect::<Vec<_>>()).unwrap();
+        let shelf = Shelf::default();
+        shelf.open(&dir);
+        shelf.add(&bytes, "", "").unwrap();
+        let again = Shelf::default();
+        assert!(again.open(&dir).is_empty());
+        assert_eq!(again.names(Kind::Preset).len(), 10_000);
+        assert_eq!(again.source(Kind::Preset, &names[9_999]).unwrap(), latin);
+        assert!(!again.has(Kind::Scene, &names[0]));
+        let native = zip(&[("manifest.json", &manifest_of("native/x")), ("a.milk", "")]);
+        assert!(format!("{:#}", again.add(&native, "", "").unwrap_err()).contains("bad Preset name"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn manifest_of(preset: &str) -> String {
+        manifest("bad", &format!(r#"{{"kind":"preset","name":"{preset}","file":"a.milk"}}"#))
     }
 
     #[test]
