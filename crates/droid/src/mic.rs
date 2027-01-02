@@ -113,6 +113,9 @@ pub fn columns(have: usize, source: &[[u8; 3]], into: &mut [[u8; 3]]) -> usize {
     to
 }
 
+/// How fast the resting level is followed: about 5 Hz at 48 kHz, under any bass.
+const REST: f32 = 0.00065;
+
 /// The microphone tape's own state, with the clock passed in. The android
 /// crate holds one of these behind a mutex and feeds it the wall clock.
 #[derive(Debug)]
@@ -128,6 +131,8 @@ pub struct Tape {
     /// The column being filled: its peaks, its samples so far.
     pub peak: [f32; 3],
     pub filled: usize,
+    /// Where the microphone rests: not zero on every device, and not a sound.
+    pub rest: Option<f32>,
     /// The band filters' memory.
     pub low: f32,
     pub high: f32,
@@ -150,6 +155,7 @@ impl Default for Tape {
             began: None,
             peak: [0.0; 3],
             filled: 0,
+            rest: None,
             low: 0.0,
             high: 0.0,
             bpm: 120.0,
@@ -270,6 +276,10 @@ impl Tape {
             self.grid += 1;
         }
         for &s in samples {
+            let heard = f32::from(s);
+            let rest = self.rest.get_or_insert(heard);
+            *rest += REST * (heard - *rest);
+            let s = (heard - *rest) as i16;
             if self.recent.len() == RECENT {
                 self.recent.pop_front();
             }
@@ -457,6 +467,23 @@ mod tests {
         assert_eq!(t.status, Status::Off);
         assert!(t.want(true, 0.0));
         assert_eq!(t.status, Status::Asked);
+    }
+
+    #[test]
+    fn a_stuck_microphone_is_silent_and_bass_on_an_offset_is_kept() {
+        let mut stuck = Tape::default();
+        stuck.hear(&[-21430; 9600], 1.0, 0.0);
+        assert!(stuck.columns.iter().all(|c| *c == [0, 0, 0]));
+
+        let bass = |offset: f32| -> Vec<i16> {
+            (0..48_000).map(|i| (offset + 6000.0 * (i as f32 * std::f32::consts::TAU * 50.0 / 48_000.0).sin()) as i16).collect()
+        };
+        let (mut centred, mut offset) = (Tape::default(), Tape::default());
+        centred.hear(&bass(0.0), 1.0, 0.0);
+        offset.hear(&bass(-21430.0), 1.0, 0.0);
+        let low = |t: &Tape| t.columns[75..].iter().map(|c| c[0]).max().unwrap();
+        assert!(low(&centred) > 200);
+        assert!(low(&centred).abs_diff(low(&offset)) <= 2);
     }
 
     #[test]
