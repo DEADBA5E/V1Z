@@ -1,4 +1,4 @@
-use droid::streamcfg::Config;
+use droid::streamcfg::{Config, whole_keyframe};
 use ndk::media::media_codec::{DequeuedOutputBufferInfoResult, MediaCodec, MediaCodecDirection};
 use ndk::media::media_format::MediaFormat;
 use ndk::native_window::NativeWindow;
@@ -17,6 +17,7 @@ unsafe impl Send for Codec {}
 unsafe impl Sync for Codec {}
 
 pub struct Encoder {
+    name: String,
     codec: Arc<Codec>,
     stop: Arc<AtomicBool>,
     _window: NativeWindow,
@@ -41,7 +42,8 @@ impl Encoder {
             .ok_or_else(|| anyhow::anyhow!("no {kind:?} encoder"))?;
         let mut format = MediaFormat::new();
         format.set_str("mime", mime);
-        let size = cfg.size();
+        let name = codec.name().unwrap_or_default();
+        let size = cfg.size_on(&name);
         format.set_i32("width", size.0 as i32);
         format.set_i32("height", size.1 as i32);
         format.set_i32("color-format", COLOR_FORMAT_SURFACE);
@@ -52,7 +54,6 @@ impl Encoder {
         if kind == whep::Codec::H264 {
             format.set_i32("max-bframes", 0);
             format.set_i32("profile", cfg.profile.media_codec());
-            format.set_i32("prepend-sps-pps-to-idr-frames", 1);
         }
         codec
             .configure(&format, None, MediaCodecDirection::Encoder)
@@ -96,20 +97,23 @@ impl Encoder {
         std::thread::Builder::new()
             .name("encoder".into())
             .spawn(move || {
+                let mut parameters = vec![];
                 while !stopped.load(Ordering::Relaxed) {
                     match drain.0.dequeue_output_buffer(Duration::from_millis(20)) {
                         Ok(DequeuedOutputBufferInfoResult::Buffer(out)) => {
                             let (info, flags) = (*out.info(), out.info().flags());
-                            if flags & FLAG_CODEC_CONFIG == 0 && info.size() > 0 {
-                                let (from, len) = (info.offset() as usize, info.size() as usize);
-                                if let Some(data) = out.buffer().get(from..from + len) {
-                                    feed.push(whep::Unit {
-                                        codec: kind,
-                                        data: data.to_vec(),
-                                        keyframe: flags & FLAG_KEY_FRAME != 0,
-                                        duration: frame,
-                                    });
-                                }
+                            let (from, len) = (info.offset().max(0) as usize, info.size().max(0) as usize);
+                            let data = out.buffer().get(from..from + len).unwrap_or_default();
+                            let keyframe = flags & FLAG_KEY_FRAME != 0;
+                            if flags & FLAG_CODEC_CONFIG != 0 {
+                                parameters = data.to_vec();
+                            } else if !data.is_empty() {
+                                let data = if keyframe && kind == whep::Codec::H264 {
+                                    whole_keyframe(&parameters, data)
+                                } else {
+                                    data.to_vec()
+                                };
+                                feed.push(whep::Unit { codec: kind, data, keyframe, duration: frame });
                             }
                             let _ = drain.0.release_output_buffer(out, false);
                         }
@@ -120,6 +124,7 @@ impl Encoder {
                 let _ = drain.0.stop();
             })?;
         Ok(Self {
+            name: format!("{name}, drawn at {}x{}", size.0, size.1),
             codec,
             stop,
             _window: window,
@@ -132,7 +137,7 @@ impl Encoder {
 
 impl show::stream::Encoder for Encoder {
     fn name(&self) -> String {
-        self.codec.0.name().unwrap_or_default()
+        self.name.clone()
     }
 
     fn keyframe(&self) {

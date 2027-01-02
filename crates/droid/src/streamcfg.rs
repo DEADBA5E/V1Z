@@ -75,6 +75,19 @@ pub const BITRATES: [&str; 6] = ["2 MBPS", "4 MBPS", "6 MBPS", "7 MBPS", "8 MBPS
 pub const KEYFRAMES: [&str; 3] = ["1 S", "2 S", "4 S"];
 pub const PROFILES: [&str; 3] = ["BASELINE", "MAIN", "HIGH"];
 
+const SOFTWARE_HEIGHT: u32 = 540;
+
+fn in_software(encoder: &str) -> bool {
+    encoder.starts_with("c2.android.") || encoder.starts_with("OMX.google.")
+}
+
+/// A keyframe a viewer can start on: H.264's has the stream's parameters (SPS,
+/// PPS) ahead of it. Not every encoder can be asked to put them there.
+pub fn whole_keyframe(parameters: &[u8], data: &[u8]) -> Vec<u8> {
+    let has_sps = data.windows(4).take(64).any(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 7);
+    if has_sps { data.to_vec() } else { [parameters, data].concat() }
+}
+
 /// The number a pick starts with ("720P", "30 FPS").
 fn number(pick: &str) -> Option<u32> {
     let digits: String = pick.chars().take_while(char::is_ascii_digit).collect();
@@ -85,6 +98,13 @@ impl Config {
     /// The frame's size: 16:9 at the height picked.
     pub fn size(&self) -> (u32, u32) {
         (self.height * 16 / 9, self.height)
+    }
+
+    /// The frame's size on this encoder: one the CPU runs is kept small, so the
+    /// stream does not take the show's frames.
+    pub fn size_on(&self, encoder: &str) -> (u32, u32) {
+        let height = if in_software(encoder) { self.height.min(SOFTWARE_HEIGHT) } else { self.height };
+        Self { height, ..self.clone() }.size()
     }
 
     pub fn codec_pick(&self) -> &'static str {
@@ -149,6 +169,24 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keyframe_gets_its_parameters_once() {
+        let parameters = [0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2];
+        let idr = [0, 0, 0, 1, 0x65, 3];
+        let whole = [&parameters[..], &idr[..]].concat();
+        assert_eq!(whole_keyframe(&parameters, &idr), whole);
+        assert_eq!(whole_keyframe(&parameters, &whole), whole);
+        assert_eq!(whole_keyframe(&[], &idr), idr);
+    }
+
+    #[test]
+    fn a_software_encoder_is_given_a_small_frame() {
+        let c = Config::default();
+        assert_eq!(c.size_on("c2.android.avc.encoder"), (960, 540));
+        assert_eq!(c.size_on("OMX.google.h264.encoder"), (960, 540));
+        assert_eq!(c.size_on("c2.google.avc.encoder"), (1920, 1080));
+    }
 
     #[test]
     fn the_default_is_what_a_whep_receiver_expects() {
