@@ -1,0 +1,36 @@
+{
+  "base": "e46f559bbdf161b1987cbcb61ba605f7a5e8fcd6",
+  "commit": "737d7659c086ca027d36828ba63179e0a4cf611b",
+  "cost_usd": 0.6755296,
+  "findings": [
+    {
+      "file": "crates/show/src/sync.rs",
+      "line": 1079,
+      "message": "run_loop still sets transport.token = None and calls forget(\u0026dir) when sign_out returns an error. An offline phone, or a server without the new route, therefore drops the only token that can end the device, leaving it live on the account and the next SIGN IN adding another: the symptom this commit describes. Keep the token for a retry, or at least tell the user the device was not removed.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/show/src/sync.rs",
+      "line": 1196,
+      "message": "sign_out_refused_keeps_the_token asserts a guarantee the app does not have: the only caller, run_loop, clears the token and deletes the token file right after the error. The test suggests a refused sign-out can be retried when it cannot; cover the Cmd::SignOut handling, or make the caller honour the kept token.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/show/src/sync.rs",
+      "line": 1150,
+      "message": "one_shot duplicates the local TCP test server `serve` in session_tests in this same file, which already takes a status, records the request and is used for the other /api/devices calls. Put these tests in session_tests and use serve(vec![(204, \"\")]) to drop the second server and test module.",
+      "severity": "advice"
+    },
+    {
+      "file": "737d765",
+      "line": 0,
+      "message": "The message mostly narrates the code (routes, status codes, which test paths are covered) instead of reading as a release note, which AGENTS.md asks for. Lead with the user-visible change: SIGN OUT now removes the phone from the account's devices, so signing in again no longer piles up duplicates.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "SIGN OUT now posts to /api/devices/signout with the device's own token instead of a self-DELETE that the server refused with 409. The client change is sound if the server route is deployed; the route is not in this repo, so I could not check it. The findings are non-blocking.",
+  "tree": "31fe1b416577868e224b6d71b2af411eef403279",
+  "version": 1
+}
