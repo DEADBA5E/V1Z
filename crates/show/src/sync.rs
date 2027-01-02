@@ -238,7 +238,7 @@ impl<T: Read + Write> ReadWrite for T {}
 /// One HTTP request over a plain (http) or TLS (https) connection, reading the
 /// whole answer until the server closes. `read_timeout` bounds a hold (the
 /// inbox wait's long poll).
-fn request(
+pub(crate) fn request(
     method: &str,
     url: &str,
     headers: &[(&str, String)],
@@ -282,9 +282,26 @@ fn request(
     stream.write_all(body)?;
     stream.flush()?;
     let mut buf = Vec::new();
-    stream.read_to_end(&mut buf)?;
+    if let Err(e) = stream.read_to_end(&mut buf)
+        && !(e.kind() == std::io::ErrorKind::UnexpectedEof && whole(&buf))
+    {
+        return Err(e);
+    }
     let (status, response_body) = parse_response(&buf)?;
     Ok((status, response_body))
+}
+
+/// Whether an answer cut off without a TLS goodbye had all arrived: its own
+/// length says so, or it is one that has no body.
+fn whole(buf: &[u8]) -> bool {
+    let Ok((status, body)) = parse_response(buf) else { return false };
+    let head = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or_default();
+    let head = String::from_utf8_lossy(&buf[..head]).to_ascii_lowercase();
+    let field = |name: &str| head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| *k == name).map(|(_, v)| v.trim().to_owned()));
+    match field("content-length").and_then(|n| n.parse::<usize>().ok()) {
+        Some(length) => body.len() == length,
+        None => status == 204 || field("transfer-encoding").is_some_and(|v| v.contains("chunked")),
+    }
 }
 
 /// Split an HTTP/1.1 response into its status and body.
@@ -333,7 +350,7 @@ fn unchunk(mut body: &[u8]) -> std::io::Result<Vec<u8>> {
 }
 
 /// Percent-encode a query value (a name may hold slashes and unicode).
-fn pct(s: &str) -> String {
+pub(crate) fn pct(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
@@ -1177,6 +1194,21 @@ mod tests {
         HttpTransport {
             base,
             token: token.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn only_a_whole_answer_survives_a_missing_goodbye() {
+        for (answer, want) in [
+            ("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nbody", true),
+            ("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nbod", false),
+            ("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nbody\r\n0\r\n\r\n", true),
+            ("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nbody\r\n", false),
+            ("HTTP/1.1 204 No Content\r\n\r\n", true),
+            ("HTTP/1.1 200 OK\r\n\r\nbody", false),
+            ("HTTP/1.1 200 OK\r\nContent-Le", false),
+        ] {
+            assert_eq!(super::whole(answer.as_bytes()), want, "{answer:?}");
         }
     }
 

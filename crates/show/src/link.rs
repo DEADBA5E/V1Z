@@ -288,11 +288,16 @@ fn publish(link: &prodjlink::Link, hub: &Hub) {
         let feed = feed(&snap);
         let focused = snap.decks.iter().find(|d| d.player == snap.focus);
 
-        let want = focused.map(|d| d.art.clone()).unwrap_or_default();
+        let song = crate::spotify::song().filter(|_| !focused.is_some_and(|d| d.playing));
+        let want = song.as_ref().map_or_else(|| focused.map(|d| d.art.clone()).unwrap_or_default(), |s| s.cover.as_ref().map(|_| s.art.clone()).unwrap_or_default());
         if want != art {
             hub.set_followed(None);
-            match cover(link, hub, &want) {
-                Some(Ok(img)) => hub.set_followed(Some(Arc::new(img))),
+            let found = match &song {
+                Some(song) => song.cover.clone().map(Ok),
+                None => cover(link, hub, &want).map(|img| img.map(Arc::new)),
+            };
+            match found {
+                Some(Ok(img)) => hub.set_followed(Some(img)),
                 Some(Err(e)) => hub.log("link", Level::Warn, format!("cover {want}: {e:#}")),
                 None if want.is_empty() => {}
                 None => continue,
@@ -317,7 +322,17 @@ fn publish(link: &prodjlink::Link, hub: &Hub) {
             ""
         };
         hub.set_lead(lead.follow(&feed, None, std::time::Instant::now()));
-        let (decks, focus, now) = (feed.decks(), feed.focus.into(), feed.now(shown));
+        let (decks, focus) = (feed.decks(), feed.focus.into());
+        let now = match &song {
+            Some(song) => hud::protocol::NowPlaying {
+                title: song.title.clone(),
+                artist: song.artist.clone(),
+                album: song.album.clone(),
+                art: shown.into(),
+                ..Default::default()
+            },
+            None => feed.now(shown),
+        };
         let (waveform, mut playhead) = (feed.waveform(&wave.1), feed.playhead());
         // ! With no deck playing the cuts run on the wall clock: V1Z's page does that when it is given no beat.
         if !playhead.playing {

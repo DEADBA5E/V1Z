@@ -156,6 +156,20 @@ impl Hub {
         }
     }
 
+    /// A hidden cut is never dealt, and leaves the air at once.
+    pub fn hide_cut(&self, name: &str, hidden: bool) {
+        let mut cuts = self.cuts.lock().unwrap();
+        if !hidden {
+            cuts.pick(name);
+            return;
+        }
+        cuts.retire(name);
+        drop(cuts);
+        if name == self.read(|s| s.cut.clone()) {
+            self.update(|s| s.cut.clear());
+        }
+    }
+
     pub fn rest_cut(&self) -> bool {
         let name = self.read(|s| s.cut.clone());
         if name.is_empty() {
@@ -226,5 +240,27 @@ impl Hub {
 
     pub fn uptime(&self) -> f64 {
         self.start.elapsed().as_secs_f64()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hidden_cut_leaves_the_air_and_is_never_dealt() {
+        let (hub, _actions) = Hub::new(State::default());
+        hub.set_cuts(Cuts::new(vec!["a".into(), "b".into()], 1));
+        hub.load_cut("a".into());
+        hub.hide_cut("a", true);
+        assert_eq!(hub.read(|s| s.cut.clone()), "");
+        for _ in 0..6 {
+            hub.next_cut();
+            assert_eq!(hub.read(|s| s.cut.clone()), "b");
+        }
+        hub.hide_cut("b", true);
+        hub.hide_cut("a", false);
+        hub.next_cut();
+        assert_eq!(hub.read(|s| s.cut.clone()), "a");
     }
 }

@@ -15,7 +15,7 @@ mod synth;
 pub mod webview;
 
 pub use files::Files;
-pub use art::ArtCache;
+pub use art::{ArtCache, valid as valid_art};
 pub use autopilot::{CUE_BLEND, Rotation, froze};
 pub use cuts::bundled as bundled_cuts;
 pub use hub::{CUT_OPACITY, Hub, LOG_LINES};

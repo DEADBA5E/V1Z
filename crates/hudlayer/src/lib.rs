@@ -267,6 +267,46 @@ pub fn label(px: Vec<u8>, width: u32, height: u32, rect: [u32; 4], text_: &str) 
     canvas.px
 }
 
+/// Words broken into lines no wider than `max`; a word wider than that is shortened.
+fn wrap(s: &str, size: f32, max: f32) -> Vec<String> {
+    let mut lines: Vec<String> = vec![];
+    for word in s.split_whitespace() {
+        if let Some(line) = lines.last_mut()
+            && measure(&format!("{line} {word}"), size, true) <= max
+        {
+            line.push(' ');
+            line.push_str(word);
+            continue;
+        }
+        lines.push(fit(word, size, true, max));
+    }
+    lines
+}
+
+/// A track's title, as large as fits, over its artist: centred on clear pixels.
+pub fn card(track: &Track, width: u32, height: u32, tint: [u8; 3]) -> Vec<u8> {
+    let mut canvas = Canvas::new(width, height);
+    let (w, h) = (width as f32 * 0.9, height as f32 * 0.9);
+    let small = h * 0.11;
+    let room = h - line_height(small) * 1.3;
+    let whole = |size: f32| track.title.split_whitespace().all(|word| measure(word, size, true) <= w);
+    let fits = |size: &f32| whole(*size) && wrap(&track.title, *size, w).len() as f32 * size * 1.1 <= room;
+    let size = (4..=14).rev().map(|n| h * n as f32 * 0.02).find(fits).unwrap_or(h * 0.1);
+    let mut lines = wrap(&track.title, size, w);
+    lines.truncate(((room / (size * 1.1)) as usize).max(1));
+    let tall = lines.len() as f32 * size * 1.1 + line_height(small) * 1.3;
+    let mut y = (height as f32 - tall) / 2.0;
+    let mut centred = |s: &str, y: f32, rgb, size, bold| {
+        text(&mut canvas, (width as f32 - measure(s, size, bold)) / 2.0, y, s, rgb, size, bold);
+    };
+    for line in &lines {
+        centred(line, y, [255; 3], size, true);
+        y += size * 1.1;
+    }
+    centred(&fit(&track.artist, small, false, w), y + line_height(small) * 0.3, tint, small, false);
+    canvas.premultiply(1.0)
+}
+
 /// A hairline, in vh, that stays at least a pixel on small outputs.
 fn hairline(vh: f32) -> f32 {
     (vh * 0.093).max(1.0)
@@ -540,6 +580,18 @@ mod tests {
             artist: artist.into(),
             title: title.into(),
         }
+    }
+
+    #[test]
+    fn a_long_title_is_wrapped_and_stays_on_the_card() {
+        let long = track("An Artist", "Money (Hope Ain't Gone) Supercalifragilisticexpialidocious Remix");
+        for t in [long, track("A", "Hi"), track("", "")] {
+            let px = card(&t, 384, 336, [255, 0, 0]);
+            let lit = |x: usize, y: usize| px[(y * 384 + x) * 4 + 3] > 0;
+            assert_eq!((0..336 * 384).any(|i| lit(i % 384, i / 384)), !t.title.is_empty());
+            assert!((0..336).all(|y| !lit(2, y) && !lit(381, y)) && (0..384).all(|x| !lit(x, 1) && !lit(x, 334)));
+        }
+        assert_eq!(wrap("one two", 20.0, measure("one two", 20.0, true) - 1.0), ["one", "two"]);
     }
 
     #[test]

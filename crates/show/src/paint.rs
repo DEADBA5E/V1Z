@@ -107,7 +107,7 @@ fn linear(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
-fn pass<'a>(
+pub(crate) fn pass<'a>(
     enc: &'a mut wgpu::CommandEncoder,
     view: &wgpu::TextureView,
     load: wgpu::LoadOp<wgpu::Color>,

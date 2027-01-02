@@ -92,6 +92,13 @@ pub struct Look {
     pub viz: f32,
 }
 
+impl Look {
+    /// The scale at which artwork is `height` of the picture's height.
+    pub fn scale_for(height: f32) -> f32 {
+        ((height - 0.38) / (1.25 - 0.38)).clamp(0.0, 1.0)
+    }
+}
+
 impl Default for Look {
     fn default() -> Self {
         Self {
