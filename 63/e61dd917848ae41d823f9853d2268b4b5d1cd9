@@ -1,0 +1,60 @@
+{
+  "base": "737d7659c086ca027d36828ba63179e0a4cf611b",
+  "commit": "660b518e3f4cf4dae371a6f1e00327330ea72316",
+  "cost_usd": 1.6290204000000001,
+  "findings": [
+    {
+      "file": "crates/show/src/host.rs",
+      "line": 222,
+      "message": "On Apple, `files.dir` and `files.skipped.parent()` are both `state` (crates/apple/src/files.rs:47,52), as they are on Android with no external path, so `pushed` and `kept` are the same file. Every poll then re-adopts the login: it deletes and rewrites it, logs \"signed in\" and drops the access token, forcing a token refresh about every 4 s. Skip adoption when the paths match, or use a distinct private name.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/show/src/spotify.rs",
+      "line": 171,
+      "message": "`adopt` deletes the pushed login before it is parsed or saved. If the 2 s poll reads a half-written push, or `keep` fails (e.g. disk full), the only copy of the refresh token is gone and the user must sign in again. Parse and save first, then remove the pushed file.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/show/src/link.rs",
+      "line": 291,
+      "message": "Spotify is suppressed only when the focused deck is playing, but `snap.focus` is the tracker's pick, which can be a paused deck being cued or the DEVICE deck while another deck plays. Spotify's title and cover then replace the show's during a live mix, and the pilot's track key changes, contrary to the promised \"when no deck is playing\". Check whether any deck in `snap.decks` is playing.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/show/src/spotify.rs",
+      "line": 125,
+      "message": "When a poll fails (network down, HTTP 429 or 5xx), `SONG` keeps its last value and is never expired. If the connection drops, the show displays the old song and cover indefinitely, even after playback stops. Clear it after repeated failures or once the track's remaining time has passed.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/show/src/show.rs",
+      "line": 557,
+      "message": "`set_skipped` and startup now retire hidden cuts in the hub, but `clear_skipped` only resets the registry and the pilot. After clearing the skipped list, those cuts stay out of the hub's deal (e.g. `next_cut` when a web client turns autopilot on) until picked by hand or the app restarts. Un-hide them in the hub too, and test it.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/show/src/host.rs",
+      "line": 796,
+      "message": "`art_height` is updated only inside the solo-screen branch. If an external display is connected while a mapping with `artwork` is active, that branch stops running and the last height keeps overriding the artwork scale on the unmapped display. Reset it to `None` when the mapping isn't being drawn.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/show/src/mapping.rs",
+      "line": 142,
+      "message": "`dedup` can leave fewer than three points (an outline of repeated points passes `check`), and `out.extend(left)` then emits one or two vertices. The triangle list goes out of step, so every later section is drawn wrongly instead of the file being refused. Return `None` when fewer than three points remain.",
+      "severity": "advice"
+    },
+    {
+      "file": "660b518",
+      "line": 0,
+      "message": "The commit combines independent changes: projection mapping, a Spotify client, hidden-cut persistence, microphone privacy and HTTP handling of missing TLS closes. At about 1,200 lines it is hard to review or revert one without the others; split it into a commit per feature. The message also omits the HTTP change, which affects the existing deadstream sync.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds projection mapping, Spotify now-playing with artwork, persistent hiding of cuts, and stops raw microphone sound leaving the device. Not safe yet: the Spotify login is re-adopted on every poll on Apple, can be lost during sign-in, and Spotify can replace a deck that is playing.",
+  "tree": "63e61dd917848ae41d823f9853d2268b4b5d1cd9",
+  "version": 1
+}
