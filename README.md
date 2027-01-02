@@ -162,7 +162,7 @@ breakdowns in its waveform, and changes after 64 bars without one. It needs a
 beat grid. /play has it too, and runs the same rules, from `crates/autopilot`.
 
 Cuts are animations drawn over the visuals in time with the track, on Android TV
-and in /play: 45 by csquared, 12 lasers, 7 ported from
+and in /play: 45 by csquared, 13 lasers, 7 ported from
 [deadsh0w](https://github.com/DEADBA5E/deadsh0w), and rings. Browse them with the Cuts button in the
 HUD, on the projector or a phone, and fade them with the Cuts slider. In /play, C
 opens the browser and V plays another. Autopilot plays a random one with each
@@ -173,9 +173,11 @@ Cuts take their colors from the cover, or from the palette you pick, as the ligh
 do. The Grade slider sets how much: at 0, every cut but the lasers keeps its own
 colors. A black and white cover gives white and amber.
 
-The lasers are thin beams on black, for a projector in a room with fog: a dot
-makes a beam, a line makes a sheet of light, and a ring makes a tunnel. They cover
-the preset, so the room stays dark between the beams.
+The lasers are thin beams for a projector in a room with fog: a dot makes a beam,
+a line makes a sheet of light, and a ring makes a tunnel. They are drawn over the
+visuals. Laser line is a single line on black, which hides the visuals while it
+plays: it crosses the screen on every beat, faster for two bars after a cue point,
+and rests in the middle when the bass drops out.
 
 Each cut is one file in `ui/cuts`, with a picture in `ui/cuts/thumbs`, and
 both apps play whatever is there. A laser is one function:
@@ -190,8 +192,8 @@ export default laser(({ aspect, beat, bass, colors, line }) => {
 ```
 
 `sketch` does the same for a 2D canvas, and any other cut implements `Cut`, in
-`web/ui/src/cuts/cut.ts`. To bring csquared's
-up to date, run `npm run cuts -- <sync-the-cuts>/public` in `web/hud`.
+`web/ui/src/cuts/cut.ts`. A cut light enough to draw at 60 fps on Android TV can ask
+for it with `fps`. To bring csquared's up to date, run `npm run cuts -- <sync-the-cuts>/public` in `web/hud`.
 
 In /play, the phone button (or R) shows a QR code. Scanning it opens
 /remote on the phone, which controls that screen through a private room the
