@@ -127,6 +127,7 @@ struct Stage {
     comp: Compositor,
     frame: wgpu::BindGroup,
     mapping: crate::mapping::Mapping,
+    scan: crate::scan::Patterns,
     hud: huddraw::Hud,
     model: model::Builder,
     painter: Option<Painter>,
@@ -222,6 +223,7 @@ impl Stage {
             crate::spotify::start(show.hub_arc(), dir, private)?;
         }
         let mapping = crate::mapping::Mapping::new(&comp.gpu().device, dir);
+        let scan = crate::scan::Patterns::new(&comp.gpu().device);
         let presets = show.presets();
         let names = cuts::web_names(&files.root);
         // the manager's library: decisions and looks, kept in the app's own
@@ -274,6 +276,7 @@ impl Stage {
             comp,
             frame,
             mapping,
+            scan,
             hud,
             model: model::Builder::new(presets, names),
             painter: None,
@@ -796,7 +799,9 @@ impl Host {
                 stage.show.art_height = stage.mapping.artwork();
                 let target = tex.texture.create_view(&Default::default());
                 let format = screen.config.format;
-                if stage.mapping.on()
+                let scanning = stage.scan.draw(gpu, &mut enc, &target, format, (w, h));
+                if !scanning
+                    && stage.mapping.on()
                     && let Some(picture) = stage.comp.output_texture()
                 {
                     let track = stage.show.hub().read(|s| hudlayer::Track {
@@ -811,7 +816,7 @@ impl Host {
                         colors: stage.comp.accents(),
                     };
                     stage.mapping.draw(gpu, &mut enc, &sources, &target, format, (w, h));
-                } else {
+                } else if !scanning {
                     stage.blit.draw(&gpu.device, &mut enc, &stage.frame, &target, format);
                 }
                 presents.push(tex);

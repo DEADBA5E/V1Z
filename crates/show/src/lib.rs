@@ -26,6 +26,7 @@ mod paint;
 mod perf;
 mod qr;
 mod remote;
+pub mod scan;
 mod scenes;
 mod show;
 mod source;

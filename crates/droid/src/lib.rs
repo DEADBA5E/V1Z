@@ -26,4 +26,5 @@ pub mod stream;
 pub mod streamcfg;
 pub mod sync;
 pub mod transition;
+pub mod uvc;
 pub mod words;

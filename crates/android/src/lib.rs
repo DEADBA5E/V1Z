@@ -4,6 +4,7 @@
 #![cfg(target_os = "android")]
 
 mod bundle;
+mod camera;
 mod encoder;
 mod input;
 mod jni;

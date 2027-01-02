@@ -15,6 +15,7 @@ anyhow.workspace = true
 droid = { path = "../droid" }
 egui = { version = "0.38", default-features = false }
 jni-sys = "0.3"
+libc.workspace = true
 ndk = { version = "0.9", features = ["media", "api-level-28"] }
 raw-window-handle = "0.6"
 render = { path = "../render" }
