@@ -70,15 +70,18 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
         let r2 = dot(p, p);
         let conf = (1.0 + r2) * 0.5;
         let pxd = d4 * conf * px_per_unit;
-        let g = exp(-pxd * pxd / 12.0);
-        let th = atan2(s.y, s.x) / TAU;
-        let ph = atan2(s.w, s.z) / TAU;
-        let gl = max(gridline(th + u.time * 0.013, 8.0), gridline(ph - u.time * 0.009, 8.0));
-        if (g > surf) {
-            surf = g;
-            hue = th * 0.7 + ph * 0.3 + u.time * 0.004;
+        // past this the sheet adds nothing an eye or an 8-bit target can see
+        if (pxd * pxd < 96.0) {
+            let g = exp(-pxd * pxd / 12.0);
+            let th = atan2(s.y, s.x) / TAU;
+            let ph = atan2(s.w, s.z) / TAU;
+            let gl = max(gridline(th + u.time * 0.013, 8.0), gridline(ph - u.time * 0.009, 8.0));
+            if (g > surf) {
+                surf = g;
+                hue = th * 0.7 + ph * 0.3 + u.time * 0.004;
+            }
+            grid = max(grid, g * gl);
         }
-        grid = max(grid, g * gl);
         t = t + max(d4 * 0.5, 0.005);
         if (t > 2.6) { break; }
     }
