@@ -245,6 +245,18 @@ fn request(
     body: &[u8],
     read_timeout: Option<Duration>,
 ) -> std::io::Result<(u16, Vec<u8>)> {
+    parse_response(&exchange(method, url, headers, body, read_timeout, usize::MAX)?)
+}
+
+/// The whole answer to one request, as it came, up to `limit` bytes.
+pub(crate) fn exchange(
+    method: &str,
+    url: &str,
+    headers: &[(&str, String)],
+    body: &[u8],
+    read_timeout: Option<Duration>,
+    limit: usize,
+) -> std::io::Result<Vec<u8>> {
     let (scheme, host, port, path) = match parse_url(url) {
         Ok(x) => x,
         Err(e) => {
@@ -282,9 +294,28 @@ fn request(
     stream.write_all(body)?;
     stream.flush()?;
     let mut buf = Vec::new();
-    stream.read_to_end(&mut buf)?;
-    let (status, response_body) = parse_response(&buf)?;
-    Ok((status, response_body))
+    stream.take(limit as u64).read_to_end(&mut buf)?;
+    Ok(buf)
+}
+
+/// An answer's status, headers and body; a HEAD's has no body.
+#[allow(clippy::type_complexity)]
+pub(crate) fn split_response(buf: &[u8], head: bool) -> std::io::Result<(u16, Vec<(String, String)>, Vec<u8>)> {
+    let end = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(buf.len());
+    let headers = String::from_utf8_lossy(&buf[..end])
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+        .collect();
+    let (status, body) = parse_response(if head { &buf[..buf.len().min(end + 4)] } else { buf }).or_else(|e| {
+        if !head {
+            return Err(e);
+        }
+        let status = buf.split(|b| *b == b' ').nth(1).and_then(|s| std::str::from_utf8(s).ok()?.parse().ok()).ok_or(e)?;
+        Ok((status, vec![]))
+    })?;
+    Ok((status, headers, body))
 }
 
 /// Split an HTTP/1.1 response into its status and body.
@@ -900,6 +931,10 @@ impl Files for LocalFiles {
             looks: looks.looks,
             tombstones: looks.deleted,
         }
+    }
+
+    fn packed(&self, kind: &str, name: &str) -> bool {
+        pack::Kind::parse(kind).is_some_and(|kind| pack::shelf().has(kind, name))
     }
 
     fn source(&self, kind: &str, name: &str) -> Option<Vec<u8>> {

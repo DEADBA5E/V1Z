@@ -8,6 +8,7 @@ license.workspace = true
 anyhow.workspace = true
 autopilot = { path = "../autopilot" }
 milkdrop = { path = "../milkdrop" }
+pack = { path = "../pack" }
 render = { path = "../render" }
 scene = { path = "../scene" }
 scenes = { path = "../scenes" }

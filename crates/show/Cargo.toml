@@ -17,6 +17,7 @@ hudlayer = { path = "../hudlayer" }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 libc.workspace = true
 milkdrop = { path = "../milkdrop" }
+pack = { path = "../pack" }
 mix = { path = "../mix" }
 prodjlink = { path = "../prodjlink" }
 qrcode = { version = "0.14", default-features = false }

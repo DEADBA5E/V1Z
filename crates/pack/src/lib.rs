@@ -1,0 +1,150 @@
+//! Cut packs: a zip of cuts and scenes that stays zipped (docs/cut-packs.md).
+
+mod shelf;
+
+pub use shelf::{Held, Shelf, shelf};
+
+use anyhow::{Context, bail, ensure};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+use std::io::{Cursor, Read, Seek, Write};
+use std::path::{Path, PathBuf};
+
+pub const FORMAT: u32 = 1;
+pub const MAX_PACK: usize = 64 << 20;
+const MAX_MANIFEST: u64 = 1 << 20;
+const MAX_SOURCE: u64 = 256 << 10;
+const MAX_THUMB: u64 = 512 << 10;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Cut,
+    Scene,
+}
+
+impl Kind {
+    pub fn parse(kind: &str) -> Option<Self> {
+        match kind {
+            "cut" => Some(Self::Cut),
+            "scene" => Some(Self::Scene),
+            _ => None,
+        }
+    }
+
+    fn names(self, name: &str) -> bool {
+        scene::is_safe(name)
+            && match self {
+                Self::Cut => !name.contains('/'),
+                Self::Scene => name.starts_with("native/"),
+            }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Piece {
+    pub kind: Kind,
+    pub name: String,
+    pub file: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Manifest {
+    pub format: u32,
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub version: u32,
+    pub pieces: Vec<Piece>,
+}
+
+pub fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn is_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn read(zip: &mut zip::ZipArchive<impl Read + Seek>, file: &str, max: u64) -> anyhow::Result<Vec<u8>> {
+    let mut bytes = vec![];
+    zip.by_name(file).with_context(|| format!("{file} is not in the pack"))?.take(max + 1).read_to_end(&mut bytes).with_context(|| format!("read {file}"))?;
+    ensure!(bytes.len() as u64 <= max, "{file} is over {} KB", max >> 10);
+    Ok(bytes)
+}
+
+/// Read a pack whole, so nothing in it can fail once it is playing.
+pub fn check(bytes: &[u8]) -> anyhow::Result<Manifest> {
+    ensure!(bytes.len() <= MAX_PACK, "the pack is over {} MB", MAX_PACK >> 20);
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).context("not a zip")?;
+    let manifest: Manifest = serde_json::from_slice(&read(&mut zip, "manifest.json", MAX_MANIFEST)?).context("manifest.json")?;
+    ensure!(manifest.format == FORMAT, "pack format {}; this V1Z reads {FORMAT}", manifest.format);
+    ensure!(is_id(&manifest.id), "bad pack id {:?}", manifest.id);
+    let mut seen = HashSet::new();
+    for piece in &manifest.pieces {
+        ensure!(piece.kind.names(&piece.name), "bad {:?} name {:?}", piece.kind, piece.name);
+        ensure!(seen.insert((piece.kind, &piece.name)), "{} is listed twice", piece.name);
+        if std::str::from_utf8(&read(&mut zip, &piece.file, MAX_SOURCE)?).is_err() {
+            bail!("{} is not text", piece.file);
+        }
+        if let Some(thumb) = &piece.thumb {
+            ensure!(read(&mut zip, thumb, MAX_THUMB)?.starts_with(&[0xff, 0xd8, 0xff]), "{thumb} is not a jpeg");
+        }
+    }
+    Ok(manifest)
+}
+
+/// Make a pack of a manifest and the files it names.
+pub fn build(manifest: Manifest, files: &[(&str, &[u8])]) -> anyhow::Result<Vec<u8>> {
+    let mut out = zip::ZipWriter::new(Cursor::new(vec![]));
+    let options = zip::write::SimpleFileOptions::default();
+    out.start_file("manifest.json", options)?;
+    out.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
+    for (name, bytes) in files {
+        out.start_file(*name, options)?;
+        out.write_all(bytes)?;
+    }
+    let bytes = out.finish()?.into_inner();
+    check(&bytes)?;
+    Ok(bytes)
+}
+
+#[derive(Debug)]
+pub struct Pack {
+    pub manifest: Manifest,
+    pub sha256: String,
+    path: PathBuf,
+}
+
+impl Pack {
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        Ok(Self { manifest: check(&bytes)?, sha256: sha256(&bytes), path: path.into() })
+    }
+
+    pub fn bytes(&self) -> std::io::Result<Vec<u8>> {
+        std::fs::read(&self.path)
+    }
+
+    fn piece(&self, kind: Kind, name: &str) -> Option<&Piece> {
+        self.manifest.pieces.iter().find(|p| p.kind == kind && p.name == name)
+    }
+
+    fn file(&self, file: &str, max: u64) -> Option<Vec<u8>> {
+        let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(&self.path).ok()?)).ok()?;
+        read(&mut zip, file, max).ok()
+    }
+
+    pub fn source(&self, kind: Kind, name: &str) -> Option<Vec<u8>> {
+        self.file(&self.piece(kind, name)?.file, MAX_SOURCE)
+    }
+
+    pub fn thumb(&self, kind: Kind, name: &str) -> Option<Vec<u8>> {
+        self.file(self.piece(kind, name)?.thumb.as_ref()?, MAX_THUMB)
+    }
+}

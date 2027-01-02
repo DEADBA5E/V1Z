@@ -61,6 +61,8 @@ pub const KINDS: [&str; 3] = ["scene", "preset", "cut"];
 pub enum Tab {
     Scenes,
     Cuts,
+    /// The packs held here, and where more come from.
+    Packs,
 }
 
 impl Tab {
@@ -68,6 +70,7 @@ impl Tab {
         match self {
             Tab::Scenes => "SCENES",
             Tab::Cuts => "CUTS",
+            Tab::Packs => "PACKS",
         }
     }
 
@@ -76,6 +79,7 @@ impl Tab {
         match self {
             Tab::Scenes => kind == "scene" || kind == "preset",
             Tab::Cuts => kind == "cut",
+            Tab::Packs => false,
         }
     }
 }
@@ -128,6 +132,36 @@ pub struct Library {
     pub looks: Vec<Look>,
 }
 
+/// A pack this V1Z holds.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShelfPack {
+    pub id: String,
+    pub name: String,
+    pub author: String,
+    pub version: u32,
+    pub cuts: u32,
+    pub scenes: u32,
+    pub url: String,
+}
+
+/// A pack in the signed-in deadstream account.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccountPack {
+    pub id: String,
+    pub name: String,
+    pub version: u32,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Packs {
+    pub packs: Vec<ShelfPack>,
+    pub signed_in: bool,
+}
+
 /// A piece patch, as the contract's PATCH body carries it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -166,6 +200,9 @@ pub enum Intent {
     DeleteLook(String),
     /// Ask the host for a piece's picture.
     Thumb { kind: String, name: String },
+    AddPack(String),
+    RefreshPack(String),
+    RemovePack(String),
 }
 
 /// The settings half of a look, from the drawer's controls: a switch is a
@@ -261,6 +298,12 @@ pub struct Manager {
     save_open: bool,
     /// A look being renamed: its old name and the new name being typed.
     rename: Option<(String, String)>,
+    pub packs: Packs,
+    pub account: Vec<AccountPack>,
+    /// What the last change to the packs answered.
+    pub said: String,
+    pack_url: String,
+    removing: Option<String>,
 }
 
 impl Default for Manager {
@@ -283,6 +326,11 @@ impl Manager {
             save_name: String::new(),
             save_open: false,
             rename: None,
+            packs: Packs::default(),
+            account: vec![],
+            said: String::new(),
+            pack_url: String::new(),
+            removing: None,
         }
     }
 
@@ -344,6 +392,14 @@ impl Manager {
         self.header(
             ui, header, landscape, new_c, keep_c, hide_c, library, on_air, out,
         );
+
+        if self.tab == Tab::Packs {
+            let below = egui::Rect::from_min_max(egui::pos2(screen.left() + GAP, header.bottom() + GAP), screen.max - egui::vec2(GAP, 0.0));
+            let (chips, list) = below.split_top_bottom_at_y(below.top() + 40.0);
+            self.filters_ui(ui, chips, library);
+            self.packs_ui(ui, list, out);
+            return;
+        }
 
         // the folder list: a side list on a desk, a top strip on a phone
         let folders: Vec<String> = self.folders(library);
@@ -705,10 +761,16 @@ impl Manager {
                     };
                     // the two shelves: one is always chosen
                     let mut go = None;
-                    for tab in [Tab::Scenes, Tab::Cuts] {
+                    for tab in [Tab::Scenes, Tab::Cuts, Tab::Packs] {
                         if chip(ui, tab.label(), self.tab == tab) {
                             go = Some(tab);
                         }
+                    }
+                    if let Some(tab) = go {
+                        self.set_tab(tab);
+                    }
+                    if self.tab == Tab::Packs {
+                        return;
                     }
                     // state chips
                     for state in [PieceState::New, PieceState::Keep, PieceState::Hide] {
@@ -729,10 +791,66 @@ impl Manager {
                             };
                         }
                     }
-                    if let Some(tab) = go {
-                        self.set_tab(tab);
-                    }
                 });
+        });
+    }
+
+    fn packs_ui(&mut self, ui: &mut egui::Ui, rect: egui::Rect, out: &mut Vec<Intent>) {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.set_clip_rect(rect);
+            egui::ScrollArea::vertical().id_salt("manager-packs").auto_shrink(false).show(ui, |ui| {
+                let w = ui.available_width();
+                let (row, _) = ui.allocate_exact_size(egui::vec2(w, TOUCH), egui::Sense::hover());
+                let (field, add) = row.split_left_right_at_x(row.right() - 84.0);
+                ui.put(field.with_max_x(field.right() - GAP), egui::TextEdit::singleline(&mut self.pack_url).hint_text("paste a pack's URL").font(egui::FontId::proportional(15.0)));
+                let entered = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let url = self.pack_url.trim().to_owned();
+                if (button(ui, add, ("manager", "pack-add"), "ADD", BtnLook::Call, 13.0) || entered) && !url.is_empty() {
+                    self.said = "adding…".into();
+                    self.pack_url.clear();
+                    out.push(Intent::AddPack(url));
+                }
+                ui.add_space(GAP);
+                if !self.said.is_empty() {
+                    ui.label(egui::RichText::new(&self.said).color(ORANGE).size(13.0));
+                }
+                ui.add_space(GAP);
+                ui.label(egui::RichText::new("HERE · THE FIRST WITH A NAME PLAYS IT").color(TEAL).size(12.0));
+                if self.packs.packs.is_empty() {
+                    ui.label(egui::RichText::new("no packs yet").color(DIM).size(13.0));
+                }
+                for pack in self.packs.packs.clone() {
+                    let by = if pack.author.is_empty() { String::new() } else { format!(" · {}", pack.author) };
+                    let about = format!("v{}{by} · {} cuts · {} scenes", pack.version, pack.cuts, pack.scenes);
+                    let sure = self.removing.as_deref() == Some(&pack.id);
+                    let remove = if sure { "SURE?" } else { "REMOVE" };
+                    match pack_row(ui, &pack.id, &pack.name, &about, &[("REFRESH", BtnLook::Plain), (remove, BtnLook::Danger)]) {
+                        Some(0) => {
+                            self.said = "refreshing…".into();
+                            out.push(Intent::RefreshPack(pack.id));
+                        }
+                        Some(_) if sure => {
+                            self.removing = None;
+                            out.push(Intent::RemovePack(pack.id));
+                        }
+                        Some(_) => self.removing = Some(pack.id),
+                        None => {}
+                    }
+                }
+                ui.add_space(GAP * 2.0);
+                ui.label(egui::RichText::new("DEADSTREAM").color(TEAL).size(12.0));
+                let more: Vec<AccountPack> = self.account.iter().filter(|a| self.packs.packs.iter().all(|p| p.id != a.id)).cloned().collect();
+                if more.is_empty() {
+                    let why = if self.packs.signed_in { "nothing more in this account" } else { "signed out; a URL needs no account" };
+                    ui.label(egui::RichText::new(why).color(DIM).size(13.0));
+                }
+                for pack in more {
+                    if pack_row(ui, &pack.id, &pack.name, &format!("v{}", pack.version), &[("ADD", BtnLook::Call)]).is_some() {
+                        self.said = "adding…".into();
+                        out.push(Intent::AddPack(pack.url));
+                    }
+                }
+            });
         });
     }
 
@@ -1099,11 +1217,34 @@ fn renamed(library: &Library, from: &str, to: &str) -> Look {
 // ----------------------------------------------------------------- helpers
 // The tracker's button and fit, mirrored so the two pages draw the same.
 
+#[derive(Clone, Copy)]
 enum BtnLook {
     Plain,
     On,
     Call,
     Danger,
+}
+
+/// One pack's line; the index of the button pressed.
+fn pack_row(ui: &mut egui::Ui, id: &str, name: &str, about: &str, buttons: &[(&str, BtnLook)]) -> Option<usize> {
+    let (row, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), TOUCH + GAP * 2.0), egui::Sense::hover());
+    let row = row.shrink2(egui::vec2(0.0, GAP / 2.0));
+    ui.painter().rect_filled(row, 4.0, PANEL);
+    let mut right = row.right() - GAP;
+    let mut pressed = None;
+    for (i, (label, look)) in buttons.iter().enumerate().rev() {
+        let at = egui::Rect::from_min_max(egui::pos2(right - 80.0, row.top() + 3.0), egui::pos2(right, row.bottom() - 3.0));
+        if button(ui, at, ("manager", "pack", id, i), label, *look, 12.0) {
+            pressed = Some(i);
+        }
+        right = at.left() - GAP;
+    }
+    let p = ui.painter();
+    let (big, small) = (egui::FontId::proportional(15.0), egui::FontId::monospace(11.0));
+    let left = row.left() + GAP * 1.5;
+    p.text(egui::pos2(left, row.center().y - 1.0), egui::Align2::LEFT_BOTTOM, fit(p, name, &big, right - left), big, TEXT);
+    p.text(egui::pos2(left, row.center().y + 4.0), egui::Align2::LEFT_TOP, fit(p, about, &small, right - left), small, DIM);
+    pressed
 }
 
 fn button(

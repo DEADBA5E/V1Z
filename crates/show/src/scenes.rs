@@ -46,7 +46,8 @@ pub fn has(name: &str) -> bool {
         return false;
     }
     let check = |dir: &PathBuf| dir.join(format!("{name}.jpg")).exists();
-    DIR.get().is_some_and(check)
+    pack::shelf().has(pack::Kind::Scene, name)
+        || DIR.get().is_some_and(check)
         || PUSHED.get().is_some_and(check)
         || BUNDLED.get().is_some_and(check)
 }
@@ -76,8 +77,9 @@ fn read(name: &str) -> Option<Vec<u8>> {
         return None;
     }
     let load = |dir: &PathBuf| std::fs::read(dir.join(format!("{name}.jpg"))).ok();
-    DIR.get()
-        .and_then(load)
+    pack::shelf()
+        .thumb(pack::Kind::Scene, name)
+        .or_else(|| DIR.get().and_then(load))
         .or_else(|| PUSHED.get().and_then(load))
         .or_else(|| BUNDLED.get().and_then(load))
 }

@@ -51,6 +51,7 @@ pub struct Registry {
     rng: u64,
     tagged: HashSet<usize>,
     avoided: HashSet<usize>,
+    gone: HashSet<usize>,
     heavy: HashSet<usize>,
     history: Vec<usize>,
     skipped: Option<PathBuf>,
@@ -90,6 +91,7 @@ impl Registry {
             rng: seed | 1,
             avoided: tagged.clone(),
             tagged,
+            gone: HashSet::new(),
             heavy: HashSet::new(),
             history: vec![],
             skipped: None,
@@ -115,23 +117,27 @@ impl Registry {
     }
 
     pub fn len(&self) -> usize {
-        self.scenes.len()
+        self.scenes.len() - self.gone.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.scenes.is_empty()
+        self.len() == 0
     }
 
     pub fn names(&self) -> Vec<String> {
-        self.scenes.iter().map(|s| s.name.clone()).collect()
+        self.here().map(|(_, s)| s.name.clone()).collect()
+    }
+
+    fn here(&self) -> impl Iterator<Item = (usize, &Scene)> {
+        self.scenes.iter().enumerate().filter(|(i, _)| !self.gone.contains(i))
     }
 
     pub fn playable(&self) -> Vec<String> {
-        self.scenes.iter().enumerate().filter(|(i, _)| !self.avoided.contains(i)).map(|(_, s)| s.name.clone()).collect()
+        self.here().filter(|(i, _)| !self.avoided.contains(i)).map(|(_, s)| s.name.clone()).collect()
     }
 
     pub fn untagged(&self) -> Vec<String> {
-        self.scenes.iter().enumerate().filter(|(i, _)| !self.tagged.contains(i)).map(|(_, s)| s.name.clone()).collect()
+        self.here().filter(|(i, _)| !self.tagged.contains(i)).map(|(_, s)| s.name.clone()).collect()
     }
 
     pub fn avoided(&self) -> usize {
@@ -143,7 +149,7 @@ impl Registry {
     }
 
     fn open(&self, i: usize) -> bool {
-        !self.avoided.contains(&i) || self.avoided.len() == self.scenes.len()
+        !self.gone.contains(&i) && (!self.avoided.contains(&i) || self.avoided.len() == self.scenes.len())
     }
 
     #[allow(clippy::should_implement_trait)]
@@ -171,13 +177,13 @@ impl Registry {
     }
 
     pub fn find(&self, name: &str) -> Option<Scene> {
-        self.index.get(bare(name)).map(|&i| self.scenes[i].clone())
+        self.index.get(bare(name)).filter(|i| !self.gone.contains(i)).map(|&i| self.scenes[i].clone())
     }
 
     pub fn sibling(&self, by: isize) -> Option<Scene> {
         let folder = |i: usize| self.scenes[i].name.rsplit_once('/').map_or("", |(f, _)| f);
         let current = *self.history.last()?;
-        let siblings: Vec<usize> = (0..self.scenes.len()).filter(|&i| folder(i) == folder(current)).collect();
+        let siblings: Vec<usize> = (0..self.scenes.len()).filter(|&i| folder(i) == folder(current) && (i == current || !self.gone.contains(&i))).collect();
         let at = siblings.iter().position(|&i| i == current)? as isize;
         Some(self.scenes[siblings[(at + by).rem_euclid(siblings.len() as isize) as usize]].clone())
     }
@@ -254,8 +260,24 @@ impl Registry {
         self.skipped_count = 0;
     }
 
+    /// Make these the native scenes there are, as when a pack comes or goes.
+    pub fn set_native(&mut self, names: Vec<String>) {
+        let names: HashSet<String> = names.into_iter().collect();
+        self.gone = self.scenes.iter().enumerate().filter(|(_, s)| s.kind == Kind::Native && !names.contains(&s.name)).map(|(i, _)| i).collect();
+        self.heavy.clear();
+        let hidden = self.skipped.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+        for name in names {
+            let new = !self.index.contains_key(&name);
+            self.add(Scene { name: name.clone(), kind: Kind::Native });
+            if new && hidden.lines().any(|l| l == name) {
+                self.avoided.insert(self.scenes.len() - 1);
+            }
+        }
+    }
+
     pub fn add(&mut self, scene: Scene) {
-        if self.index.contains_key(&scene.name) {
+        if let Some(i) = self.index.get(&scene.name) {
+            self.gone.remove(i);
             return;
         }
         let i = self.scenes.len();
@@ -268,6 +290,20 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_packs_scenes_come_and_go() {
+        let mut r = registry(&["a", "native/x"], &[]);
+        r.played("native/x");
+        r.set_native(vec!["native/y".into()]);
+        assert_eq!(r.names(), ["a", "native/y"]);
+        assert_eq!(r.len(), 2);
+        assert!(r.find("native/x").is_none());
+        assert!((0..50).all(|_| r.next().unwrap().name != "native/x" && r.random().unwrap().name != "native/x"));
+        assert_eq!(r.sibling(1).unwrap().name, "native/y");
+        r.set_native(vec!["native/x".into()]);
+        assert_eq!(r.names(), ["a", "native/x"]);
+    }
 
     fn registry(names: &[&str], tags: &[(&str, &str)]) -> Registry {
         let scenes = names

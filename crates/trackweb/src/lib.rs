@@ -385,6 +385,9 @@ struct ManagerInbox {
     library_out: bool,
     live_out: bool,
     text_out: bool,
+    packs: Option<manager::Packs>,
+    account: Option<Vec<manager::AccountPack>>,
+    said: Option<String>,
 }
 
 struct ManagerApp {
@@ -397,6 +400,7 @@ struct ManagerApp {
     asked_live: f64,
     asked_text: f64,
     thumbs: std::collections::HashSet<String>,
+    asked_packs: f64,
 }
 
 impl ManagerApp {
@@ -411,6 +415,7 @@ impl ManagerApp {
             asked_live: f64::MIN,
             asked_text: f64::MIN,
             thumbs: Default::default(),
+            asked_packs: f64::MIN,
         }
     }
 
@@ -423,7 +428,48 @@ impl ManagerApp {
         })
     }
 
+    /// The packs here, often; the account's, which are far away, once.
+    fn poll_packs(&mut self, ctx: &egui::Context, now: f64) {
+        let first = self.asked_packs == f64::MIN;
+        if now - self.asked_packs >= 1.0 {
+            self.asked_packs = now;
+            let to = self.inbox.clone();
+            get(ctx, "/api/packs", move |packs| to.lock().unwrap().packs = packs);
+        }
+        if first {
+            let to = self.inbox.clone();
+            get(ctx, "/api/packs/account", move |packs| to.lock().unwrap().account = packs);
+        }
+        let mut inbox = self.inbox.lock().unwrap();
+        if let Some(packs) = inbox.packs.take() {
+            self.manager.packs = packs;
+        }
+        if let Some(account) = inbox.account.take() {
+            self.manager.account = account;
+        }
+        if let Some(said) = inbox.said.take() {
+            self.manager.said = said;
+            self.thumbs.clear();
+        }
+    }
+
+    fn pack(&self, method: &str, url: String, body: Vec<u8>) {
+        #[derive(serde::Deserialize)]
+        struct Said {
+            said: String,
+        }
+        let mut req = ehttp::Request::post(url, body);
+        req.method = method.to_owned();
+        req.headers.insert("Content-Type", "application/json");
+        let to = self.inbox.clone();
+        ehttp::fetch(req, move |res| {
+            let said = res.ok().and_then(|r| serde_json::from_slice::<Said>(&r.bytes).ok());
+            to.lock().unwrap().said = Some(said.map_or("V1Z did not answer".into(), |s| s.said));
+        });
+    }
+
     fn poll(&mut self, ctx: &egui::Context, now: f64) {
+        self.poll_packs(ctx, now);
         {
             let mut inbox = self.inbox.lock().unwrap();
             if !inbox.library_out && now - self.asked_library >= 0.5 {
@@ -511,6 +557,9 @@ impl ManagerApp {
                     delete_json(url);
                 }
                 manager::Intent::Thumb { kind, name } => self.fetch_thumb(kind, name),
+                manager::Intent::AddPack(url) => self.pack("POST", "/api/packs".into(), serde_json::json!({ "url": url }).to_string().into_bytes()),
+                manager::Intent::RefreshPack(id) => self.pack("POST", format!("/api/packs/{id}/refresh"), vec![]),
+                manager::Intent::RemovePack(id) => self.pack("DELETE", format!("/api/packs/{id}"), vec![]),
             }
         }
     }

@@ -65,7 +65,7 @@ fi
 gate='set -e
 export CARGO_INCREMENTAL=0
 export CARGO_PROFILE_DEV_DEBUG=0
-PURE="autopilot dmx droid hud hudlayer mix prodjlink render scene scenes tracker whep"
+PURE="autopilot dmx droid hud hudlayer mix pack prodjlink render scene scenes tracker whep"
 cargo test $(for c in $PURE; do printf " -p %s" "$c"; done)
 (cd backend && go vet ./... && go test ./...)
 ENGINE="milkdrop show stage"

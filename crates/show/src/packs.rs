@@ -1,0 +1,293 @@
+//! Cut packs over the network: fetched from any URL or the signed-in
+//! deadstream account, and served to this screen and to a friend's V1Z.
+
+use crate::sync::{base_url, device, exchange};
+use anyhow::{bail, ensure};
+use axum::extract::{Path as At, Query};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use pack::{Held, Kind, shelf};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use tracker::manager::{AccountPack, Packs, ShelfPack};
+
+const PATIENCE: Duration = Duration::from_secs(30);
+const HOPS: usize = 5;
+const ACCOUNT: &str = "/api/v1z/packs";
+
+static CHANGED: AtomicBool = AtomicBool::new(false);
+
+pub fn open(dir: &Path) -> Vec<String> {
+    shelf().open(&dir.join("packs"))
+}
+
+/// Whether the packs changed since this was last asked.
+pub fn changed() -> bool {
+    CHANGED.swap(false, Ordering::AcqRel)
+}
+
+struct Answer {
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Answer {
+    fn header(&self, name: &str) -> &str {
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map_or("", |(_, v)| v)
+    }
+}
+
+fn join(from: &str, to: &str) -> String {
+    if to.contains("://") {
+        return to.into();
+    }
+    let host = from.find("://").map_or(0, |i| i + 3);
+    let end = from[host..].find('/').map_or(from.len(), |i| host + i);
+    format!("{}{to}", &from[..end])
+}
+
+fn ask(method: &str, url: &str) -> anyhow::Result<Answer> {
+    let mut url = url.to_owned();
+    for _ in 0..HOPS {
+        ensure!(url.starts_with("http://") || url.starts_with("https://"), "a pack's URL starts with http:// or https://");
+        ensure!(!url.contains(|c: char| c.is_whitespace() || c.is_control()), "a URL has no spaces");
+        let mine = url.starts_with(&format!("{}{ACCOUNT}", base_url()));
+        let token = device().filter(|_| mine).map(|d| ("Authorization", format!("Bearer {}", d.token)));
+        let raw = exchange(method, &url, token.as_slice(), &[], Some(PATIENCE), pack::MAX_PACK + (64 << 10))?;
+        let (status, headers, body) = crate::sync::split_response(&raw, method == "HEAD")?;
+        let answer = Answer { headers, body };
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            url = join(&url, answer.header("location"));
+            continue;
+        }
+        ensure!(status == 200, "{} answered HTTP {status}", if mine { "deadstream" } else { "the server" });
+        if method != "HEAD" && let Ok(length) = answer.header("content-length").parse::<usize>() {
+            ensure!(answer.body.len() == length, "the download was cut short");
+        }
+        return Ok(answer);
+    }
+    bail!("too many redirects")
+}
+
+fn add(url: &str) -> anyhow::Result<Held> {
+    let url = url.trim();
+    let answer = ask("GET", url)?;
+    let held = shelf().add(&answer.body, url, answer.header("etag"))?;
+    CHANGED.store(true, Ordering::Release);
+    Ok(held)
+}
+
+/// Fetch a pack again when its ETag says it changed.
+fn refresh(id: &str) -> anyhow::Result<&'static str> {
+    let Some(held) = shelf().get(id) else { bail!("no pack {id}") };
+    ensure!(!held.url.is_empty(), "{id} has no URL to refresh from");
+    if !held.etag.is_empty() && ask("HEAD", &held.url).is_ok_and(|a| a.header("etag") == held.etag) {
+        return Ok("up to date");
+    }
+    let answer = ask("GET", &held.url)?;
+    let theirs = pack::check(&answer.body)?.id;
+    ensure!(theirs == id, "that URL now holds the pack {theirs}");
+    let now = shelf().add(&answer.body, &held.url, answer.header("etag"))?;
+    if now.pack.sha256 == held.pack.sha256 {
+        return Ok("up to date");
+    }
+    CHANGED.store(true, Ordering::Release);
+    Ok("refreshed")
+}
+
+fn account() -> anyhow::Result<Vec<AccountPack>> {
+    #[derive(serde::Deserialize)]
+    struct Listing {
+        packs: Vec<AccountPack>,
+    }
+    if device().is_none() {
+        return Ok(vec![]);
+    }
+    let base = base_url();
+    let mut packs = serde_json::from_slice::<Listing>(&ask("GET", &format!("{base}{ACCOUNT}"))?.body)?.packs;
+    packs.retain(|p| pack::is_id(&p.id));
+    for p in &mut packs {
+        p.url = format!("{base}{ACCOUNT}/{}", p.id);
+    }
+    Ok(packs)
+}
+
+fn listing() -> Packs {
+    let packs = shelf()
+        .held()
+        .into_iter()
+        .map(|Held { pack, url, .. }| {
+            let count = |kind| pack.manifest.pieces.iter().filter(|p| p.kind == kind).count() as u32;
+            let m = &pack.manifest;
+            ShelfPack { id: m.id.clone(), name: m.name.clone(), author: m.author.clone(), version: m.version, cuts: count(Kind::Cut), scenes: count(Kind::Scene), url }
+        })
+        .collect();
+    Packs { packs, signed_in: device().is_some() }
+}
+
+async fn work(job: impl FnOnce() -> anyhow::Result<String> + Send + 'static) -> Response {
+    match tokio::task::spawn_blocking(job).await {
+        Ok(Ok(said)) => Json(serde_json::json!({ "said": said })).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "said": format!("{e:#}") }))).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Add {
+    url: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Named {
+    name: String,
+}
+
+async fn zip(At(file): At<String>, asked: HeaderMap) -> Response {
+    let Some(held) = file.strip_suffix(".zip").and_then(|id| shelf().get(id)) else { return StatusCode::NOT_FOUND.into_response() };
+    let etag = format!("\"{}\"", held.pack.sha256);
+    if asked.get(header::IF_NONE_MATCH).is_some_and(|v| v.as_bytes() == etag.as_bytes()) {
+        return (StatusCode::NOT_MODIFIED, [(header::ETAG, etag)]).into_response();
+    }
+    match held.pack.bytes() {
+        Ok(bytes) => ([(header::CONTENT_TYPE, "application/zip".to_owned()), (header::ETAG, etag)], bytes).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn cut_at(Query(Named { name }): Query<Named>) -> Response {
+    let url = shelf().owner(Kind::Cut, &name).map(|p| format!("/packs/{}/{}/{name}.js", p.manifest.id, p.sha256));
+    Json(serde_json::json!({ "url": url })).into_response()
+}
+
+async fn cut(At((id, sha256, file)): At<(String, String, String)>) -> Response {
+    let source = shelf().get(&id).filter(|h| h.pack.sha256 == sha256).and_then(|h| h.pack.source(Kind::Cut, file.strip_suffix(".js")?));
+    match source {
+        Some(source) => ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], source).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+pub fn router() -> Router {
+    Router::new()
+        .route("/packs/{file}", get(zip))
+        .route("/packs/{id}/{sha256}/{file}", get(cut))
+        .route("/api/packs", get(|| async { Json(listing()) }).post(|Json(Add { url }): Json<Add>| work(move || add(&url).map(|h| format!("added {}", h.pack.manifest.name)))))
+        .route("/api/packs/cut", get(cut_at))
+        .route(
+            "/api/packs/account",
+            get(|| async {
+                match tokio::task::spawn_blocking(account).await {
+                    Ok(Ok(packs)) => Json(packs).into_response(),
+                    _ => StatusCode::BAD_GATEWAY.into_response(),
+                }
+            }),
+        )
+        .route("/api/packs/{id}/refresh", post(|At(id): At<String>| work(move || refresh(&id).map(|said| format!("{id}: {said}")))))
+        .route(
+            "/api/packs/{id}",
+            axum::routing::delete(|At(id): At<String>| {
+                work(move || {
+                    ensure!(shelf().remove(&id)?, "no pack {id}");
+                    CHANGED.store(true, Ordering::Release);
+                    Ok(format!("removed {id}"))
+                })
+            }),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    type Served = (&'static str, String, Vec<u8>);
+
+    fn serve(answers: Vec<Served>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let heard = std::thread::spawn(move || {
+            let mut heard = vec![];
+            for (status, headers, body) in answers {
+                let (mut conn, _) = listener.accept().unwrap();
+                let mut asked = vec![];
+                let mut byte = [0];
+                while !asked.ends_with(b"\r\n\r\n") {
+                    conn.read_exact(&mut byte).unwrap();
+                    asked.push(byte[0]);
+                }
+                heard.push(String::from_utf8_lossy(&asked).lines().next().unwrap().to_owned());
+                write!(conn, "HTTP/1.1 {status}\r\n{headers}\r\n").unwrap();
+                conn.write_all(&body).unwrap();
+            }
+            heard
+        });
+        (base, heard)
+    }
+
+    fn zip(id: &str, source: &str) -> Vec<u8> {
+        pack::build(
+            pack::Manifest {
+                format: pack::FORMAT,
+                id: id.into(),
+                name: "Net".into(),
+                author: String::new(),
+                version: 1,
+                pieces: vec![pack::Piece { kind: Kind::Cut, name: "net-cut".into(), file: "a.js".into(), thumb: None }],
+            },
+            &[("a.js", source.as_bytes())],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_pack_is_added_refreshed_by_its_etag_and_kept_when_that_fails() {
+        let dir = std::env::temp_dir().join(format!("show-packs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        open(&dir);
+        let etag = |e: &str, b: &[u8]| format!("ETag: \"{e}\"\r\nContent-Length: {}\r\n", b.len());
+        let (one, two, other) = (zip("net", "1"), zip("net", "2"), zip("other", "3"));
+        let (base, heard) = serve(vec![
+            ("302 Found", "Location: /real.zip\r\n".into(), vec![]),
+            ("200 OK", etag("1", &one), one.clone()),
+            ("200 OK", etag("1", &one), vec![]),
+            ("200 OK", etag("2", &two), vec![]),
+            ("200 OK", etag("2", &two), two.clone()),
+            ("410 Gone", String::new(), vec![]),
+            ("410 Gone", String::new(), vec![]),
+            ("200 OK", etag("3", &two), vec![]),
+            ("200 OK", etag("3", &two), two[..40].to_vec()),
+            ("200 OK", etag("4", &other), vec![]),
+            ("200 OK", etag("4", &other), other.clone()),
+        ]);
+        let url = format!("{base}/net.zip");
+        let now = || shelf().source(Kind::Cut, "net-cut").unwrap();
+        add(&url).unwrap();
+        assert!(changed() && !changed());
+        assert_eq!(now(), b"1");
+        assert_eq!(refresh("net").unwrap(), "up to date");
+        assert!(!changed());
+        assert_eq!(refresh("net").unwrap(), "refreshed");
+        assert!(changed());
+        for why in ["HTTP 410", "cut short", "now holds the pack other"] {
+            let said = refresh("net").unwrap_err().to_string();
+            assert!(said.contains(why), "{said}");
+            assert_eq!(now(), b"2");
+        }
+        assert_eq!(shelf().get("net").unwrap().url, url);
+        assert_eq!(listing().packs.iter().map(|p| (p.id.as_str(), p.cuts)).collect::<Vec<_>>(), [("net", 1)]);
+        let heard = heard.join().unwrap();
+        assert_eq!(heard[..4], ["GET /net.zip HTTP/1.1", "GET /real.zip HTTP/1.1", "HEAD /net.zip HTTP/1.1", "HEAD /net.zip HTTP/1.1"]);
+        assert!(add("file:///etc/passwd").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_redirect_is_joined_to_its_host() {
+        assert_eq!(join("https://a.b/c/d.zip", "/e"), "https://a.b/e");
+        assert_eq!(join("https://a.b/c", "https://x/y"), "https://x/y");
+    }
+}

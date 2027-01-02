@@ -6,6 +6,7 @@
 
 import { sender } from "./frames";
 import { CutLayer } from "./layer";
+import { usePacks } from "@v1z/ui/cuts/catalog";
 import { HubSocket, type Codec } from "@v1z/ui/socket";
 import type { ServerMessage } from "@v1z/ui/gen/protocol";
 import { decode, encode } from "@msgpack/msgpack";
@@ -27,6 +28,8 @@ const conn = new HubSocket(
   msgpack,
   { subscribe: { rate, points: 256 } },
 );
+
+usePacks(async (name) => (await (await fetch(`/api/packs/cut?name=${encodeURIComponent(name)}`)).json()).url);
 
 const root = document.getElementById("root")!;
 new CutLayer(conn, {

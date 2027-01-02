@@ -154,10 +154,19 @@ pub fn resolution(files: &Files, gpu: &wgpu::AdapterInfo, display: (u32, u32)) -
     Resolution::new(display, Tier::of(gpu), Some(files.dir.join("resolution")))
 }
 
+fn pilot_of(files: &Files, registry: &Registry, seed: u64) -> droid::pilot::Pilot {
+    let mut pilot = droid::pilot::Pilot::from_file(&files.pilot, &registry.untagged(), &crate::cuts::web_names(&files.root), seed);
+    for name in std::fs::read_to_string(&files.skipped).unwrap_or_default().lines() {
+        pilot.skip_forever(name);
+    }
+    pilot
+}
+
 impl Show {
     pub fn new(comp: &Compositor, files: &Files, resolution: Resolution) -> anyhow::Result<Self> {
         let gpu = comp.gpu();
         let size = comp.scene_size();
+        let unread = crate::packs::open(&files.dir);
         let seed = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64;
         let tags = stage::tags(&std::fs::read(files.root.join("presets.json"))?)?;
         let skip = stage::SKIP.map(String::from);
@@ -196,17 +205,9 @@ impl Show {
             .milkdrop()
             .set_log(move |m| log.log("milkdrop", Level::Warn, m));
         let pilot_file = files.pilot.clone();
-        let mut pilot = droid::pilot::Pilot::from_file(
-            &pilot_file,
-            &registry.untagged(),
-            &crate::cuts::web_names(&files.root),
-            seed,
-        );
-        for name in std::fs::read_to_string(&files.skipped)
-            .unwrap_or_default()
-            .lines()
-        {
-            pilot.skip_forever(name);
+        let pilot = pilot_of(files, &registry, seed);
+        for pack in unread {
+            hub.log("packs", Level::Warn, pack);
         }
         hub.log(
             "deadsh0w",
@@ -513,6 +514,15 @@ impl Show {
         if scene::is_native(name) {
             self.stage.player.registry.add(stage::Scene { name: name.into(), kind: stage::Kind::Native });
         }
+    }
+
+    /// Take up the scenes and cuts there are now that the packs changed.
+    pub fn take_packs(&mut self, files: &Files, seed: u64) {
+        let registry = &mut self.stage.player.registry;
+        registry.set_native(stage::native::scan(&files.root));
+        let _ = self.pilot.save(&files.pilot);
+        self.pilot = pilot_of(files, &self.stage.player.registry, seed);
+        self.hub().set_cuts(hud::cuts_with(pack::shelf().names(pack::Kind::Cut), seed));
     }
 
     /// Whether the stage is blacked out: V1Z (MilkDrop and art) dark, the cut

@@ -402,7 +402,8 @@ pub fn spawn(
     let app = remote
         .router()
         .merge(hud::router(hub, files))
-        .merge(crate::library::router());
+        .merge(crate::library::router())
+        .merge(crate::packs::router());
     std::thread::Builder::new()
         .name("hud-server".into())
         .spawn(move || {

@@ -1,7 +1,11 @@
 use std::path::Path;
 
 pub fn scan(root: &Path) -> Vec<String> {
-    names(&root.join(scene::DIR))
+    let mut all = names(&root.join(scene::DIR));
+    all.extend(pack::shelf().names(pack::Kind::Scene));
+    all.sort();
+    all.dedup();
+    all
 }
 
 /// The scenes of a folder of shader files, and the ones compiled in.
@@ -25,10 +29,13 @@ fn files(dir: &Path) -> Vec<String> {
 }
 
 pub fn exists(root: &Path, name: &str) -> bool {
-    scenes::kernel::find(name).is_some() || scene::file(root, name).is_some_and(|p| p.is_file())
+    pack::shelf().has(pack::Kind::Scene, name) || scenes::kernel::find(name).is_some() || scene::file(root, name).is_some_and(|p| p.is_file())
 }
 
 pub fn source(root: &Path, name: &str) -> anyhow::Result<Option<String>> {
+    if let Some(source) = pack::shelf().source(pack::Kind::Scene, name) {
+        return Ok(Some(String::from_utf8(source)?));
+    }
     if scenes::kernel::find(name).is_some() {
         return Ok(None);
     }
