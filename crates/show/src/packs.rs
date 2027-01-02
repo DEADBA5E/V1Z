@@ -217,7 +217,7 @@ fn listing() -> Packs {
         .map(|Held { pack, url, .. }| {
             let count = |kind| pack.manifest.pieces.iter().filter(|p| p.kind == kind).count() as u32;
             let m = &pack.manifest;
-            let pieces = if url.is_empty() { m.pieces.iter().map(|p| (p.kind.as_str().to_owned(), p.name.clone())).collect() } else { vec![] };
+            let pieces = m.pieces.iter().map(|p| (p.kind.as_str().to_owned(), p.name.clone())).collect();
             ShelfPack { pieces, id: m.id.clone(), name: m.name.clone(), author: m.author.clone(), version: m.version, cuts: count(Kind::Cut), scenes: count(Kind::Scene), palettes: count(Kind::Palette), url }
         })
         .collect();

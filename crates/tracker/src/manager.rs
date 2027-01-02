@@ -145,7 +145,7 @@ pub struct ShelfPack {
     pub palettes: u32,
     /// Where it came from; empty when it was made here.
     pub url: String,
-    /// What a pack made here holds, as kind and name, to change it.
+    /// What it holds, as kind and name.
     pub pieces: Vec<(String, String)>,
 }
 
@@ -265,7 +265,9 @@ pub fn folder_of(kind: &str, name: &str) -> String {
         "preset" => name.rsplit_once('/').map_or("", |(d, _)| d).to_owned(),
         "cut" => name
             .split_once('-')
-            .map_or("", |(family, _)| family)
+            .map(|(family, _)| family)
+            .filter(|family| !family.bytes().all(|b| b.is_ascii_digit()))
+            .unwrap_or_default()
             .to_owned(),
         _ => name.rsplit_once('/').map_or("", |(d, _)| d).to_owned(),
     }
@@ -286,6 +288,9 @@ pub fn short_name(name: &str) -> &str {
     }
 }
 
+/// The left bar's place for a pack not made yet; no pack's id has a plus.
+const NEW_PACK: &str = "+";
+
 /// The manager's own state: the thumb cache, the filters and the cursor.
 pub struct Manager {
     /// Pictures, keyed `kind/name`, as egui holds them.
@@ -294,6 +299,8 @@ pub struct Manager {
     pending: Vec<(String, [usize; 2], Vec<u8>)>,
     /// The folder filter: "" is all.
     folder: String,
+    /// The pack filter, by id: `None` is all. A pack or a folder is chosen, never both.
+    pack: Option<String>,
     /// The shelf being browsed.
     tab: Tab,
     /// The state filter: `None` is all.
@@ -318,6 +325,8 @@ pub struct Manager {
     /// The pieces picked for a pack being made, as kind and name.
     picked: Option<Vec<(String, String)>>,
     pack_name: String,
+    /// A piece is being dragged to a pack.
+    dragging: bool,
 }
 
 impl Default for Manager {
@@ -332,6 +341,7 @@ impl Manager {
             thumbs: Default::default(),
             pending: Vec::new(),
             folder: String::new(),
+            pack: None,
             tab: Tab::Scenes,
             state: None,
             tag: None,
@@ -347,6 +357,7 @@ impl Manager {
             removing: None,
             picked: None,
             pack_name: String::new(),
+            dragging: false,
         }
     }
 
@@ -396,6 +407,15 @@ impl Manager {
         on_air: Option<&OnAir>,
         out: &mut Vec<Intent>,
     ) {
+        let held = egui::DragAndDrop::payload::<(String, String)>(ui.ctx());
+        self.dragging = held.is_some();
+        if let (Some(piece), Some(at)) = (held, ui.input(|i| i.pointer.interact_pos())) {
+            let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("manager-drag")));
+            let tag = egui::Rect::from_min_size(at + egui::vec2(12.0, 8.0), egui::vec2(170.0, 28.0));
+            p.rect_filled(tag, 4.0, TEAL);
+            let font = egui::FontId::proportional(12.0);
+            p.text(tag.center(), egui::Align2::CENTER_CENTER, fit(&p, short_name(&piece.1), &font, 156.0), font, egui::Color32::WHITE);
+        }
         let (new_c, keep_c, hide_c) = counts(&library.pieces);
         let visible: Vec<usize> = self.filter(library);
 
@@ -443,7 +463,8 @@ impl Manager {
                 egui::vec2(screen.width(), 40.0),
             )
         };
-        self.folders_ui(ui, nav, landscape, &folders);
+        let packs = self.packs_here(library);
+        self.folders_ui(ui, nav, landscape, &packs, &folders, out);
 
         // the filters: kind, state, tag, as one row of chips
         let filters = if landscape {
@@ -458,6 +479,11 @@ impl Manager {
             )
         };
         self.filters_ui(ui, filters, library);
+        if !self.said.is_empty() {
+            let font = egui::FontId::proportional(12.0);
+            let p = ui.painter_at(filters);
+            p.text(filters.right_center() - egui::vec2(GAP * 2.0, 0.0), egui::Align2::RIGHT_CENTER, fit(&p, &self.said, &font, filters.width() * 0.45), font, ORANGE);
+        }
 
         // the grid of pictures, and the looks below it
         let grid = if landscape {
@@ -654,7 +680,7 @@ impl Manager {
     pub fn set_tab(&mut self, tab: Tab) {
         if self.tab != tab {
             self.tab = tab;
-            self.folder.clear();
+            self.set_folder("");
             self.cursor = None;
         }
     }
@@ -662,14 +688,59 @@ impl Manager {
     /// Choose a folder of this shelf ("" is all of it).
     pub fn set_folder(&mut self, folder: &str) {
         self.folder = folder.to_owned();
+        self.pack = None;
     }
 
-    /// The folders of the shelf being browsed, each holding at least one piece.
+    /// Choose a pack, by its id.
+    pub fn set_pack(&mut self, id: &str) {
+        self.folder.clear();
+        self.pack = Some(id.to_owned());
+    }
+
+    /// Which pack each piece is in, by its place on the shelf: the first with a name has it.
+    fn owners(&self) -> std::collections::HashMap<(&str, &str), usize> {
+        let mut owners = std::collections::HashMap::new();
+        for (i, pack) in self.packs.packs.iter().enumerate() {
+            for (kind, name) in &pack.pieces {
+                owners.entry((kind.as_str(), name.as_str())).or_insert(i);
+            }
+        }
+        owners
+    }
+
+    /// The packs with a piece on the shelf being browsed, as id and name.
+    pub fn packs_here(&self, library: &Library) -> Vec<(String, String)> {
+        let here: std::collections::HashSet<(&str, &str)> = library.pieces.iter().filter(|p| self.tab.holds(&p.kind)).map(|p| (p.kind.as_str(), p.name.as_str())).collect();
+        // ! while a piece is dragged every pack is a place to drop it
+        let packs = self.packs.packs.iter().filter(|p| self.dragging || p.pieces.iter().any(|(kind, name)| here.contains(&(kind.as_str(), name.as_str()))));
+        packs.map(|p| (p.id.clone(), p.name.clone())).collect()
+    }
+
+    /// Put a piece in a pack made here: that pack's next version, asked of the host.
+    pub fn drop_on(&mut self, id: &str, piece: (String, String)) -> Option<Intent> {
+        let pack = self.packs.packs.iter().find(|p| p.id == id)?;
+        let what = short_name(&piece.1);
+        if !pack.url.is_empty() {
+            self.said = format!("{} comes from a link; drop on a pack made here", pack.name);
+            return None;
+        }
+        if pack.pieces.contains(&piece) {
+            self.said = format!("{what} is already in {}", pack.name);
+            return None;
+        }
+        self.said = format!("adding {what} to {}…", pack.name);
+        let pieces = pack.pieces.iter().cloned().chain([piece]).collect();
+        Some(Intent::MakePack { name: pack.name.clone(), pieces })
+    }
+
+    /// The folders of the shelf being browsed, each holding a piece no pack has.
     pub fn folders(&self, library: &Library) -> Vec<String> {
+        let owners = self.owners();
         let mut dirs: Vec<String> = library
             .pieces
             .iter()
             .filter(|p| self.tab.holds(&p.kind) && !p.folder.is_empty())
+            .filter(|p| !owners.contains_key(&(p.kind.as_str(), p.name.as_str())))
             .map(|p| p.folder.clone())
             .collect();
         dirs.sort();
@@ -682,31 +753,30 @@ impl Manager {
         ui: &mut egui::Ui,
         rect: egui::Rect,
         landscape: bool,
+        packs: &[(String, String)],
         folders: &[String],
+        out: &mut Vec<Intent>,
     ) {
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, PANEL);
-        let chip = |ui: &mut egui::Ui, at: egui::Rect, label: &str, on: bool| -> bool {
-            button(
-                ui,
-                at,
-                ("manager", "folder", label),
-                label,
-                if on { BtnLook::On } else { BtnLook::Plain },
-                12.0,
-            )
+        let chip = |ui: &mut egui::Ui, at: egui::Rect, what: &str, label: &str, on: bool| -> bool {
+            let look = match (on, what) {
+                (true, _) => BtnLook::On,
+                (_, "pack") => BtnLook::Call,
+                _ => BtnLook::Plain,
+            };
+            button(ui, at, ("manager", what, label), label, look, 12.0)
         };
         // the "all" folder
         let all = egui::Rect::from_min_size(
             rect.min,
             egui::vec2(if landscape { rect.width() } else { 64.0 }, 40.0),
         );
-        if chip(ui, all, "all", self.folder.is_empty()) {
+        if chip(ui, all, "folder", "all", self.folder.is_empty() && self.pack.is_none()) {
             self.set_folder("");
         }
-        let names: Vec<String> = std::iter::once("".to_owned())
-            .chain(folders.iter().cloned())
-            .collect();
+        // the packs first, by name, then the folders of what is in none: the pack's id, and the label
+        let names: Vec<(Option<&str>, &str)> = packs.iter().map(|(id, name)| (Some(id.as_str()), name.as_str())).chain([(Some(NEW_PACK), "+ pack")]).chain(folders.iter().map(|f| (None, f.as_str()))).collect();
         if landscape {
             // the list is longer than the desk is tall: it scrolls
             let list =
@@ -717,16 +787,18 @@ impl Manager {
                     .id_salt("manager-folders-side")
                     .show(ui, |ui| {
                         let top = ui.cursor().top();
-                        for (i, name) in names.iter().skip(1).enumerate() {
+                        for (i, (id, name)) in names.iter().enumerate() {
                             let at = egui::Rect::from_min_size(
                                 egui::pos2(list.left(), top + i as f32 * (34.0 + GAP)),
                                 egui::vec2(list.width(), 34.0),
                             );
-                            if chip(ui, at, name, self.folder == *name) {
-                                self.folder = name.clone();
+                            let tapped = |what: &str, on: bool| chip(ui, at, what, name, on);
+                            self.place(*id, name, tapped);
+                            if let Some(id) = id {
+                                self.take_drop(ui, at, id, out);
                             }
                         }
-                        let rows = names.len().saturating_sub(1) as f32;
+                        let rows = names.len() as f32;
                         ui.allocate_space(egui::vec2(list.width(), rows * (34.0 + GAP)));
                     });
             });
@@ -738,19 +810,60 @@ impl Manager {
                     .id_salt("manager-folders")
                     .show(ui, |ui| {
                         let mut x = all.right() + GAP;
-                        for name in folders {
+                        for (id, name) in &names {
                             let w = (name.len() as f32 * 8.0 + 24.0).clamp(56.0, 140.0);
                             let at = egui::Rect::from_min_size(
                                 egui::pos2(x, rect.top()),
                                 egui::vec2(w, 40.0),
                             );
-                            if chip(ui, at, name, self.folder == *name) {
-                                self.folder = name.clone();
+                            let tapped = |what: &str, on: bool| chip(ui, at, what, name, on);
+                            self.place(*id, name, tapped);
+                            if let Some(id) = id {
+                                self.take_drop(ui, at, id, out);
                             }
                             x += w + GAP;
                         }
                     });
             });
+        }
+    }
+
+    /// One row of the left bar, a pack by its id or a folder: `chip` draws it and says if it was tapped.
+    fn place(&mut self, id: Option<&str>, folder: &str, chip: impl FnOnce(&str, bool) -> bool) {
+        match id {
+            Some(NEW_PACK) => {
+                if chip("new", false) {
+                    self.pick_for("", vec![]);
+                }
+            }
+            Some(id) => {
+                if chip("pack", self.pack.as_deref() == Some(id)) {
+                    self.set_pack(id);
+                }
+            }
+            None => {
+                if chip("folder", self.folder == folder) {
+                    self.set_folder(folder);
+                }
+            }
+        }
+    }
+
+    /// A pack in the left bar, as somewhere to drop the piece being dragged.
+    fn take_drop(&mut self, ui: &egui::Ui, at: egui::Rect, id: &str, out: &mut Vec<Intent>) {
+        let over = ui.input(|i| i.pointer.interact_pos()).is_some_and(|to| at.contains(to) && ui.clip_rect().contains(to));
+        if !over || !self.dragging {
+            return;
+        }
+        ui.painter().rect_stroke(at, 2.0, egui::Stroke::new(3.0, GREEN), egui::StrokeKind::Inside);
+        if !ui.input(|i| i.pointer.any_released()) {
+            return;
+        }
+        let Some(piece) = egui::DragAndDrop::take_payload::<(String, String)>(ui.ctx()) else { return };
+        if id == NEW_PACK {
+            self.pick_for("", vec![(*piece).clone()]);
+        } else {
+            out.extend(self.drop_on(id, (*piece).clone()));
         }
     }
 
@@ -968,15 +1081,20 @@ impl Manager {
         });
     }
 
-    /// The pieces shown now, as indices into the library, in their order.
+    /// The pieces shown now, as indices into the library: each pack's together, then the rest.
     pub fn filter(&self, library: &Library) -> Vec<usize> {
         let search = self.search.to_lowercase();
-        library
+        let owners = self.owners();
+        let owner = |p: &Piece| owners.get(&(p.kind.as_str(), p.name.as_str())).copied();
+        // ! a pack removed while it was chosen lets every piece back
+        let chosen = self.pack.as_ref().and_then(|id| self.packs.packs.iter().position(|p| p.id == *id));
+        let mut shown: Vec<usize> = library
             .pieces
             .iter()
             .enumerate()
             .filter(|(_, p)| self.tab.holds(&p.kind))
             .filter(|(_, p)| self.folder.is_empty() || p.folder == self.folder)
+            .filter(|(_, p)| chosen.is_none_or(|i| self.packs.packs[i].pieces.iter().any(|(kind, name)| *kind == p.kind && *name == p.name)))
             .filter(|(_, p)| self.state.is_none() || p.state == self.state.unwrap())
             .filter(|(_, p)| {
                 self.tag
@@ -985,7 +1103,11 @@ impl Manager {
             })
             .filter(|(_, p)| search.is_empty() || p.name.to_lowercase().contains(&search))
             .map(|(i, _)| i)
-            .collect()
+            .collect();
+        if chosen.is_none() {
+            shown.sort_by_key(|i| owner(&library.pieces[*i]).unwrap_or(usize::MAX));
+        }
+        shown
     }
 
     /// Arrow keys walk the grid and fire each piece reached.
@@ -1058,10 +1180,20 @@ impl Manager {
                         self.looks(ui, w, per, tile, library, on_air, out);
                         ui.add_space(GAP);
                     }
-                    ui.label(egui::RichText::new("PIECES").color(DIM).size(12.0));
-                    ui.add_space(GAP);
-
-                    for row in visible.chunks(per) {
+                    let owned: Vec<Option<usize>> = {
+                        let owners = self.owners();
+                        let chosen = self.pack.as_ref().and_then(|id| self.packs.packs.iter().position(|p| p.id == *id));
+                        visible.iter().map(|i| &library.pieces[*i]).map(|p| chosen.or_else(|| owners.get(&(p.kind.as_str(), p.name.as_str())).copied())).collect()
+                    };
+                    let mut from = 0;
+                    for run in owned.chunk_by(|a, b| a == b) {
+                        let these = &visible[from..from + run.len()];
+                        from += run.len();
+                        let pack = run[0].map(|i| self.packs.packs[i].name.clone());
+                        let (title, color) = pack.as_ref().map_or(("PIECES", DIM), |name| (name.as_str(), TEAL));
+                        ui.label(egui::RichText::new(title).color(color).size(12.0));
+                        ui.add_space(GAP);
+                        for row in these.chunks(per) {
                         let (r, _) =
                             ui.allocate_exact_size(egui::vec2(w, tall + GAP), egui::Sense::hover());
                         if !ui.is_rect_visible(r) {
@@ -1073,8 +1205,10 @@ impl Manager {
                                 egui::pos2(r.left() + j as f32 * (tile + GAP), r.top()),
                                 egui::vec2(tile, tall),
                             );
-                            self.tile(ui, at, piece, out);
+                            self.tile(ui, at, piece, pack.as_deref(), out);
                         }
+                        }
+                        ui.add_space(GAP);
                     }
                 });
         });
@@ -1171,14 +1305,16 @@ impl Manager {
     }
 
     /// One piece: its picture (tap to fire), its name, and its state badge.
-    fn tile(&mut self, ui: &mut egui::Ui, at: egui::Rect, piece: &Piece, out: &mut Vec<Intent>) {
+    fn tile(&mut self, ui: &mut egui::Ui, at: egui::Rect, piece: &Piece, pack: Option<&str>, out: &mut Vec<Intent>) {
+        let can = piece.kind == "cut" || (piece.kind == "scene" && piece.source);
         let hit = ui.interact(
             at,
             egui::Id::unique(("manager-piece", &piece.kind, &piece.name)),
-            egui::Sense::click(),
+            // ! on a touch screen a drag scrolls
+            if can && !ui.input(|i| i.has_touch_screen()) { egui::Sense::click_and_drag() } else { egui::Sense::click() },
         );
         let this = (piece.kind.clone(), piece.name.clone());
-        let can = piece.kind == "cut" || (piece.kind == "scene" && piece.source);
+        hit.dnd_set_drag_payload(this.clone());
         if let Some(picked) = &mut self.picked {
             if hit.clicked() && can {
                 match picked.iter().position(|p| *p == this) {
@@ -1233,19 +1369,20 @@ impl Manager {
             font,
             egui::Color32::WHITE,
         );
-        // the folder, dimmer, under the name
-        if !piece.folder.is_empty() {
+        // its pack, or its folder, dimmer, under the name
+        let from = pack.unwrap_or(&piece.folder);
+        if !from.is_empty() {
             p.text(
                 egui::pos2(at.left() + 3.0, pic.bottom() + 22.0),
                 egui::Align2::LEFT_CENTER,
                 fit(
                     p,
-                    &piece.folder,
+                    from,
                     &egui::FontId::proportional(9.0),
                     at.width() - 34.0,
                 ),
                 egui::FontId::proportional(9.0),
-                DIM,
+                if pack.is_some() { TEAL } else { DIM },
             );
         }
 
@@ -1477,6 +1614,7 @@ mod tests {
         assert_eq!(folder_of("cut", "dead-bz"), "dead");
         assert_eq!(folder_of("cut", "gasket-1"), "gasket");
         assert_eq!(folder_of("cut", "plain"), "");
+        assert_eq!(folder_of("cut", "10-sand-plate"), "");
     }
 
     #[test]
@@ -1620,6 +1758,46 @@ mod tests {
         assert_eq!(m.folders(&l), ["Dancer/Aurora", "Fractal", "native"]);
         m.set_tab(Tab::Cuts);
         assert_eq!(m.folders(&l), ["dead", "gasket"]);
+    }
+
+    #[test]
+    fn a_pack_is_a_place_on_both_shelves() {
+        let (l, mut m) = (shelf(), Manager::new());
+        let pack = |id: &str, pieces: &[(&str, &str)]| ShelfPack { id: id.into(), name: id.to_uppercase(), pieces: pieces.iter().map(|(k, n)| ((*k).into(), (*n).into())).collect(), ..Default::default() };
+        m.packs.packs = vec![pack("one", &[("cut", "plain"), ("scene", "native/mandelbrot")]), pack("two", &[("cut", "gasket-1"), ("cut", "plain")])];
+        let place = |id: &str| (id.to_owned(), id.to_uppercase());
+        assert_eq!(m.packs_here(&l), [place("one")]);
+        assert_eq!(names(&m, &l)[0], "native/mandelbrot");
+        m.set_tab(Tab::Cuts);
+        assert_eq!(m.packs_here(&l), [place("one"), place("two")]);
+        assert_eq!(names(&m, &l), ["plain", "gasket-1", "dead-bz", "dead-helix"]);
+        assert_eq!(m.folders(&l), ["dead"]);
+        m.set_pack("one");
+        assert_eq!(names(&m, &l), ["plain"]);
+        m.set_folder("dead");
+        assert_eq!(names(&m, &l), ["dead-bz", "dead-helix"]);
+        m.set_pack("two");
+        assert_eq!(names(&m, &l), ["gasket-1", "plain"]);
+        m.set_pack("one");
+        m.packs.packs.remove(0);
+        assert_eq!(names(&m, &l).len(), 4);
+    }
+
+    #[test]
+    fn a_piece_dropped_on_a_pack_made_here_is_its_next_version() {
+        let mut m = Manager::new();
+        let (a, b) = (("cut".to_owned(), "a".to_owned()), ("scene".to_owned(), "native/b".to_owned()));
+        let pack = |id: &str, url: &str| ShelfPack { id: id.into(), name: id.to_uppercase(), url: url.into(), pieces: vec![a.clone()], ..Default::default() };
+        m.packs.packs = vec![pack("net", "http://a/net.zip"), pack("nye", "")];
+        assert_eq!(m.drop_on("nye", b.clone()), Some(Intent::MakePack { name: "NYE".into(), pieces: vec![a.clone(), b.clone()] }));
+        assert_eq!(m.drop_on("nye", a.clone()), None);
+        assert!(m.said.contains("already in NYE"), "{}", m.said);
+        assert_eq!(m.drop_on("net", b.clone()), None);
+        assert!(m.said.contains("NET comes from a link"), "{}", m.said);
+        m.tab = Tab::Scenes;
+        assert!(m.packs_here(&shelf()).is_empty());
+        m.dragging = true;
+        assert_eq!(m.packs_here(&shelf()).len(), 2);
     }
 
     #[test]
