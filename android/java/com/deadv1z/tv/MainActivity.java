@@ -326,6 +326,15 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
     protected void onStop() {
         // Out of sight is not off: the output and the cuts stay up while the app is behind another.
         super.onStop();
+        // ! a TV's own screen is the output, and its memory holds one big app
+        if (television() && !isChangingConfigurations()) {
+            finishAndRemoveTask();
+        }
+    }
+
+    private boolean television() {
+        return getSystemService(android.app.UiModeManager.class).getCurrentModeType()
+            == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
     }
 
     @Override
