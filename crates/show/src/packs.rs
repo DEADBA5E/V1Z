@@ -98,6 +98,60 @@ fn refresh(id: &str) -> anyhow::Result<&'static str> {
     Ok("refreshed")
 }
 
+fn id_of(name: &str) -> String {
+    let dashed: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let id = dashed.split('-').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("-");
+    id.chars().take(64).collect::<String>().trim_end_matches('-').into()
+}
+
+#[derive(serde::Deserialize)]
+struct Make {
+    name: String,
+    pieces: Vec<(Kind, String)>,
+}
+
+/// Make a pack of pieces this V1Z has; one of the same name made here is its next version.
+fn make(Make { name, pieces }: Make, find: impl Fn(Kind, &str) -> Option<(Vec<u8>, Option<Vec<u8>>)>) -> anyhow::Result<Held> {
+    let (name, id) = (name.trim(), id_of(&name));
+    ensure!(!id.is_empty(), "name the pack first");
+    ensure!(!pieces.is_empty(), "pick a cut or a scene first");
+    let old = shelf().get(&id);
+    ensure!(old.as_ref().is_none_or(|h| h.url.is_empty()), "a pack you added is called {id}; pick another name");
+    let (mut listed, mut files) = (vec![], vec![]);
+    for (kind, piece) in pieces {
+        let (folder, ext) = match kind {
+            Kind::Cut => ("cuts", "js"),
+            Kind::Scene => ("scenes", "wgsl"),
+        };
+        let Some((source, still)) = find(kind, &piece) else { bail!("{piece} has no source here to pack") };
+        let stem = piece.rsplit('/').next().unwrap_or(&piece);
+        let file = format!("{folder}/{stem}.{ext}");
+        files.push((file.clone(), source));
+        let thumb = still.map(|still| {
+            files.push((format!("{folder}/{stem}.jpg"), still));
+            format!("{folder}/{stem}.jpg")
+        });
+        listed.push(pack::Piece { kind, name: piece, file, thumb });
+    }
+    let version = old.map_or(1, |h| h.pack.manifest.version + 1);
+    let manifest = pack::Manifest { format: pack::FORMAT, id, name: name.into(), author: String::new(), version, pieces: listed };
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+    let held = shelf().add(&pack::build(manifest, &files)?, "", "")?;
+    CHANGED.store(true, Ordering::Release);
+    Ok(held)
+}
+
+/// Put a pack held here in the signed-in account, for its other devices.
+fn save(id: &str) -> anyhow::Result<String> {
+    let Some(held) = shelf().get(id) else { bail!("no pack {id}") };
+    let Some(device) = device() else { bail!("sign in to deadstream first") };
+    let headers = [("Authorization", format!("Bearer {}", device.token)), ("Content-Type", "application/zip".into())];
+    let raw = exchange("PUT", &format!("{}{ACCOUNT}/{id}", base_url()), &headers, &held.pack.bytes()?, Some(PATIENCE), 64 << 10)?;
+    let (status, _, body) = crate::sync::split_response(&raw, false)?;
+    ensure!(status == 200, "deadstream answered HTTP {status} {}", String::from_utf8_lossy(&body).trim());
+    Ok(format!("{} is in your deadstream", held.pack.manifest.name))
+}
+
 fn account() -> anyhow::Result<Vec<AccountPack>> {
     #[derive(serde::Deserialize)]
     struct Listing {
@@ -122,7 +176,8 @@ fn listing() -> Packs {
         .map(|Held { pack, url, .. }| {
             let count = |kind| pack.manifest.pieces.iter().filter(|p| p.kind == kind).count() as u32;
             let m = &pack.manifest;
-            ShelfPack { id: m.id.clone(), name: m.name.clone(), author: m.author.clone(), version: m.version, cuts: count(Kind::Cut), scenes: count(Kind::Scene), url }
+            let pieces = if url.is_empty() { m.pieces.iter().map(|p| (p.kind.as_str().to_owned(), p.name.clone())).collect() } else { vec![] };
+            ShelfPack { pieces, id: m.id.clone(), name: m.name.clone(), author: m.author.clone(), version: m.version, cuts: count(Kind::Cut), scenes: count(Kind::Scene), url }
         })
         .collect();
     Packs { packs, signed_in: device().is_some() }
@@ -153,7 +208,7 @@ async fn zip(At(file): At<String>, asked: HeaderMap) -> Response {
         return (StatusCode::NOT_MODIFIED, [(header::ETAG, etag)]).into_response();
     }
     match held.pack.bytes() {
-        Ok(bytes) => ([(header::CONTENT_TYPE, "application/zip".to_owned()), (header::ETAG, etag)], bytes).into_response(),
+        Ok(bytes) => ([(header::CONTENT_TYPE, "application/zip".to_owned()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{file}\"")), (header::ETAG, etag)], bytes).into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -178,6 +233,16 @@ pub fn router() -> Router {
         .route("/api/packs", get(|| async { Json(listing()) }).post(|Json(Add { url }): Json<Add>| work(move || add(&url).map(|h| format!("added {}", h.pack.manifest.name)))))
         .route("/api/packs/cut", get(cut_at))
         .route(
+            "/api/packs/make",
+            post(|Json(want): Json<Make>| {
+                work(move || {
+                    let Some(store) = crate::library::store() else { bail!("V1Z is still starting") };
+                    let held = make(want, |kind, name| store.for_pack(kind, name))?;
+                    Ok(format!("made {} v{}", held.pack.manifest.name, held.pack.manifest.version))
+                })
+            }),
+        )
+        .route(
             "/api/packs/account",
             get(|| async {
                 match tokio::task::spawn_blocking(account).await {
@@ -187,6 +252,7 @@ pub fn router() -> Router {
             }),
         )
         .route("/api/packs/{id}/refresh", post(|At(id): At<String>| work(move || refresh(&id).map(|said| format!("{id}: {said}")))))
+        .route("/api/packs/{id}/save", post(|At(id): At<String>| work(move || save(&id))))
         .route(
             "/api/packs/{id}",
             axum::routing::delete(|At(id): At<String>| {
@@ -203,6 +269,9 @@ pub fn router() -> Router {
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    /// The shelf is one for the whole process: a test that opens it holds this.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     type Served = (&'static str, String, Vec<u8>);
 
@@ -247,6 +316,7 @@ mod tests {
     fn a_pack_is_added_refreshed_by_its_etag_and_kept_when_that_fails() {
         let dir = std::env::temp_dir().join(format!("show-packs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        let _one = ONE.lock().unwrap();
         open(&dir);
         let etag = |e: &str, b: &[u8]| format!("ETag: \"{e}\"\r\nContent-Length: {}\r\n", b.len());
         let (one, two, other) = (zip("net", "1"), zip("net", "2"), zip("other", "3"));
@@ -282,6 +352,27 @@ mod tests {
         let heard = heard.join().unwrap();
         assert_eq!(heard[..4], ["GET /net.zip HTTP/1.1", "GET /real.zip HTTP/1.1", "HEAD /net.zip HTTP/1.1", "HEAD /net.zip HTTP/1.1"]);
         assert!(add("file:///etc/passwd").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_pack_is_made_of_what_is_here_and_made_again() {
+        let dir = std::env::temp_dir().join(format!("show-made-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _one = ONE.lock().unwrap();
+        open(&dir);
+        let find = |_, name: &str| (name != "gone").then(|| (name.as_bytes().to_vec(), Some(vec![0xff, 0xd8, 0xff])));
+        let want = |name: &str, pieces: &[(Kind, &str)]| Make { name: name.into(), pieces: pieces.iter().map(|(k, n)| (*k, (*n).into())).collect() };
+        let both = [(Kind::Cut, "made-cut"), (Kind::Scene, "native/made-scene")];
+        let held = make(want(" NYE @ The Spot! ", &both), find).unwrap();
+        assert_eq!((held.pack.manifest.id.as_str(), held.pack.manifest.version), ("nye-the-spot", 1));
+        assert_eq!(shelf().source(Kind::Scene, "native/made-scene").unwrap(), b"native/made-scene");
+        assert_eq!(make(want("NYE the spot", &both[..1]), find).unwrap().pack.manifest.version, 2);
+        assert_eq!(listing().packs[0].pieces, [("cut".to_owned(), "made-cut".to_owned())]);
+        shelf().add(&zip("net", "1"), "http://a/net.zip", "").unwrap();
+        for (bad, why) in [(want("!", &both), "name the pack"), (want("x", &[]), "pick a cut"), (want("net", &both), "another name"), (want("x", &[(Kind::Cut, "gone")]), "no source")] {
+            assert!(make(bad, find).unwrap_err().to_string().contains(why));
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

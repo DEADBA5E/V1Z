@@ -28,7 +28,10 @@ export const usePacks = (find: typeof packed) => {
   packed = find;
 };
 
-const fromPack = (url: string, name: string) => async () => synced(name, ...(await Promise.all([Object.values(kits)[0]!(), import(/* @vite-ignore */ url) as Promise<SyncedFile>])));
+const fromPack = (url: string, name: string) => async () => {
+  const [kit, file] = await Promise.all([Object.values(kits)[0]!(), import(/* @vite-ignore */ url) as Promise<SyncedFile | { default: Cut }>]);
+  return "open" in file.default ? file.default : synced(name, kit, file as SyncedFile);
+};
 
 export async function loadCut(name: string): Promise<Cut> {
   const url = await packed(name).catch(() => null);

@@ -437,20 +437,28 @@ impl ManagerApp {
             get(ctx, "/api/packs", move |packs| to.lock().unwrap().packs = packs);
         }
         if first {
-            let to = self.inbox.clone();
-            get(ctx, "/api/packs/account", move |packs| to.lock().unwrap().account = packs);
+            self.ask_account(ctx);
         }
-        let mut inbox = self.inbox.lock().unwrap();
-        if let Some(packs) = inbox.packs.take() {
+        let (packs, account, said) = {
+            let mut inbox = self.inbox.lock().unwrap();
+            (inbox.packs.take(), inbox.account.take(), inbox.said.take())
+        };
+        if let Some(packs) = packs {
             self.manager.packs = packs;
         }
-        if let Some(account) = inbox.account.take() {
+        if let Some(account) = account {
             self.manager.account = account;
         }
-        if let Some(said) = inbox.said.take() {
+        if let Some(said) = said {
             self.manager.said = said;
+            self.ask_account(ctx);
             self.thumbs.clear();
         }
+    }
+
+    fn ask_account(&self, ctx: &egui::Context) {
+        let to = self.inbox.clone();
+        get(ctx, "/api/packs/account", move |packs| to.lock().unwrap().account = packs);
     }
 
     fn pack(&self, method: &str, url: String, body: Vec<u8>) {
@@ -559,6 +567,11 @@ impl ManagerApp {
                 manager::Intent::Thumb { kind, name } => self.fetch_thumb(kind, name),
                 manager::Intent::AddPack(url) => self.pack("POST", "/api/packs".into(), serde_json::json!({ "url": url }).to_string().into_bytes()),
                 manager::Intent::RefreshPack(id) => self.pack("POST", format!("/api/packs/{id}/refresh"), vec![]),
+                manager::Intent::MakePack { name, pieces } => self.pack("POST", "/api/packs/make".into(), serde_json::json!({ "name": name, "pieces": pieces }).to_string().into_bytes()),
+                manager::Intent::DownloadPack(id) => {
+                    let _ = web_sys::window().map(|w| w.location().set_href(&format!("/packs/{id}.zip")));
+                }
+                manager::Intent::SavePack(id) => self.pack("POST", format!("/api/packs/{id}/save"), vec![]),
                 manager::Intent::RemovePack(id) => self.pack("DELETE", format!("/api/packs/{id}"), vec![]),
             }
         }

@@ -142,7 +142,10 @@ pub struct ShelfPack {
     pub version: u32,
     pub cuts: u32,
     pub scenes: u32,
+    /// Where it came from; empty when it was made here.
     pub url: String,
+    /// What a pack made here holds, as kind and name, to change it.
+    pub pieces: Vec<(String, String)>,
 }
 
 /// A pack in the signed-in deadstream account.
@@ -203,6 +206,9 @@ pub enum Intent {
     AddPack(String),
     RefreshPack(String),
     RemovePack(String),
+    SavePack(String),
+    DownloadPack(String),
+    MakePack { name: String, pieces: Vec<(String, String)> },
 }
 
 /// The settings half of a look, from the drawer's controls: a switch is a
@@ -304,6 +310,9 @@ pub struct Manager {
     pub said: String,
     pack_url: String,
     removing: Option<String>,
+    /// The pieces picked for a pack being made, as kind and name.
+    picked: Option<Vec<(String, String)>>,
+    pack_name: String,
 }
 
 impl Default for Manager {
@@ -331,6 +340,8 @@ impl Manager {
             said: String::new(),
             pack_url: String::new(),
             removing: None,
+            picked: None,
+            pack_name: String::new(),
         }
     }
 
@@ -382,6 +393,15 @@ impl Manager {
     ) {
         let (new_c, keep_c, hide_c) = counts(&library.pieces);
         let visible: Vec<usize> = self.filter(library);
+
+        let screen = match self.picked {
+            Some(_) => {
+                let (rest, bar) = screen.split_top_bottom_at_y(screen.bottom() - TOUCH - GAP * 2.0);
+                self.picking_ui(ui, bar, out);
+                rest
+            }
+            None => screen,
+        };
 
         // the header: title, counts, search, SAVE LOOK, and what is on air
         let header_h: f32 = if landscape { 104.0 } else { 176.0 };
@@ -795,6 +815,37 @@ impl Manager {
         });
     }
 
+    /// Start picking pieces for a pack, from those it holds already.
+    fn pick_for(&mut self, name: &str, pieces: Vec<(String, String)>) {
+        self.pack_name = name.to_owned();
+        self.picked = Some(pieces);
+        self.set_tab(Tab::Cuts);
+    }
+
+    /// The bar under the shelves while a pack is being picked.
+    fn picking_ui(&mut self, ui: &mut egui::Ui, bar: egui::Rect, out: &mut Vec<Intent>) {
+        ui.painter().rect_filled(bar, 0.0, PANEL);
+        let inner = bar.shrink(GAP);
+        let pieces = self.picked.clone().unwrap_or_default();
+        let (rest, cancel) = inner.split_left_right_at_x(inner.right() - 76.0);
+        let (rest, make) = rest.split_left_right_at_x(rest.right() - 96.0);
+        let (count, field) = rest.split_left_right_at_x(rest.left() + 74.0);
+        ui.painter().text(count.left_center(), egui::Align2::LEFT_CENTER, format!("{} picked", pieces.len()), egui::FontId::proportional(13.0), TEAL);
+        ui.put(field, egui::TextEdit::singleline(&mut self.pack_name).hint_text("name the pack").font(egui::FontId::proportional(15.0)));
+        let ready = !pieces.is_empty() && !self.pack_name.trim().is_empty();
+        let look = if ready { BtnLook::On } else { BtnLook::Plain };
+        if button(ui, make.shrink2(egui::vec2(GAP, 0.0)), ("manager", "pack-make"), "MAKE", look, 13.0) && ready {
+            self.said = "making…".into();
+            self.picked = None;
+            self.set_tab(Tab::Packs);
+            out.push(Intent::MakePack { name: self.pack_name.trim().to_owned(), pieces });
+        }
+        if button(ui, cancel, ("manager", "pack-cancel"), "CANCEL", BtnLook::Plain, 12.0) {
+            self.picked = None;
+            self.set_tab(Tab::Packs);
+        }
+    }
+
     fn packs_ui(&mut self, ui: &mut egui::Ui, rect: egui::Rect, out: &mut Vec<Intent>) {
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.set_clip_rect(rect);
@@ -811,6 +862,11 @@ impl Manager {
                     out.push(Intent::AddPack(url));
                 }
                 ui.add_space(GAP);
+                let (row, _) = ui.allocate_exact_size(egui::vec2(w, TOUCH), egui::Sense::hover());
+                if button(ui, row, ("manager", "pack-new"), "MAKE A PACK", BtnLook::Plain, 13.0) {
+                    self.pick_for("", vec![]);
+                }
+                ui.add_space(GAP);
                 if !self.said.is_empty() {
                     ui.label(egui::RichText::new(&self.said).color(ORANGE).size(13.0));
                 }
@@ -824,10 +880,21 @@ impl Manager {
                     let about = format!("v{}{by} · {} cuts · {} scenes", pack.version, pack.cuts, pack.scenes);
                     let sure = self.removing.as_deref() == Some(&pack.id);
                     let remove = if sure { "SURE?" } else { "REMOVE" };
-                    match pack_row(ui, &pack.id, &pack.name, &about, &[("REFRESH", BtnLook::Plain), (remove, BtnLook::Danger)]) {
-                        Some(0) => {
+                    let mut buttons = vec![(if pack.url.is_empty() { "CHANGE" } else { "REFRESH" }, BtnLook::Plain), ("DOWNLOAD", BtnLook::Plain)];
+                    if self.packs.signed_in && self.account.iter().all(|a| a.id != pack.id) {
+                        buttons.push(("SAVE", BtnLook::Call));
+                    }
+                    buttons.push((remove, BtnLook::Danger));
+                    match pack_row(ui, &pack.id, &pack.name, &about, &buttons) {
+                        Some("CHANGE") => self.pick_for(&pack.name, pack.pieces),
+                        Some("DOWNLOAD") => out.push(Intent::DownloadPack(pack.id)),
+                        Some("REFRESH") => {
                             self.said = "refreshing…".into();
                             out.push(Intent::RefreshPack(pack.id));
+                        }
+                        Some("SAVE") => {
+                            self.said = "saving to deadstream…".into();
+                            out.push(Intent::SavePack(pack.id));
                         }
                         Some(_) if sure => {
                             self.removing = None;
@@ -1063,7 +1130,16 @@ impl Manager {
             egui::Id::unique(("manager-piece", &piece.kind, &piece.name)),
             egui::Sense::click(),
         );
-        if hit.clicked() {
+        let this = (piece.kind.clone(), piece.name.clone());
+        let can = piece.kind == "cut" || (piece.kind == "scene" && piece.source);
+        if let Some(picked) = &mut self.picked {
+            if hit.clicked() && can {
+                match picked.iter().position(|p| *p == this) {
+                    Some(at) => drop(picked.remove(at)),
+                    None => picked.push(this.clone()),
+                }
+            }
+        } else if hit.clicked() {
             out.push(Intent::Fire {
                 kind: piece.kind.clone(),
                 name: piece.name.clone(),
@@ -1135,6 +1211,17 @@ impl Manager {
             PieceState::Keep => (GREEN, "✓"),
             PieceState::Hide => (RED, "✕"),
         };
+        if let Some(picked) = &self.picked {
+            let p = ui.painter();
+            if picked.contains(&this) {
+                p.rect_stroke(at, 2.0, egui::Stroke::new(3.0, TEAL), egui::StrokeKind::Inside);
+                p.rect_filled(badge, 4.0, TEAL);
+                p.text(badge.center(), egui::Align2::CENTER_CENTER, "✓", egui::FontId::proportional(14.0), egui::Color32::WHITE);
+            } else if !can {
+                p.rect_filled(at, 2.0, egui::Color32::from_black_alpha(170));
+            }
+            return;
+        }
         let resp = ui.interact(
             badge,
             egui::Id::unique(("manager-state", &piece.kind, &piece.name)),
@@ -1225,25 +1312,31 @@ enum BtnLook {
     Danger,
 }
 
-/// One pack's line; the index of the button pressed.
-fn pack_row(ui: &mut egui::Ui, id: &str, name: &str, about: &str, buttons: &[(&str, BtnLook)]) -> Option<usize> {
-    let (row, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), TOUCH + GAP * 2.0), egui::Sense::hover());
+/// One pack's line, its buttons beneath on a phone; the button pressed.
+fn pack_row(ui: &mut egui::Ui, id: &str, name: &str, about: &str, buttons: &[(&'static str, BtnLook)]) -> Option<&'static str> {
+    let narrow = ui.available_width() < 640.0 && buttons.len() > 1;
+    let tall = (TOUCH + GAP * 2.0) * if narrow { 2.0 } else { 1.0 };
+    let (row, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), tall), egui::Sense::hover());
     let row = row.shrink2(egui::vec2(0.0, GAP / 2.0));
     ui.painter().rect_filled(row, 4.0, PANEL);
+    let (words, line) = if narrow { row.split_top_bottom_at_fraction(0.5) } else { (row, row) };
     let mut right = row.right() - GAP;
     let mut pressed = None;
     for (i, (label, look)) in buttons.iter().enumerate().rev() {
-        let at = egui::Rect::from_min_max(egui::pos2(right - 80.0, row.top() + 3.0), egui::pos2(right, row.bottom() - 3.0));
+        let at = egui::Rect::from_min_max(egui::pos2(right - 80.0, line.top() + 3.0), egui::pos2(right, line.bottom() - 3.0));
         if button(ui, at, ("manager", "pack", id, i), label, *look, 12.0) {
-            pressed = Some(i);
+            pressed = Some(*label);
         }
         right = at.left() - GAP;
+    }
+    if narrow {
+        right = row.right();
     }
     let p = ui.painter();
     let (big, small) = (egui::FontId::proportional(15.0), egui::FontId::monospace(11.0));
     let left = row.left() + GAP * 1.5;
-    p.text(egui::pos2(left, row.center().y - 1.0), egui::Align2::LEFT_BOTTOM, fit(p, name, &big, right - left), big, TEXT);
-    p.text(egui::pos2(left, row.center().y + 4.0), egui::Align2::LEFT_TOP, fit(p, about, &small, right - left), small, DIM);
+    p.text(egui::pos2(left, words.center().y - 1.0), egui::Align2::LEFT_BOTTOM, fit(p, name, &big, right - left), big, TEXT);
+    p.text(egui::pos2(left, words.center().y + 4.0), egui::Align2::LEFT_TOP, fit(p, about, &small, right - left), small, DIM);
     pressed
 }
 

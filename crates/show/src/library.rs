@@ -248,6 +248,13 @@ impl Store {
         }
     }
 
+    /// A cut's or scene's source and picture, to go in a pack.
+    pub fn for_pack(&self, kind: pack::Kind, name: &str) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+        let of = kind.as_str();
+        let shipped = || std::fs::read(self.root.join("cut-sources").join(format!("{name}.js"))).ok().filter(|_| of == "cut" && scene::is_safe(name));
+        Some((self.source(of, name).or_else(shipped)?, self.thumb(of, name)))
+    }
+
     /// The source bytes the sync reads, for upload.
     pub fn source_bytes(&self, kind: &str, name: &str) -> Option<Vec<u8>> {
         self.source(kind, name)

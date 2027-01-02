@@ -33,6 +33,13 @@ impl Kind {
         }
     }
 
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cut => "cut",
+            Self::Scene => "scene",
+        }
+    }
+
     fn names(self, name: &str) -> bool {
         scene::is_safe(name)
             && match self {
