@@ -26,13 +26,6 @@ fn grad(t: f32) -> vec3<f32> {
     return mix(a, b, smoothstep(0.0, 1.0, f));
 }
 
-// The inverse stereographic projection R^3 -> S^3.
-fn lift(p: vec3<f32>) -> vec4<f32> {
-    let r2 = dot(p, p);
-    let d = 1.0 / (1.0 + r2);
-    return vec4<f32>(2.0 * p * d, (r2 - 1.0) * d);
-}
-
 // Fold into the hyperoctahedral chamber: sort |s| descending.
 fn fold(s: vec4<f32>) -> vec4<f32> {
     var v = abs(s);
@@ -55,6 +48,13 @@ const EDGE_A: vec4<f32> = vec4<f32>(1.0, 0.0, 0.0, 0.0);
 const EDGE_B: vec4<f32> = vec4<f32>(0.0, 1.0, 0.0, 0.0);
 const VERTEX: vec4<f32> = vec4<f32>(1.0, 0.0, 0.0, 0.0);
 
+// Rotate (x,w), then (y,w), then (z,w): a full 4D turn.
+fn turned(v: vec4<f32>, c1: f32, s1: f32, c2: f32, s2: f32, c3: f32, s3: f32) -> vec4<f32> {
+    var s = vec4<f32>(c1 * v.x - s1 * v.w, v.y, v.z, s1 * v.x + c1 * v.w);
+    s = vec4<f32>(s.x, c2 * s.y - s2 * s.w, s.z, s2 * s.y + c2 * s.w);
+    return vec4<f32>(s.x, s.y, c3 * s.z - s3 * s.w, s3 * s.z + c3 * s.w);
+}
+
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let aspect = u.resolution.x / max(u.resolution.y, 1.0);
@@ -70,35 +70,38 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 
     let px_per_unit = u.resolution.y / (2.0 * scale);
     var t = -2.6;
-    var glow = 0.0;
-    var vglow = 0.0;
-    var halo_acc = 0.0;
+    // squared distances on the screen, in pixels: the nearest the ray comes
+    var near_edge = 1e18;
+    var near_vertex = 1e18;
     var hue = 0.0;
+    // the turn is linear, so its columns are all a step needs: a point of the ray
+    // lifts to (2 p, r2 - 1) / (1 + r2), and only its depth t changes on the way
+    let turn_x = turned(vec4<f32>(1.0, 0.0, 0.0, 0.0), c1, s1, c2, s2, c3, s3);
+    let turn_y = turned(vec4<f32>(0.0, 1.0, 0.0, 0.0), c1, s1, c2, s2, c3, s3);
+    let turn_z = 2.0 * turned(vec4<f32>(0.0, 0.0, 1.0, 0.0), c1, s1, c2, s2, c3, s3);
+    let pole = turned(vec4<f32>(0.0, 0.0, 0.0, 1.0), c1, s1, c2, s2, c3, s3);
+    let across = 2.0 * (px * turn_x + py * turn_y);
+    let flat2 = px * px + py * py;
     for (var i = 0; i < 44; i = i + 1) {
-        let p = vec3<f32>(px, py, t);
-        var s = lift(p);
-        s = vec4<f32>(c1 * s.x - s1 * s.w, s.y, s.z, s1 * s.x + c1 * s.w);
-        s = vec4<f32>(s.x, c2 * s.y - s2 * s.w, s.z, s2 * s.y + c2 * s.w);
-        s = vec4<f32>(s.x, s.y, c3 * s.z - s3 * s.w, s3 * s.z + c3 * s.w);
+        let r2 = flat2 + t * t;
+        let s = (across + t * turn_z + (r2 - 1.0) * pole) / (1.0 + r2);
         let f = fold(s);
         let de = seg4(f, EDGE_A, EDGE_B);
         let dv = length(f - VERTEX);
-        let r2 = dot(p, p);
         let conf = (1.0 + r2) * 0.5;
         let pxe = de * conf * px_per_unit;
         let pxv = dv * conf * px_per_unit;
-        let ge = exp(-pxe * pxe / 36.0);
-        let gv = exp(-pxv * pxv / 16.0);
-        let halo = exp(-pxe * pxe / 500.0);
-        if (ge > glow) {
-            glow = ge;
+        if (pxe * pxe < near_edge) {
+            near_edge = pxe * pxe;
             hue = f.y * 0.5 + f.z * 0.3 + u.time * 0.011;
         }
-        vglow = max(vglow, gv);
-        halo_acc = max(halo_acc, halo);
+        near_vertex = min(near_vertex, pxv * pxv);
         t = t + max(de * 0.5, 0.004);
         if (t > 2.6) { break; }
     }
+    let glow = exp(-near_edge / 36.0);
+    let vglow = exp(-near_vertex / 16.0);
+    let halo_acc = exp(-near_edge / 500.0);
 
     // beams in the cool accents, the eight vertices flaring hot
     var rgb = u.accents[0] * 0.06;

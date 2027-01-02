@@ -1,9 +1,12 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 const STEPS: [(u32, u32); 6] = [(640, 360), (960, 540), (1280, 720), (1600, 900), (1920, 1080), (2560, 1440)];
 const SLOW_SCENES: usize = 3;
 const FORGIVEN_AFTER: u32 = 2;
 const CLEAN_SCENES: u32 = 8;
+/// Above this step a scene has to keep the display's full rate; at it or below, half will do.
+const SHARP: usize = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
@@ -73,6 +76,8 @@ pub struct Resolution {
     slow: Vec<String>,
     kept: Option<PathBuf>,
     learned: String,
+    scene: String,
+    scenes: BTreeMap<String, (usize, usize)>,
     pinned: [Option<(u32, u32)>; 2],
 }
 
@@ -92,7 +97,7 @@ fn fit(display: (u32, u32), budget: (u32, u32)) -> (u32, u32) {
 impl Resolution {
     pub fn new(display: (u32, u32), tier: Tier, kept: Option<PathBuf>) -> Self {
         let learned = kept.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
-        let mut me = Self { display: (display.0.max(1), display.1.max(1)), tier, step: 0, ceiling: 0, clean: 0, slow: vec![], kept, learned, pinned: [None; 2] };
+        let mut me = Self { display: (display.0.max(1), display.1.max(1)), tier, step: 0, ceiling: 0, clean: 0, slow: vec![], kept, learned, scene: String::new(), scenes: BTreeMap::new(), pinned: [None; 2] };
         me.recall();
         me
     }
@@ -118,11 +123,21 @@ impl Resolution {
     fn recall(&mut self) {
         let top = self.top();
         let key = self.key();
-        let learned = self.learned.lines().find_map(|l| {
-            let mut words = l.split_whitespace();
-            (words.next()? == key).then_some(())?;
-            Some((words.next()?.parse::<usize>().ok()?, words.next()?.parse::<usize>().ok()?))
-        });
+        let mut display = None;
+        self.scenes.clear();
+        for line in self.learned.lines() {
+            let mut words = line.splitn(4, ' ');
+            if words.next() != Some(&key) {
+                continue;
+            }
+            let mut number = || words.next()?.parse::<usize>().ok();
+            let (Some(step), Some(ceiling)) = (number(), number()) else { continue };
+            match words.next() {
+                Some(scene) => _ = self.scenes.insert(scene.to_owned(), (step, ceiling)),
+                None => display = Some((step, ceiling)),
+            }
+        }
+        let learned = if self.by_scene() { self.scenes.get(&self.scene).copied() } else { display };
         let (step, ceiling) = learned.unwrap_or((self.tier.step(), top));
         self.ceiling = ceiling.min(top);
         self.step = step.min(self.ceiling);
@@ -132,13 +147,45 @@ impl Resolution {
 
     fn keep(&mut self) {
         let key = self.key();
-        let mut lines: Vec<&str> = self.learned.lines().filter(|l| l.split_whitespace().next() != Some(&key)).collect();
-        let line = format!("{key} {} {}", self.step, self.ceiling);
+        let scene = if self.by_scene() { Some(self.scene.as_str()) } else { None };
+        let mut lines: Vec<&str> = self
+            .learned
+            .lines()
+            .filter(|l| {
+                let mut words = l.splitn(4, ' ');
+                words.next() != Some(&key) || words.nth(2) != scene
+            })
+            .collect();
+        let line = match scene {
+            Some(scene) => format!("{key} {} {} {scene}", self.step, self.ceiling),
+            None => format!("{key} {} {}", self.step, self.ceiling),
+        };
         lines.push(&line);
         self.learned = lines.join("\n") + "\n";
         if let Some(file) = &self.kept {
             let _ = std::fs::write(file, &self.learned);
         }
+    }
+
+    /// A weak device draws each scene as sharp as that scene allows, so a heavy one never blurs the rest.
+    pub fn by_scene(&self) -> bool {
+        self.tier == Tier::Low && self.pinned[1].is_none()
+    }
+
+    /// The scene on air from now on; whether it is drawn at another size than the last.
+    pub fn enter(&mut self, name: &str) -> bool {
+        if !self.by_scene() || self.scene == name {
+            return false;
+        }
+        let was = self.step;
+        name.clone_into(&mut self.scene);
+        self.recall();
+        self.step != was
+    }
+
+    /// Whether the scene on air is drawn sharper than it may be at half the display's rate.
+    pub fn wants_full_rate(&self) -> bool {
+        self.by_scene() && self.step > SHARP
     }
 
     pub fn set_display(&mut self, display: (u32, u32)) -> bool {
@@ -163,10 +210,20 @@ impl Resolution {
     /// Lower the resolution once enough different scenes were too slow at it.
     pub fn slow_scene(&mut self, name: &str) -> bool {
         self.clean = 0;
+        if self.by_scene() {
+            return self.step_down();
+        }
         if !self.slow.iter().any(|n| n == name) {
             self.slow.push(name.to_owned());
         }
         if self.slow.len() < SLOW_SCENES || self.step == 0 || self.pinned[1].is_some() {
+            return false;
+        }
+        self.step_down()
+    }
+
+    fn step_down(&mut self) -> bool {
+        if self.step == 0 {
             return false;
         }
         self.step -= 1;
@@ -181,7 +238,8 @@ impl Resolution {
         if self.clean >= FORGIVEN_AFTER {
             self.slow.clear();
         }
-        if self.clean < CLEAN_SCENES || self.step >= self.ceiling || self.pinned[1].is_some() {
+        let enough = if self.by_scene() { 1 } else { CLEAN_SCENES };
+        if self.clean < enough || self.step >= self.ceiling || self.pinned[1].is_some() {
             return false;
         }
         self.step += 1;
@@ -279,5 +337,38 @@ mod tests {
         let again = Resolution::new((1920, 1080), Tier::Mid, Some(file.clone()));
         assert_eq!(again.plan().scene, (960, 540));
         let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn a_weak_device_learns_each_scene_by_itself() {
+        let mut r = Resolution::new((1920, 1080), Tier::Low, None);
+        r.enter("heavy");
+        assert!(r.slow_scene("heavy"));
+        assert_eq!(r.plan().scene, (640, 360));
+        assert!(!r.slow_scene("heavy"), "nothing lower to try");
+        assert!(!r.clean_scene(), "a step that was too slow is not tried again");
+        assert!(r.enter("light"));
+        assert_eq!(r.plan().scene, (960, 540));
+        assert!(!r.wants_full_rate());
+        assert!(r.clean_scene());
+        assert_eq!(r.plan().scene, (1280, 720));
+        assert!(r.wants_full_rate());
+        assert!(r.enter("heavy"));
+        let mut again = Resolution::new((1920, 1080), Tier::Low, None);
+        again.recall_from(r.learned().to_owned());
+        again.enter("light");
+        assert_eq!(again.plan().scene, (1280, 720));
+        again.enter("heavy");
+        assert_eq!(again.plan().scene, (640, 360));
+    }
+
+    #[test]
+    fn a_weak_device_forgets_the_one_size_it_once_kept_for_every_scene() {
+        let mut r = Resolution::new((1920, 1080), Tier::Low, None);
+        r.recall_from("1920x1080 0 0\n1920x1080 2 4 native/a scene with spaces\n".into());
+        r.enter("other");
+        assert_eq!(r.plan().scene, (960, 540));
+        r.enter("native/a scene with spaces");
+        assert_eq!(r.plan().scene, (1280, 720));
     }
 }

@@ -111,6 +111,9 @@ impl Surface for NativeSurface {
             }
         };
 
+        // Patched: a Mali-G52 says 0 for a software video encoder's surface.
+        let min_image_count = caps.min_image_count.max(1);
+
         // If image count is 0, the support number of images is unlimited.
         let max_image_count = if caps.max_image_count == 0 {
             !0
@@ -182,7 +185,7 @@ impl Surface for NativeSurface {
             // (presumably - we're actually setting the min image count which isn't necessarily the swap chain size)
             // Instead, we should use extensions when available to wait in present.
             // See https://github.com/gfx-rs/wgpu/issues/2869
-            maximum_frame_latency: (caps.min_image_count - 1)..=(max_image_count - 1), // Note this can't underflow since both `min_image_count` is at least one and we already patched `max_image_count`.
+            maximum_frame_latency: (min_image_count - 1)..=(max_image_count - 1), // Note this can't underflow since both `min_image_count` is at least one and we already patched `max_image_count`.
             current_extent,
             usage: conv::map_vk_image_usage(caps.supported_usage_flags),
             present_modes: raw_present_modes
