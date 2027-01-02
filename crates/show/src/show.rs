@@ -123,7 +123,9 @@ impl Stage {
             self.audio = audio;
             self.hub.update(|s| s.audio = audio.into());
         }
-        self.hub.publish_audio(&window.0, &window.1);
+        if heard.may_leave() {
+            self.hub.publish_audio(&window.0, &window.1);
+        }
         Some(window)
     }
 }
@@ -131,6 +133,8 @@ impl Stage {
 pub struct Show {
     blackout: bool,
     followed: Option<PathBuf>,
+    /// The height artwork fills of the picture, when the mapping decides it.
+    pub art_height: Option<f32>,
     link: Link,
     meter: Meter,
     meters: [f32; 3],
@@ -226,6 +230,7 @@ impl Show {
         let mut show = Self {
             blackout: false,
             followed: None,
+            art_height: None,
             link,
             meter: Meter::default(),
             meters: [0.0; 3],
@@ -538,6 +543,7 @@ impl Show {
     /// (strobe, broken, ...) is never lifted by the manager.
     pub fn set_skipped(&mut self, name: &str, hidden: bool) {
         self.stage.player.registry.set_skipped(name, hidden);
+        self.hub().hide_cut(name, hidden);
         // the pilot too, so RANDOM and AUTOPILOT leave a hidden cut alone now
         if hidden {
             self.pilot.skip_forever(name);
@@ -767,6 +773,9 @@ impl Show {
         }
         let mut look = state.look();
         look.viz = mix::effective_viz(self.blackout, state.viz_opacity);
+        if let Some(height) = self.art_height {
+            look.scale = render::art::Look::scale_for(height);
+        }
         comp.set_look(look);
     }
 
@@ -793,7 +802,10 @@ impl Show {
         self.resize(comp);
         let stats = comp.frame(&mut self.stage)?;
         self.gpu_ms = stats.gpu_ms;
-        let (wave, spectrum) = self.stage.player.picture.milkdrop().sound();
+        let (mut wave, spectrum) = self.stage.player.picture.milkdrop().sound();
+        if self.stage.audio == mix::Heard::Microphone.label() {
+            wave.fill(0.0);
+        }
         // the DEVICE deck on CLOCK, with no deck leading, publishes its
         // generator's reading instead of MilkDrop's silent test pulse, so the
         // cuts' energy and the pilot's context move with the clock

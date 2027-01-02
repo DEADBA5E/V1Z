@@ -299,6 +299,9 @@ public class MainActivity extends NativeActivity implements DisplayManager.Displ
     protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
         dmx.open();
+        if (intent.hasExtra(Scan.ASK)) {
+            Scan.start(this, intent.getIntExtra(Scan.ASK, Scan.PATTERNS));
+        }
     }
 
     @Override

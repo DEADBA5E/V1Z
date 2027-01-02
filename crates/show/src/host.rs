@@ -126,6 +126,8 @@ struct Stage {
     bound: (u32, u32),
     comp: Compositor,
     frame: wgpu::BindGroup,
+    mapping: crate::mapping::Mapping,
+    scan: crate::scan::Patterns,
     hud: huddraw::Hud,
     model: model::Builder,
     painter: Option<Painter>,
@@ -217,6 +219,11 @@ impl Stage {
         lights::restore(dir.join("lights"));
         lights::start_artnet(show.hub_arc(), dir.join("artnet"));
         source::restore(dir.join("source"));
+        if let Some(private) = files.skipped.parent() {
+            crate::spotify::start(show.hub_arc(), dir, private)?;
+        }
+        let mapping = crate::mapping::Mapping::new(&comp.gpu().device, dir);
+        let scan = crate::scan::Patterns::new(&comp.gpu().device);
         let presets = show.presets();
         let names = cuts::web_names(&files.root);
         // the manager's library: decisions and looks, kept in the app's own
@@ -249,6 +256,9 @@ impl Stage {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_nanos() as u64);
         show.hub().set_cuts(hud::bundled_cuts(seed));
+        for name in std::fs::read_to_string(&files.skipped).unwrap_or_default().lines() {
+            show.hub().hide_cut(name, true);
+        }
         let (pictures, previews) = std::sync::mpsc::channel();
         cuts::web_previews(pictures.clone(), files.root.clone());
         let _ = scenes::BUNDLED.set(files.root.join("native-pictures"));
@@ -265,6 +275,8 @@ impl Stage {
             bound: comp.size(),
             comp,
             frame,
+            mapping,
+            scan,
             hud,
             model: model::Builder::new(presets, names),
             painter: None,
@@ -778,13 +790,35 @@ impl Host {
             if let Some(screen) = &self.screen
                 && let Some(tex) = screen.frame(&gpu.device)
             {
-                stage.blit.draw(
-                    &gpu.device,
-                    &mut enc,
-                    &stage.frame,
-                    &tex.texture.create_view(&Default::default()),
-                    screen.config.format,
-                );
+                let (w, h) = (screen.config.width, screen.config.height);
+                match stage.mapping.tend(&gpu.device, w as f32 / h as f32) {
+                    Some(Ok(said)) => stage.show.hub().log("mapping", hud::Level::Info, said),
+                    Some(Err(e)) => stage.show.hub().log("mapping", hud::Level::Warn, format!("{e:#}")),
+                    None => {}
+                }
+                stage.show.art_height = stage.mapping.artwork();
+                let target = tex.texture.create_view(&Default::default());
+                let format = screen.config.format;
+                let scanning = stage.scan.draw(gpu, &mut enc, &target, format, (w, h));
+                if !scanning
+                    && stage.mapping.on()
+                    && let Some(picture) = stage.comp.output_texture()
+                {
+                    let track = stage.show.hub().read(|s| hudlayer::Track {
+                        artist: s.now.artist.clone(),
+                        title: s.now.title.clone(),
+                    });
+                    let sources = crate::mapping::Sources {
+                        track,
+                        picture,
+                        cover: stage.show.hub().followed(),
+                        meters: stage.show.meters(),
+                        colors: stage.comp.accents(),
+                    };
+                    stage.mapping.draw(gpu, &mut enc, &sources, &target, format, (w, h));
+                } else if !scanning {
+                    stage.blit.draw(&gpu.device, &mut enc, &stage.frame, &target, format);
+                }
                 presents.push(tex);
             }
             self.events.clear();

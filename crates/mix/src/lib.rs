@@ -61,6 +61,11 @@ pub enum Heard {
 }
 
 impl Heard {
+    /// Whether the sound itself may be sent to other devices: never a room's.
+    pub fn may_leave(self) -> bool {
+        self != Heard::Microphone
+    }
+
     /// The label published as `State::audio`.
     pub fn label(self) -> &'static str {
         match self {
@@ -106,6 +111,12 @@ pub fn resolve(source: Source, mic: bool, deck: bool) -> Heard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rooms_sound_stays_on_the_device() {
+        assert!(!Heard::Microphone.may_leave());
+        assert!(Heard::Deck.may_leave() && Heard::TestPulse.may_leave());
+    }
 
     #[test]
     fn blackout_dims_and_never_writes_the_level() {
