@@ -1,0 +1,11 @@
+{
+  "base": "9cbc7b57e1b5b31c55bac676589915191c30c668",
+  "commit": "5c860fdf432dab4315b133f2e61d88590babce7c",
+  "cost_usd": 0.128239,
+  "findings": [],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6",
+  "summary": "Replaces the BSD-only `mktemp -t prefix` calls in hive/build.sh and hive/sync.sh with explicit XXXXXX templates under TMPDIR, which both BSD and GNU mktemp accept, so the sync can run from Linux. From reading the scripts, the change is safe; I did not run them.",
+  "tree": "aca6cd1f780f4e10375a692bfa6cdad5f93bd308",
+  "version": 1
+}

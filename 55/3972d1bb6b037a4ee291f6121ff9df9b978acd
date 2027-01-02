@@ -1,0 +1,11 @@
+{
+  "base": "3bbff38d69b41384510fd12b59bccbf2cf5208e6",
+  "commit": "d53b189adacd30b2f02c025b62f730c532df4ae3",
+  "cost_usd": 0.1510858,
+  "findings": [],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6",
+  "summary": "Documentation only: HIVE.md now says to cut pull request branches from github/main and to cherry-pick a hive run's commits onto it before `god push`. It agrees with hive/sync.sh, hive/gate.sh and AGENTS.md, and is safe.",
+  "tree": "553972d1bb6b037a4ee291f6121ff9df9b978acd",
+  "version": 1
+}

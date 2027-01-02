@@ -1,0 +1,30 @@
+{
+  "base": "f3d2b5ba72334d36cc1f934179dc9d223e1c6f54",
+  "commit": "6493a7b409235a22b443e704ca75fe703a91d893",
+  "cost_usd": 0.40076419999999996,
+  "findings": [
+    {
+      "file": "hive/follow.sh",
+      "line": 19,
+      "message": "The commit is marked built whenever hive/build.sh exits 0, but build.sh also exits 0 without shipping: when asc.env is missing or empty, and when a tracked file in the clone is modified (it then runs only `ship.sh --check`). That main commit never reaches TestFlight, and every later run says \"already built\" even after the cause is fixed. Record the SHA only when the build shipped, or have follow.sh fail on a dirty tree or missing key.",
+      "severity": "blocking"
+    },
+    {
+      "file": "hive/follow.sh",
+      "line": 12,
+      "message": "Nothing locks the clone across the merge and the build; ship.sh's lockf covers only ship.sh. If the recurring task fires again during a long archive, or someone runs it by hand, this merge changes the sources while xcodebuild compiles them, so the upload can mix two commits under the first one's build number. Take a lock around the whole script, unless the hive's scheduler guarantees no overlap.",
+      "severity": "advice"
+    },
+    {
+      "file": "crates/scene/src/lib.rs",
+      "line": 3,
+      "message": "The crate doc still says the offline gate (`sh test.sh`) tests this crate, and crates/scene/Cargo.toml line 6 says \"tested by the offline gate\", but this commit deletes test.sh. Point both at `make check-rust`, which now runs these tests.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6",
+  "summary": "Replaces the hive's own copy of main, with its gate and sync, by hive/follow.sh, which fast-forwards a clone and builds main when it moves. The removed crate tests are still covered by CI's `make check-rust`, but follow.sh can record a commit as built when nothing was uploaded.",
+  "tree": "4649ee1503bf29bf8b4093167fc4f3a57b91387b",
+  "version": 1
+}

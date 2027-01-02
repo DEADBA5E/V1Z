@@ -1,0 +1,18 @@
+{
+  "base": "cf0fd3eccdf1c9c3e7ccb30b5040df50fd50002e",
+  "commit": "26b2f864b63e0a6184e0a0a9c5d09a1292ec0d37",
+  "cost_usd": 0.283178,
+  "findings": [
+    {
+      "file": "apple/ios/ship.sh",
+      "line": 36,
+      "message": "This only fixes Macs where rustup's proxies are in ~/.cargo/bin. With Homebrew's keg-only rustup, which build-rust.sh:11 supports via $brew/opt/rustup/bin, /opt/homebrew/bin still comes before that directory, so if Homebrew's rust is also installed its older cargo wins and the archive fails as before. Add /opt/homebrew/opt/rustup/bin ahead of /opt/homebrew/bin here too.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-opus-5-6",
+  "summary": "Puts ~/.cargo/bin ahead of Homebrew on ship.sh's PATH so the iPhone archive uses rustup's cargo, and documents the Mac build box's prerequisites. It is safe; one rustup install layout is still not covered. Reviewed by reading only, nothing was run.",
+  "tree": "492a74a5a84f128e546c7f2bd29d2f4ab0b73ef3",
+  "version": 1
+}
