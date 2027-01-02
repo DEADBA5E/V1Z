@@ -1,0 +1,60 @@
+{
+  "base": "737d7659c086ca027d36828ba63179e0a4cf611b",
+  "commit": "ac3790b60f2106a36fe7bcc5901bf975a7fb8815",
+  "cost_usd": 0.9657019999999998,
+  "findings": [
+    {
+      "file": "android/java/com/deadv1z/tv/Camera.java",
+      "line": 163,
+      "message": "close() calls stop(), which issues USBDEVFS_CONNECT, before releaseInterface(). While usbfs still holds the interfaces that ioctl returns EBUSY, and give_back discards the error. The kernel camera driver is never reattached, so after one scan the projector's own camera features stay broken until a replug or reboot. Release the interfaces first, then reconnect.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/show/src/spotify.rs",
+      "line": 171,
+      "message": "On Apple, files.dir and the parent of skipped.txt are the same folder (crates/apple/src/files.rs:47-52), so `pushed` and `kept` are one file. Every poll then deletes and rewrites the login, clears the access token and logs \"signed in\", so the app requests a new token about every 4 seconds. The Android fallback with no external storage has the same problem. Skip adopt when the paths match.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/show/src/spotify.rs",
+      "line": 171,
+      "message": "adopt deletes the pushed login before parsing it or saving the private copy. If the 2-second poll reads a half-written push, or keep() fails, the login is lost and the user must push it again. Parse and save first, then remove the pushed file.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/android/src/camera.rs",
+      "line": 144,
+      "message": "Any non-empty packet resets the silence timer, including the header-only packets UVC cameras send when idle and packets of frames that get dropped. If no whole picture ever completes, next() loops forever, leaving the scan pattern on the projector and `running` set until the app restarts. Time out on completed pictures, or add an overall deadline.",
+      "severity": "blocking"
+    },
+    {
+      "file": "android/scan.py",
+      "line": 39,
+      "message": "medianBlur runs while uncovered cells still hold 0, before fill(). A covered cell with five or more uncovered neighbours (a corner of the covered area or an isolated cell) gets camera position 0 but still counts as `have`, and fill() then spreads that value. This corrupts projector-view.png and map.npz around shadows and edges. Fill the holes before the median, or ignore uncovered cells.",
+      "severity": "blocking"
+    },
+    {
+      "file": "crates/show/src/show.rs",
+      "line": 546,
+      "message": "Hidden cuts are now retired in the hub, but clear_skipped (line 557) only clears the registry and the pilot. After the user clears the skipped list, cuts hidden earlier are still never dealt by the hub until a restart. Un-hide them in the hub there too, and add a test.",
+      "severity": "blocking"
+    },
+    {
+      "file": "android/scan.py",
+      "line": 9,
+      "message": "Camera.java saves `.WxH.yuv` files when the camera offers no JPEG, but scan.py only loads `pNN.jpg`. With such a camera the scan reports done, then the script crashes on a None image. Decode the raw format, or refuse non-JPEG cameras with a clear error.",
+      "severity": "advice"
+    },
+    {
+      "file": "ac3790b",
+      "line": 0,
+      "message": "The range combines room scanning with a USB video driver, projection mapping, Spotify sign-in and now-playing, hidden-cut persistence and a microphone privacy change in about 2,000 lines. Spotify, the cut fix and the microphone change are independent of mapping and would be easier to review and revert as separate changes.",
+      "severity": "advice"
+    }
+  ],
+  "reviewed": true,
+  "reviewer": "claude claude-haiku-5-5 claude-opus-5-6",
+  "summary": "Adds a USB-camera room scan, projection mapping from mapping.json, Spotify now-playing, and hidden-cut and microphone-audio fixes. It is not safe as is: the camera is never returned to its system driver after a scan, the Spotify login loops on Apple devices, and several scan and login edge cases fail.",
+  "tree": "4757b61d21ddeaa1a5e8affa87f0344df5ce8530",
+  "version": 1
+}
