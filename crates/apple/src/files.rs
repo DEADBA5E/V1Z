@@ -31,7 +31,7 @@ pub fn lay_out(bundle: &Path, state: &Path) -> anyhow::Result<Files> {
     let root = state.join("bundle");
     std::fs::create_dir_all(&root)?;
     drop_dead_links(&root)?;
-    for name in ["data", "presets", "presets.json", "textures"] {
+    for name in ["cut-sources", "data", "presets", "presets.json", "textures"] {
         relink(&bundle.join(name), &root.join(name)).with_context(|| format!("link {name}"))?;
     }
     for name in SHARED {

@@ -38,6 +38,7 @@ pub struct Player {
     resolution: Resolution,
     pace: Pace,
     loaded: Instant,
+    sized: Instant,
     drawn: Option<Instant>,
     abandoned: u32,
     struggled: bool,
@@ -53,6 +54,7 @@ impl Player {
             resolution,
             pace: Pace::new(Duration::from_secs_f64(1.0 / hz), now),
             loaded: now,
+            sized: now,
             drawn: None,
             abandoned: 0,
             struggled: false,
@@ -86,7 +88,7 @@ impl Player {
     /// Note a scene the caller has loaded into the picture itself.
     pub fn took(&mut self, name: &str, loaded: anyhow::Result<()>, native: bool) -> Result<(), Refused> {
         let now = Instant::now();
-        let easy = self.loaded.elapsed() >= CLEAN && !self.struggled && !self.pace.held();
+        let easy = self.sized.elapsed() >= CLEAN && !self.struggled && !self.pace.held();
         self.pace.restart(now);
         if let Err(why) = loaded {
             return Err(Refused { why, forever: self.gave_up() || native });
@@ -94,8 +96,10 @@ impl Player {
         if easy && self.resolution.clean_scene() {
             self.resize = true;
         }
+        self.resize |= self.resolution.enter(name);
         self.struggled = false;
         self.loaded = now;
+        self.sized = now;
         self.picture.set_reduced(self.registry.is_heavy(name));
         Ok(())
     }
@@ -158,7 +162,8 @@ impl Player {
             return Ok(None);
         }
         self.resize = false;
-        self.pace.restart(Instant::now());
+        self.sized = Instant::now();
+        self.pace.restart(self.sized);
         taken.map(|_| Some(plan))
     }
 
@@ -185,7 +190,11 @@ impl Player {
         if let (Some(stall), Some(name)) = (stall, self.playing()) {
             return Some(Trouble::Froze(name, stall));
         }
-        if !self.pace.too_slow(now) {
+        if !self.pace.too_slow(now) && !(self.pace.held() && self.resolution.wants_full_rate()) {
+            if self.resolution.by_scene() && !self.pace.held() && !self.struggled && now - self.sized >= CLEAN {
+                self.sized = now;
+                self.resize |= self.resolution.clean_scene();
+            }
             return None;
         }
         let (scene, verdict) = self.registry.slow()?;
@@ -245,6 +254,15 @@ mod tests {
         let picture = Picture::new(&gpu, setup).unwrap();
         let mut player = Player::new(Registry::new(scenes.to_vec(), &Tags::new(), &[], 1), picture, Resolution::new(size, Tier::Low, None), 60.0);
         let [a, b, gone, native] = &scenes;
+        let piece = pack::Piece { kind: pack::Kind::Preset, name: "deep/quiet one".into(), file: "presets/q.milk".into(), thumb: None };
+        let manifest = pack::Manifest { is: pack::TYPE.into(), id: "stage-test".into(), name: "T".into(), author: String::new(), version: 1, pieces: vec![piece] };
+        pack::shelf().open(&dir.join("packs"));
+        pack::shelf().add(&pack::build(manifest, &[("presets/q.milk", QUIET.as_bytes())]).unwrap(), "", "").unwrap();
+        let packed = |name: &str| Scene { name: name.into(), kind: Kind::Milkdrop(Default::default()) };
+        player.play(&packed("deep/quiet one"), 0.0).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("on-air.1.milk")).unwrap(), QUIET);
+        assert!(player.play(&packed("not held"), 0.0).is_err());
+        pack::shelf().remove("stage-test").unwrap();
         player.play(a, 0.0).unwrap();
         assert!(!player.play(gone, 0.0).unwrap_err().forever);
         assert!(player.play(native, 0.0).unwrap_err().forever);

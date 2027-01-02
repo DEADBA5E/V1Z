@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+#[derive(Clone)]
 pub struct Files {
     /// Where the app may write: its settings and what it learns.
     pub dir: PathBuf,

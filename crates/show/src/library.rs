@@ -44,6 +44,7 @@ struct Meta {
 /// The store: the files and the in-memory decisions, shared across the routes.
 pub struct Store {
     root: PathBuf,
+    presets: PathBuf,
     skipped: PathBuf,
     state_file: PathBuf,
     looks_file: PathBuf,
@@ -62,6 +63,66 @@ struct Inner {
     entries: Option<Vec<Entry>>,
 }
 
+/// Every piece's fixed facts, by kind then name.
+fn metas(root: &Path, presets: &Path, preset_names: Vec<String>, cut_names: Vec<String>) -> Vec<Meta> {
+    let mut meta = Vec::with_capacity(preset_names.len() + cut_names.len());
+    for name in preset_names {
+        let kind = if scene::is_native(&name) {
+            "scene"
+        } else {
+            "preset"
+        };
+        // a native scene's source is its .wgsl, when it has one (a kernel
+        // scene is compiled in and has none); a preset's is its .milk.
+        let source = match kind {
+            "scene" => scene::file(root, &name).filter(|p| p.exists()),
+            _ => Some(presets.join(&name)).filter(|p| p.exists()),
+        };
+        let thumb = crate::scenes::has(&name);
+        meta.push(Meta {
+            kind: kind.to_owned(),
+            name,
+            source,
+            thumb,
+        });
+    }
+    for name in cut_names {
+        let source = ["js", "ts"]
+            .iter()
+            .map(|ext| root.join("cuts").join(format!("{name}.{ext}")))
+            .find(|p| p.exists());
+        let thumb = packed("cut", &name) || root.join("cuts").join(format!("{name}.jpg")).exists();
+        meta.push(Meta {
+            kind: "cut".to_owned(),
+            name,
+            source,
+            thumb,
+        });
+    }
+    meta.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.name.cmp(&b.name)));
+    meta
+}
+
+/// A piece's source: a pack's, else the file this app holds.
+fn source_of(m: &Meta) -> Option<Vec<u8>> {
+    pack::Kind::parse(&m.kind)
+        .and_then(|kind| pack::shelf().source(kind, &m.name))
+        .or_else(|| std::fs::read(m.source.as_ref()?).ok())
+}
+
+/// A piece's rev. A pack's preset goes by its pack: there can be thousands, and
+/// the sync never compares a packed piece.
+fn rev_of(m: &Meta) -> String {
+    match pack::Kind::parse(&m.kind).filter(|k| *k == pack::Kind::Preset).and_then(|k| pack::shelf().owner(k, &m.name)) {
+        Some(pack) => pack.sha256[..12].to_owned(),
+        None => source_of(m).map(|bytes| library::rev(&bytes)).unwrap_or_default(),
+    }
+}
+
+fn packed(kind: &str, name: &str) -> bool {
+    pack::Kind::parse(kind).is_some_and(|kind| pack::shelf().has(kind, name))
+}
+
 impl Store {
     /// `preset_names` is the show's scenes and presets (full names, `native/`
     /// for a native scene); `cut_names` is V1Z's cuts. The rest are files.
@@ -76,41 +137,7 @@ impl Store {
         cut_names: Vec<String>,
         skip_tx: Option<std::sync::mpsc::Sender<(String, bool)>>,
     ) -> Self {
-        let mut meta = Vec::with_capacity(preset_names.len() + cut_names.len());
-        for name in preset_names {
-            let kind = if scene::is_native(&name) {
-                "scene"
-            } else {
-                "preset"
-            };
-            // a native scene's source is its .wgsl, when it has one (a kernel
-            // scene is compiled in and has none); a preset's is its .milk.
-            let source = match kind {
-                "scene" => scene::file(&root, &name).filter(|p| p.exists()),
-                _ => Some(presets.join(&name)).filter(|p| p.exists()),
-            };
-            let thumb = crate::scenes::has(&name);
-            meta.push(Meta {
-                kind: kind.to_owned(),
-                name,
-                source,
-                thumb,
-            });
-        }
-        for name in cut_names {
-            let source = ["js", "ts"]
-                .iter()
-                .map(|ext| root.join("cuts").join(format!("{name}.{ext}")))
-                .find(|p| p.exists());
-            let thumb = root.join("cuts").join(format!("{name}.jpg")).exists();
-            meta.push(Meta {
-                kind: "cut".to_owned(),
-                name,
-                source,
-                thumb,
-            });
-        }
-        meta.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.name.cmp(&b.name)));
+        let meta = metas(&root, &presets, preset_names, cut_names);
         let state = Pieces::parse(&std::fs::read_to_string(&state_file).unwrap_or_default());
         let skipped_set: BTreeSet<String> = std::fs::read_to_string(&skipped)
             .unwrap_or_default()
@@ -121,6 +148,7 @@ impl Store {
         let looks = Looks::parse(&std::fs::read_to_string(&looks_file).unwrap_or_default());
         Self {
             root,
+            presets,
             skipped,
             state_file,
             looks_file,
@@ -151,13 +179,8 @@ impl Store {
                     .map(|m| Entry {
                         kind: m.kind.to_owned(),
                         name: m.name.clone(),
-                        rev: m
-                            .source
-                            .as_ref()
-                            .and_then(|p| std::fs::read(p).ok())
-                            .map(|bytes| library::rev(&bytes))
-                            .unwrap_or_default(),
-                        source: m.source.is_some(),
+                        rev: rev_of(m),
+                        source: m.source.is_some() || packed(&m.kind, &m.name),
                         // asked now, not at the store's making: the picture
                         // folders are placed after it, and pictures arrive later
                         thumb: match m.kind.as_str() {
@@ -182,8 +205,15 @@ impl Store {
             .meta
             .iter()
             .find(|m| m.kind == kind && m.name == name)
-            .and_then(|m| m.source.as_ref())
-            .and_then(|p| std::fs::read(p).ok())
+            .and_then(source_of)
+    }
+
+    /// List these scenes, presets and cuts, as when a pack comes or goes.
+    pub fn relist(&self, preset_names: Vec<String>, cut_names: Vec<String>) {
+        let meta = metas(&self.root, &self.presets, preset_names, cut_names);
+        let mut inner = self.inner.lock().unwrap();
+        inner.meta = meta;
+        inner.entries = None;
     }
 
     /// Add a piece the sync downloaded, so it appears in the listing without
@@ -220,9 +250,19 @@ impl Store {
 
     fn thumb(&self, kind: &str, name: &str) -> Option<Vec<u8>> {
         match kind {
-            "cut" => std::fs::read(self.root.join("cuts").join(format!("{name}.jpg"))).ok(),
+            "cut" => crate::cuts::thumb(&self.root, name),
             _ => crate::scenes::jpeg(name),
         }
+    }
+
+    /// A cut's or scene's source and picture, to go in a pack.
+    pub fn for_pack(&self, kind: pack::Kind, name: &str) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+        let of = kind.as_str();
+        let shipped = || std::fs::read(self.root.join("cut-sources").join(format!("{name}.js"))).ok().filter(|_| of == "cut" && scene::is_safe(name));
+        if kind == pack::Kind::Palette {
+            return Some((pack::shelf().source(kind, name)?, None));
+        }
+        Some((self.source(of, name).or_else(shipped)?, self.thumb(of, name)))
     }
 
     /// The source bytes the sync reads, for upload.

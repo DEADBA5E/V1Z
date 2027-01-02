@@ -148,6 +148,8 @@ struct Stage {
     sync: sync::Sync,
     /// Events the sync thread sends the frame loop (pieces that appeared, ...).
     sync_events: std::sync::mpsc::Receiver<sync::Event>,
+    files: crate::Files,
+    pictures: std::sync::mpsc::Sender<scenes::Picture>,
     /// The bundle root, for re-reading the cut names after a download.
     root: std::path::PathBuf,
 }
@@ -248,9 +250,10 @@ impl Stage {
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_nanos() as u64);
-        show.hub().set_cuts(hud::bundled_cuts(seed));
+        show.hub().set_cuts(hud::cuts_with(pack::shelf().names(pack::Kind::Cut), seed));
         let (pictures, previews) = std::sync::mpsc::channel();
         cuts::web_previews(pictures.clone(), files.root.clone());
+        let stills = pictures.clone();
         let _ = scenes::BUNDLED.set(files.root.join("native-pictures"));
         let scenes = scenes::Scenes::new(
             &comp.gpu().device,
@@ -283,8 +286,23 @@ impl Stage {
             sync,
             sync_events,
             root: files.root.clone(),
+            files: files.clone(),
+            pictures: stills,
             tracker: Tracker::new(cues),
         })
+    }
+
+    /// The packs changed: every list of scenes and cuts is made again.
+    fn take_packs(&mut self) {
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
+        self.show.take_packs(&self.files, seed);
+        let (presets, cuts) = (self.show.presets(), crate::cuts::web_names(&self.root));
+        if let Some(store) = library::store() {
+            store.relist(presets.clone(), cuts.clone());
+        }
+        self.model.set_presets(presets);
+        self.model.set_cuts(cuts);
+        cuts::web_previews(self.pictures.clone(), self.root.clone());
     }
 
     /// The renderer's frame may be another texture after its size changed.
@@ -656,6 +674,9 @@ impl Host {
             }
             stage.model.set_presets(stage.show.presets());
             stage.model.set_cuts(crate::cuts::web_names(&stage.root));
+        }
+        if crate::packs::changed() {
+            stage.take_packs();
         }
         crate::mic::tend();
         stage.perf.mark("mic");

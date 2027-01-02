@@ -127,6 +127,8 @@ impl Remote {
             .route("/play/", get(|| async { html(PAGE) }))
             // the library: every scene and cut, to dig through
             .route("/dig", get(|| async { html(MANAGER) }))
+            .route("/dig/png", get(|| async { html(include_str!("../../trackweb/png.html")) }))
+            .route("/dig/trace.js", get(|| async { ([(axum::http::header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../trackweb/trace.js")) }))
             .route("/dig/", get(|| async { html(MANAGER) }))
             .route(
                 "/manager",
@@ -402,7 +404,8 @@ pub fn spawn(
     let app = remote
         .router()
         .merge(hud::router(hub, files))
-        .merge(crate::library::router());
+        .merge(crate::library::router())
+        .merge(crate::packs::router());
     std::thread::Builder::new()
         .name("hud-server".into())
         .spawn(move || {

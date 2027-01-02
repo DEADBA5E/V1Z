@@ -69,9 +69,9 @@ pub fn open(
     source: Option<&str>,
     format: wgpu::TextureFormat,
 ) -> anyhow::Result<Box<dyn Native>> {
-    if let Some(make) = kernel::find(name) {
+    let Some(source) = source else {
+        let make = kernel::find(name).ok_or_else(|| anyhow::anyhow!("no scene named {name:?}"))?;
         return make(device, format);
-    }
-    let source = source.ok_or_else(|| anyhow::anyhow!("no scene named {name:?}"))?;
+    };
     Ok(Box::new(Wgsl::compile(device, name, source, format)?))
 }

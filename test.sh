@@ -62,11 +62,27 @@ if [ -x "$HOME/.cargo/bin/cargo" ] && [ -x "$HOME/.cargo/bin/rustc" ]; then
   export PATH
 fi
 
+# On a TV, leaving V1Z quits it: left running it kept half the memory and a core
+# while another app was up. No test here runs Android, so the gate reads for it.
+if ! grep -A12 'void onStop' android/java/com/deadv1z/tv/MainActivity.java | grep -q finishAndRemoveTask; then
+  echo "MainActivity.onStop no longer quits V1Z on a TV" >&2
+  exit 1
+fi
+
+# The patched graphics library: without this a software video encoder's surface
+# panics with "min > max" and takes the show down. An update that drops the patch
+# builds and tests clean, so the gate reads for it too.
+if ! grep -q 'min_image_count.max(1)' third_party/wgpu-hal/src/vulkan/swapchain/native.rs; then
+  echo "third_party/wgpu-hal lost its swapchain patch (third_party/wgpu-hal.patch)" >&2
+  exit 1
+fi
+
 gate='set -e
 export CARGO_INCREMENTAL=0
 export CARGO_PROFILE_DEV_DEBUG=0
-PURE="autopilot dmx droid hud hudlayer mix prodjlink render scene scenes tracker whep"
+PURE="autopilot dmx droid hud hudlayer mix pack prodjlink render scene scenes tracker whep"
 cargo test $(for c in $PURE; do printf " -p %s" "$c"; done)
+if command -v node >/dev/null 2>&1; then node --test crates/trackweb/trace.test.mjs; else echo "gate: the PNG page is not judged here: no node"; fi
 (cd backend && go vet ./... && go test ./...)
 ENGINE="milkdrop show stage"
 # ! v1z is the desktop app: on linux it links ALSA, which a build box may lack.
@@ -78,7 +94,8 @@ fi
 deps=$(sh hive/engine-deps.sh)
 eval "$deps"
 export VKD3D_STATIC=1
-cargo test $(for c in $ENGINE; do printf " -p %s" "$c"; done) --lib --bins'
+cargo test $(for c in $ENGINE; do printf " -p %s" "$c"; done) --lib --bins
+cargo test -p milkdrop --test textures --test listen'
 
 # What the gate runs with: the host's own tools when it has them all, else the
 # missing ones from nix. flex and bison are only run the once the vkd3d source

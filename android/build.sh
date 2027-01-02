@@ -23,7 +23,7 @@ javac -nowarn --release 8 -cp "$platform" -d "$out/classes" "$repo"/android/java
 "$tools/d8" --release --min-api 28 --lib "$platform" --output "$out/apk" "$out"/classes/com/deadv1z/tv/*.class
 
 sh "$repo/android/bundle.sh" "$out/bundle"
-COPYFILE_DISABLE=1 tar -C "$out/bundle" --format pax -cf "$out/apk/assets/bundle.tar" cuts cuts.txt data native native-pictures presets presets.json textures
+COPYFILE_DISABLE=1 tar -C "$out/bundle" --format pax -cf "$out/apk/assets/bundle.tar" cuts cut-sources cuts.txt data native native-pictures presets presets.json textures
 (cd "$out/bundle" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256) | shasum -a 256 | cut -c1-16 >"$out/apk/assets/bundle.id"
 
 "$tools/aapt2" compile --dir "$repo/android/res" -o "$out/res.zip"

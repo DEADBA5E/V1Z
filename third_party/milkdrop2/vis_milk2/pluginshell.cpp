@@ -1622,6 +1622,14 @@ int CPluginShell::PluginRender(unsigned char *pWaveL, unsigned char *pWaveR)//, 
 	return true;
 }
 
+void CPluginShell::PluginListen(unsigned char *pWaveL, unsigned char *pWaveR)
+{
+	DoTime();
+	AnalyzeNewSound(pWaveL, pWaveR);
+	AlignWaves();
+	m_frame++;
+}
+
 void CPluginShell::PushWindowToJustBeforeDesktop(HWND h)
 {
 	// if our window isn't already at the bottom of the Z order,

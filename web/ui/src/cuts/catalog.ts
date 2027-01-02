@@ -22,14 +22,27 @@ export const cutThumb = (name: string) => pictures.get(name) ?? "";
 
 export const cutTitle = (name: string) => name.replace(/^(wol-r\d+-)?\d+-/, "").replaceAll("-", " ");
 
-export function loadCut(name: string): Promise<Cut> {
-  const load = loaders.get(name);
-  if (!load) return Promise.reject(new Error("no such cut"));
-  let cut = loaded.get(name);
+let packed: (name: string) => Promise<string | null> = async () => null;
+
+export const usePacks = (find: typeof packed) => {
+  packed = find;
+};
+
+const fromPack = (url: string, name: string) => async () => {
+  const [kit, file] = await Promise.all([Object.values(kits)[0]!(), import(/* @vite-ignore */ url) as Promise<SyncedFile | { default: Cut }>]);
+  return "open" in file.default ? file.default : synced(name, kit, file as SyncedFile);
+};
+
+export async function loadCut(name: string): Promise<Cut> {
+  const url = await packed(name).catch(() => null);
+  const load = url ? fromPack(url, name) : loaders.get(name);
+  if (!load) throw new Error("no such cut");
+  const key = url ?? name;
+  let cut = loaded.get(key);
   if (!cut) {
     cut = load();
-    loaded.set(name, cut);
-    cut.catch(() => loaded.delete(name));
+    loaded.set(key, cut);
+    cut.catch(() => loaded.delete(key));
   }
   return cut;
 }

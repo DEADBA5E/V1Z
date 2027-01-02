@@ -29,6 +29,12 @@ pub fn cycling(lane: Lane, autopilot: bool) -> bool {
     autopilot && CYCLE[lane as usize].load(Ordering::Relaxed)
 }
 
+/// The lanes that cycle after one is told to cycle or to stay.
+fn turned(mut cycling: [bool; 2], lane: Lane, on: bool) -> [bool; 2] {
+    cycling[lane as usize] = on;
+    cycling
+}
+
 const BLEND: f32 = 2.7;
 const MESH: u32 = 32;
 const SWITCH_SECONDS: f32 = 30.0;
@@ -154,10 +160,19 @@ pub fn resolution(files: &Files, gpu: &wgpu::AdapterInfo, display: (u32, u32)) -
     Resolution::new(display, Tier::of(gpu), Some(files.dir.join("resolution")))
 }
 
+fn pilot_of(files: &Files, registry: &Registry, seed: u64) -> droid::pilot::Pilot {
+    let mut pilot = droid::pilot::Pilot::from_file(&files.pilot, &registry.untagged(), &crate::cuts::web_names(&files.root), seed);
+    for name in std::fs::read_to_string(&files.skipped).unwrap_or_default().lines() {
+        pilot.skip_forever(name);
+    }
+    pilot
+}
+
 impl Show {
     pub fn new(comp: &Compositor, files: &Files, resolution: Resolution) -> anyhow::Result<Self> {
         let gpu = comp.gpu();
         let size = comp.scene_size();
+        let unread = crate::packs::open(&files.dir);
         let seed = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64;
         let tags = stage::tags(&std::fs::read(files.root.join("presets.json"))?)?;
         let skip = stage::SKIP.map(String::from);
@@ -196,17 +211,9 @@ impl Show {
             .milkdrop()
             .set_log(move |m| log.log("milkdrop", Level::Warn, m));
         let pilot_file = files.pilot.clone();
-        let mut pilot = droid::pilot::Pilot::from_file(
-            &pilot_file,
-            &registry.untagged(),
-            &crate::cuts::web_names(&files.root),
-            seed,
-        );
-        for name in std::fs::read_to_string(&files.skipped)
-            .unwrap_or_default()
-            .lines()
-        {
-            pilot.skip_forever(name);
+        let pilot = pilot_of(files, &registry, seed);
+        for pack in unread {
+            hub.log("packs", Level::Warn, pack);
         }
         hub.log(
             "deadsh0w",
@@ -515,6 +522,23 @@ impl Show {
         }
     }
 
+    /// Take up the scenes and cuts there are now that the packs changed.
+    pub fn take_packs(&mut self, files: &Files, seed: u64) {
+        let registry = &mut self.stage.player.registry;
+        registry.set_packed(stage::native::scan(&files.root), pack::shelf().names(pack::Kind::Preset));
+        let _ = self.pilot.save(&files.pilot);
+        self.pilot = pilot_of(files, &self.stage.player.registry, seed);
+        self.hub().set_cuts(hud::cuts_with(pack::shelf().names(pack::Kind::Cut), seed));
+        let palettes = crate::link::palettes();
+        self.palette = String::new();
+        self.hub().update(|s| {
+            if palettes.iter().all(|p| p.name != s.art_palette) {
+                s.art_palette = String::new();
+            }
+            s.palettes = palettes;
+        });
+    }
+
     /// Whether the stage is blacked out: V1Z (MilkDrop and art) dark, the cut
     /// untouched.
     pub fn blackout(&self) -> bool {
@@ -612,8 +636,7 @@ impl Show {
     /// lands when both stay; switching one lane leaves the other as it was.
     pub(crate) fn set_cycle(&mut self, lane: Lane, on: bool) {
         let flying = self.hub().read(|s| s.autopilot);
-        let mut now = [cycling(Lane::Scenes, flying), cycling(Lane::Cuts, flying)];
-        now[lane as usize] = on;
+        let now = turned([cycling(Lane::Scenes, flying), cycling(Lane::Cuts, flying)], lane, on);
         for (flag, on) in CYCLE.iter().zip(now) {
             flag.store(on, Ordering::Relaxed);
         }
@@ -826,5 +849,19 @@ impl Show {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grounded_pilot_cycles_nothing_and_one_lane_wakes_alone() {
+        assert!(!cycling(Lane::Scenes, false) && !cycling(Lane::Cuts, false));
+        let held = [false, false];
+        assert_eq!(turned(held, Lane::Scenes, true), [true, false]);
+        assert_eq!(turned(held, Lane::Cuts, true), [false, true]);
+        assert_eq!(turned([true, true], Lane::Scenes, false), [false, true]);
     }
 }

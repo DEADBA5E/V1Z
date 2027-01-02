@@ -17,7 +17,7 @@ pub mod webview;
 pub use files::Files;
 pub use art::ArtCache;
 pub use autopilot::{CUE_BLEND, Rotation, froze};
-pub use cuts::bundled as bundled_cuts;
+pub use cuts::{bundled as bundled_cuts, with as cuts_with};
 pub use hub::{CUT_OPACITY, Hub, LOG_LINES};
 pub use lead::{Lead, Tracker as LeadTracker};
 pub use listener::Listener;

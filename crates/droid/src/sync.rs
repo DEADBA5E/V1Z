@@ -406,6 +406,10 @@ pub trait Files {
     /// `dirty` where it differs from what the phone last agreed with the
     /// server (or, before a first sync, from the contract's default).
     fn manifest(&self) -> Manifest;
+    /// Whether a cut pack holds this piece, so it is the pack's and never synced alone.
+    fn packed(&self, _kind: &str, _name: &str) -> bool {
+        false
+    }
     fn source(&self, kind: &str, name: &str) -> Option<Vec<u8>>;
     fn thumb(&self, kind: &str, name: &str) -> Option<Vec<u8>>;
     /// Atomically write a source: temp file then rename, so a failure leaves
@@ -450,8 +454,11 @@ pub fn atomic_write(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
 /// every action in order. The first failure ends the pass; the next pass (on
 /// launch, on an inbox tick, or after a local change) retries.
 pub fn pass(files: &mut dyn Files, transport: &mut dyn Transport) -> Result<()> {
-    let phone = files.manifest();
-    let server = transport.library()?;
+    let mut phone = files.manifest();
+    let mut server = transport.library()?;
+    for side in [&mut phone, &mut server] {
+        side.pieces.retain(|p| !files.packed(&p.kind, &p.name));
+    }
     run(&phone, &server, files, transport)
 }
 
@@ -1087,9 +1094,13 @@ mod tests {
         base: Base,
         fail_write: bool,
         log: Vec<String>,
+        packed: Vec<String>,
     }
 
     impl Files for FakeFiles {
+        fn packed(&self, _kind: &str, name: &str) -> bool {
+            self.packed.iter().any(|p| p == name)
+        }
         fn manifest(&self) -> Manifest {
             Manifest {
                 pieces: self
@@ -1163,6 +1174,16 @@ mod tests {
             self.base.mark_agreed(kind, name, d);
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_packs_pieces_are_neither_downloaded_nor_uploaded() {
+        let piece = |name: &str| p("cut", name, "abc", true, true, PieceState::New, &[], None);
+        let mut server = FakeServer { pieces: vec![(piece("theirs"), b"1".to_vec(), b"jpg".to_vec())], ..Default::default() };
+        let mut files = FakeFiles { packed: vec!["theirs".into(), "ours".into()], pieces: vec![piece("ours")], ..Default::default() };
+        pass(&mut files, &mut server).unwrap();
+        assert!(files.source("cut", "theirs").is_none());
+        assert_eq!(server.pieces.len(), 1);
     }
 
     #[test]

@@ -139,7 +139,7 @@ impl Builder {
         mic: Mic,
         preset: &str,
         cut: &str,
-        controls: Vec<Control>,
+        controls: impl Into<Option<Vec<Control>>>,
         lights: bool,
     ) -> Arc<Model> {
         let mut snap = snap.clone();
@@ -344,7 +344,7 @@ impl Builder {
         &mut self,
         preset: &str,
         cut: &str,
-        controls: Vec<Control>,
+        controls: impl Into<Option<Vec<Control>>>,
         lights: bool,
     ) -> Arc<Model> {
         let m = Arc::make_mut(&mut self.model);
@@ -354,7 +354,7 @@ impl Builder {
         if m.cut != cut {
             m.cut = cut.to_owned();
         }
-        if m.controls != controls {
+        if let Some(controls) = controls.into().filter(|c| *c != m.controls) {
             m.controls = controls;
         }
         if m.lights != lights {

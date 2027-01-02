@@ -21,6 +21,7 @@ mod link;
 pub mod mic;
 mod model;
 mod net;
+mod packs;
 mod paint;
 mod perf;
 mod qr;
