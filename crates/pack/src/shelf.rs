@@ -179,17 +179,18 @@ mod tests {
         let shelf = Shelf::default();
         shelf.open(&dir);
         shelf.add(&pack("one", "x", "1"), "", "").unwrap();
-        let big = "x".repeat(300 << 10);
+        let big = "x".repeat(crate::MAX_SOURCE as usize + 1);
         let cut = |name: &str, more: &str| manifest("one", &format!(r#"{{"kind":"cut","name":"{name}","file":"a.js"{more}}}"#));
         for (bytes, why) in [
             (b"nope".to_vec(), "not a zip"),
             (zip(&[("a.js", "")]), "manifest.json"),
             (zip(&[("manifest.json", &cut("x", ""))]), "a.js is not in the pack"),
-            (zip(&[("manifest.json", &cut("x", "")), ("a.js", &big)]), "over 256 KB"),
+            (zip(&[("manifest.json", &cut("x", "")), ("a.js", &big)]), "over 2048 KB"),
             (zip(&[("manifest.json", &cut("../x", "")), ("a.js", "")]), "bad Cut name"),
             (zip(&[("manifest.json", &cut("x", r#","thumb":"a.js""#)), ("a.js", "1")]), "not a jpeg"),
             (zip(&[("manifest.json", &manifest("one", "").replace("\"format\":1", "\"format\":2"))]), "pack format 2"),
             (pack("../up", "x", ""), "bad pack id"),
+            (zip(&[("manifest.json", &cut("x", "").replace("\"cut\"", "\"palette\"")), ("a.js", r##"["#000000","#ff0000","#00ff00","blue"]"##)]), "bad color"),
         ] {
             let said = format!("{:#}", shelf.add(&bytes, "", "").unwrap_err());
             assert!(said.contains(why), "{said} should say {why}");

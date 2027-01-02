@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V1Z · PNG to cut</title>
+<style>
+  :root { color-scheme: dark; --teal: #549f96; --line: #242a35; --dim: #7d8594; }
+  body { margin: 0 auto; max-width: 1100px; padding: 16px; background: #07090c; color: #d6dae2; font: 15px/1.45 system-ui, sans-serif; }
+  header { display: flex; justify-content: space-between; align-items: baseline; }
+  h1 { font-size: 18px; color: var(--teal); margin: 0 0 12px; } a { color: var(--teal); }
+  #drop { display: block; border: 1px dashed var(--teal); border-radius: 8px; padding: 22px; text-align: center; cursor: pointer; }
+  #drop.over { background: #10201e; } #drop input { position: absolute; opacity: 0; width: 1px; }
+  #both { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin: 14px 0; }
+  figure { margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  canvas { width: 100%; display: block; border-radius: 4px; background: repeating-conic-gradient(#14181f 0 25%, #0d1016 0 50%) 0 0 / 24px 24px; }
+  figcaption { display: flex; justify-content: space-between; padding: 8px 2px; color: var(--dim); }
+  button { width: 100%; min-height: 44px; border: 1px solid #b4531f; border-radius: 6px; background: #45200f; color: #fff; font: inherit; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; } input[type=text] { min-height: 42px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #0d1016; color: inherit; font: inherit; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; } .row button { width: auto; padding: 0 16px; } input[type=color] { width: 52px; height: 42px; padding: 0; border: 0; background: none; }
+  section { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; } #said { color: #e07b3c; min-height: 1.5em; }
+</style>
+<header><h1>PNG TO CUT</h1><a href="/dig">back to DIG</a></header>
+<label id="drop"><input id="file" type="file" accept="image/png">Choose a PNG, or drop one here</label>
+<p id="said" role="status"></p>
+<div id="made" hidden>
+  <div class="row"><label>Name <input id="name" type="text" maxlength="48"></label><label><input id="follow" type="checkbox"> compiled takes the show's colors</label></div>
+  <div id="both">
+    <figure><canvas id="original" width="960" height="540"></canvas><figcaption><span>Original</span><span id="original-size"></span></figcaption><button id="use-original">USE ORIGINAL</button></figure>
+    <figure><canvas id="compiled" width="960" height="540"></canvas><figcaption><span>Compiled</span><span id="compiled-size"></span></figcaption><button id="use-compiled">USE COMPILED</button></figure>
+  </div>
+</div>
+<section><div class="row">Palette <span id="colors" class="row"><input type="color" value="#101018" aria-label="darkest"><input type="color" value="#e0403c" aria-label="first accent"><input type="color" value="#549f96" aria-label="second accent"><input type="color" value="#f4f0e6" aria-label="lightest"></span><input id="palette-name" type="text" maxlength="48" placeholder="name the palette"><button id="use-palette">SAVE PALETTE</button></div></section>
+<script type="module">
+  import { paletteOf, pictureCut, trace, tracedCut, workSize } from "/dig/trace.js";
+  const MOST = 2 << 20;
+  const $ = (id) => document.getElementById(id);
+  const kb = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
+  const say = (text) => { $("said").textContent = text; };
+  const sides = { compiled: {}, original: {} };
+  let shapes, again = 0;
+
+  async function show(side, source) {
+    const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    try {
+      const draw = (await import(url)).default.open($(side));
+      sides[side] = { draw, source };
+    } finally { URL.revokeObjectURL(url); }
+    const size = new Blob([source]).size;
+    $(`${side}-size`).textContent = kb(size) + (size > MOST ? " · over 2 MB" : "");
+    $(`use-${side}`).disabled = size > MOST;
+  }
+  const frame = (beat) => ({ beat, colors: [...$("colors").children].slice(1).map((i) => [1, 3, 5].map((at) => parseInt(i.value.slice(at, at + 2), 16) / 255)), grade: 0.72 });
+  function play(ms) {
+    for (const { draw } of Object.values(sides)) draw?.(frame(ms / 500));
+    requestAnimationFrame(play);
+  }
+  requestAnimationFrame(play);
+
+  async function take(file) {
+    if (!file) return;
+    const mine = ++again;
+    say("reading…");
+    $("made").hidden = true;
+    try {
+      const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+      if (String.fromCharCode(...head.slice(1, 4)) !== "PNG") throw new Error("that is not a PNG");
+      const dataUrl = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("could not read it")); r.readAsDataURL(file); });
+      const picture = new Image();
+      picture.src = dataUrl;
+      await picture.decode();
+      const { naturalHeight: height, naturalWidth: width } = picture;
+      const [w, h] = workSize(width, height);
+      const c = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true });
+      c.imageSmoothingQuality = "high";
+      c.drawImage(picture, 0, 0, w, h);
+      shapes = trace(c.getImageData(0, 0, w, h));
+      if (!shapes.layers.length) throw new Error("nothing to trace: the picture is see-through");
+      await show("original", pictureCut(dataUrl.replace(/^data:[^,]*,/, "data:image/png;base64,"), width, height));
+      await show("compiled", tracedCut(shapes, $("follow").checked));
+      if (mine !== again) return;
+      $("name").value = $("palette-name").value = file.name.replace(/\.png$/i, "");
+      paletteOf(shapes.layers.map((l) => l.rgb)).forEach((hex, i) => { $("colors").children[i].value = hex; });
+      $("made").hidden = false;
+      say(`${width}×${height}, ${kb(file.size)}. Compiled to ${shapes.layers.length} color${shapes.layers.length === 1 ? "" : "s"}.`);
+    } catch (e) { say(e.message || "could not read that PNG"); }
+  }
+  async function keep(body) {
+    say("saving…");
+    const r = await fetch("/api/packs/mine", { body: JSON.stringify(body), headers: { "content-type": "application/json" }, method: "POST" }).catch(() => null);
+    say(r ? ((await r.json().catch(() => null))?.said ?? `V1Z answered ${r.status}`) : "V1Z did not answer");
+  }
+  for (const side of ["original", "compiled"]) {
+    $(`use-${side}`).onclick = () => {
+      const still = Object.assign(document.createElement("canvas"), { height: 180, width: 320 });
+      const c = still.getContext("2d");
+      c.fillStyle = "#0b0d14";
+      c.fillRect(0, 0, 320, 180);
+      c.drawImage($(side), 0, 0, 320, 180);
+      keep({ kind: "cut", name: $("name").value, source: sides[side].source, still: still.toDataURL("image/jpeg", 0.85).split(",")[1] });
+    };
+  }
+  $("use-palette").onclick = () => keep({ kind: "palette", name: $("palette-name").value, source: JSON.stringify([...$("colors").children].map((i) => i.value)) });
+  $("follow").onchange = () => show("compiled", tracedCut(shapes, $("follow").checked));
+  $("file").onchange = () => take($("file").files[0]);
+  const drop = $("drop");
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); };
+</script>
+</html>

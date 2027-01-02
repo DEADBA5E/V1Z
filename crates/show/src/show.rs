@@ -523,6 +523,14 @@ impl Show {
         let _ = self.pilot.save(&files.pilot);
         self.pilot = pilot_of(files, &self.stage.player.registry, seed);
         self.hub().set_cuts(hud::cuts_with(pack::shelf().names(pack::Kind::Cut), seed));
+        let palettes = crate::link::palettes();
+        self.palette = String::new();
+        self.hub().update(|s| {
+            if palettes.iter().all(|p| p.name != s.art_palette) {
+                s.art_palette = String::new();
+            }
+            s.palettes = palettes;
+        });
     }
 
     /// Whether the stage is blacked out: V1Z (MilkDrop and art) dark, the cut

@@ -2,12 +2,13 @@
 //! deadstream account, and served to this screen and to a friend's V1Z.
 
 use crate::sync::{base_url, device, exchange};
-use anyhow::{bail, ensure};
+use anyhow::{Context, bail, ensure};
 use axum::extract::{Path as At, Query};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine;
 use pack::{Held, Kind, shelf};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -114,7 +115,7 @@ struct Make {
 fn make(Make { name, pieces }: Make, find: impl Fn(Kind, &str) -> Option<(Vec<u8>, Option<Vec<u8>>)>) -> anyhow::Result<Held> {
     let (name, id) = (name.trim(), id_of(&name));
     ensure!(!id.is_empty(), "name the pack first");
-    ensure!(!pieces.is_empty(), "pick a cut or a scene first");
+    ensure!(!pieces.is_empty(), "pick a cut, a scene or a palette first");
     let old = shelf().get(&id);
     ensure!(old.as_ref().is_none_or(|h| h.url.is_empty()), "a pack you added is called {id}; pick another name");
     let (mut listed, mut files) = (vec![], vec![]);
@@ -122,6 +123,7 @@ fn make(Make { name, pieces }: Make, find: impl Fn(Kind, &str) -> Option<(Vec<u8
         let (folder, ext) = match kind {
             Kind::Cut => ("cuts", "js"),
             Kind::Scene => ("scenes", "wgsl"),
+            Kind::Palette => ("palettes", "json"),
         };
         let Some((source, still)) = find(kind, &piece) else { bail!("{piece} has no source here to pack") };
         let stem = piece.rsplit('/').next().unwrap_or(&piece);
@@ -139,6 +141,45 @@ fn make(Make { name, pieces }: Make, find: impl Fn(Kind, &str) -> Option<(Vec<u8
     let held = shelf().add(&pack::build(manifest, &files)?, "", "")?;
     CHANGED.store(true, Ordering::Release);
     Ok(held)
+}
+
+/// Where the cuts and palettes made on the PNG page go, to play and to pick from.
+const MINE: &str = "my cuts";
+
+#[derive(serde::Deserialize)]
+struct Mine {
+    kind: Kind,
+    name: String,
+    source: String,
+    /// A jpeg, in base64.
+    #[serde(default)]
+    still: String,
+}
+
+fn keep_mine(new: Mine, find: impl Fn(Kind, &str) -> Option<(Vec<u8>, Option<Vec<u8>>)>) -> anyhow::Result<String> {
+    let name = id_of(&new.name);
+    ensure!(!name.is_empty(), "name it first");
+    ensure!(new.kind != Kind::Scene, "a picture makes a cut or a palette");
+    let held = shelf().get(&id_of(MINE));
+    let had: Vec<(Kind, String)> = held.iter().flat_map(|h| h.pack.manifest.pieces.iter().map(|p| (p.kind, p.name.clone()))).collect();
+    let this = (new.kind, name.clone());
+    ensure!(had.contains(&this) || find(new.kind, &name).is_none(), "there is already a {} called {name}", new.kind.as_str());
+    let still = if new.still.is_empty() { None } else { Some(base64::engine::general_purpose::STANDARD.decode(&new.still).context("the picture is not base64")?) };
+    let pieces = had.iter().filter(|p| **p != this).cloned().chain([this.clone()]).collect();
+    make(Make { name: MINE.into(), pieces }, |kind, piece| {
+        if (kind, piece) == (this.0, this.1.as_str()) {
+            return Some((new.source.clone().into_bytes(), still.clone()));
+        }
+        let pack = &held.as_ref()?.pack;
+        Some((pack.source(kind, piece)?, pack.thumb(kind, piece)))
+    })?;
+    Ok(format!("{name} is in {MINE}"))
+}
+
+/// The palettes the packs hold; the first pack with a name has it.
+pub fn palettes() -> Vec<(String, [u32; 4])> {
+    let names = shelf().names(Kind::Palette);
+    names.into_iter().filter_map(|n| Some((n.clone(), pack::palette(&shelf().source(Kind::Palette, &n)?).ok()?))).collect()
 }
 
 /// Put a pack held here in the signed-in account, for its other devices.
@@ -177,10 +218,11 @@ fn listing() -> Packs {
             let count = |kind| pack.manifest.pieces.iter().filter(|p| p.kind == kind).count() as u32;
             let m = &pack.manifest;
             let pieces = if url.is_empty() { m.pieces.iter().map(|p| (p.kind.as_str().to_owned(), p.name.clone())).collect() } else { vec![] };
-            ShelfPack { pieces, id: m.id.clone(), name: m.name.clone(), author: m.author.clone(), version: m.version, cuts: count(Kind::Cut), scenes: count(Kind::Scene), url }
+            ShelfPack { pieces, id: m.id.clone(), name: m.name.clone(), author: m.author.clone(), version: m.version, cuts: count(Kind::Cut), scenes: count(Kind::Scene), palettes: count(Kind::Palette), url }
         })
         .collect();
-    Packs { packs, signed_in: device().is_some() }
+    let palettes = palettes().into_iter().map(|(name, colors)| (name, colors.map(|c| format!("#{c:06x}")).to_vec())).collect();
+    Packs { packs, palettes, signed_in: device().is_some() }
 }
 
 async fn work(job: impl FnOnce() -> anyhow::Result<String> + Send + 'static) -> Response {
@@ -241,6 +283,16 @@ pub fn router() -> Router {
                     Ok(format!("made {} v{}", held.pack.manifest.name, held.pack.manifest.version))
                 })
             }),
+        )
+        .route(
+            "/api/packs/mine",
+            post(|Json(new): Json<Mine>| {
+                work(move || {
+                    let Some(store) = crate::library::store() else { bail!("V1Z is still starting") };
+                    keep_mine(new, |kind, name| store.for_pack(kind, name))
+                })
+            })
+            .layer(axum::extract::DefaultBodyLimit::max(4 << 20)),
         )
         .route(
             "/api/packs/account",
@@ -370,8 +422,34 @@ mod tests {
         assert_eq!(make(want("NYE the spot", &both[..1]), find).unwrap().pack.manifest.version, 2);
         assert_eq!(listing().packs[0].pieces, [("cut".to_owned(), "made-cut".to_owned())]);
         shelf().add(&zip("net", "1"), "http://a/net.zip", "").unwrap();
-        for (bad, why) in [(want("!", &both), "name the pack"), (want("x", &[]), "pick a cut"), (want("net", &both), "another name"), (want("x", &[(Kind::Cut, "gone")]), "no source")] {
+        for (bad, why) in [(want("!", &both), "name the pack"), (want("x", &[]), "pick a cut,"), (want("net", &both), "another name"), (want("x", &[(Kind::Cut, "gone")]), "no source")] {
             assert!(make(bad, find).unwrap_err().to_string().contains(why));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_picture_joins_my_cuts_and_goes_on_into_another_pack() {
+        let dir = std::env::temp_dir().join(format!("show-mine-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _one = ONE.lock().unwrap();
+        open(&dir);
+        let find = |kind, name: &str| (name == "rings").then(|| (b"own".to_vec(), None)).or_else(|| Some((shelf().source(kind, name)?, shelf().thumb(kind, name))));
+        let new = |kind, name: &str, source: &str, still: &str| Mine { kind, name: name.into(), source: source.into(), still: still.into() };
+        let colors = r##"["#000000","#112233","#445566","#ffffff"]"##;
+        assert_eq!(keep_mine(new(Kind::Cut, "My Logo.png", "1", "/9j/"), find).unwrap(), "my-logo-png is in my cuts");
+        keep_mine(new(Kind::Palette, "My Logo.png", colors, ""), find).unwrap();
+        keep_mine(new(Kind::Cut, "my logo png", "2", "/9j/"), find).unwrap();
+        assert_eq!(shelf().source(Kind::Cut, "my-logo-png").unwrap(), b"2");
+        assert_eq!(shelf().thumb(Kind::Cut, "my-logo-png").unwrap(), [0xff, 0xd8, 0xff]);
+        assert_eq!(palettes(), [("my-logo-png".to_owned(), [0, 0x11_2233, 0x44_5566, 0xff_ffff])]);
+        let both = vec![(Kind::Cut, "my-logo-png".to_owned()), (Kind::Palette, "my-logo-png".to_owned())];
+        make(Make { name: "friday".into(), pieces: both }, find).unwrap();
+        shelf().remove("my-cuts").unwrap();
+        assert_eq!((shelf().source(Kind::Cut, "my-logo-png").unwrap(), palettes().len()), (b"2".to_vec(), 1));
+        for (bad, why) in [(new(Kind::Cut, "rings", "1", ""), "already a cut"), (new(Kind::Palette, "x", "[]", ""), "palettes/x.json"), (new(Kind::Cut, "x", "1", "!"), "base64")] {
+            let said = format!("{:#}", keep_mine(bad, find).unwrap_err());
+            assert!(said.contains(why), "{said}");
         }
         std::fs::remove_dir_all(dir).unwrap();
     }

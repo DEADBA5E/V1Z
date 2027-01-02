@@ -571,6 +571,9 @@ impl ManagerApp {
                 manager::Intent::DownloadPack(id) => {
                     let _ = web_sys::window().map(|w| w.location().set_href(&format!("/packs/{id}.zip")));
                 }
+                manager::Intent::OpenPng => {
+                    let _ = web_sys::window().map(|w| w.location().set_href("/dig/png"));
+                }
                 manager::Intent::SavePack(id) => self.pack("POST", format!("/api/packs/{id}/save"), vec![]),
                 manager::Intent::RemovePack(id) => self.pack("DELETE", format!("/api/packs/{id}"), vec![]),
             }

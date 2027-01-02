@@ -142,6 +142,7 @@ pub struct ShelfPack {
     pub version: u32,
     pub cuts: u32,
     pub scenes: u32,
+    pub palettes: u32,
     /// Where it came from; empty when it was made here.
     pub url: String,
     /// What a pack made here holds, as kind and name, to change it.
@@ -162,6 +163,8 @@ pub struct AccountPack {
 #[serde(default)]
 pub struct Packs {
     pub packs: Vec<ShelfPack>,
+    /// The packs' palettes: a name and four colors.
+    pub palettes: Vec<(String, Vec<String>)>,
     pub signed_in: bool,
 }
 
@@ -208,6 +211,8 @@ pub enum Intent {
     RemovePack(String),
     SavePack(String),
     DownloadPack(String),
+    /// The page where a PNG becomes a cut.
+    OpenPng,
     MakePack { name: String, pieces: Vec<(String, String)> },
 }
 
@@ -396,7 +401,10 @@ impl Manager {
 
         let screen = match self.picked {
             Some(_) => {
-                let (rest, bar) = screen.split_top_bottom_at_y(screen.bottom() - TOUCH - GAP * 2.0);
+                let colors = if self.packs.palettes.is_empty() { 0.0 } else { TOUCH + GAP };
+                let (rest, bar) = screen.split_top_bottom_at_y(screen.bottom() - TOUCH - GAP * 2.0 - colors);
+                let (chips, bar) = bar.split_top_bottom_at_y(bar.top() + colors);
+                self.palettes_ui(ui, chips);
                 self.picking_ui(ui, bar, out);
                 rest
             }
@@ -822,6 +830,40 @@ impl Manager {
         self.set_tab(Tab::Cuts);
     }
 
+    /// The packs' palettes, to pick beside the cuts and scenes.
+    fn palettes_ui(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
+        let Some(picked) = &mut self.picked else { return };
+        if rect.height() < 1.0 {
+            return;
+        }
+        ui.painter().rect_filled(rect, 0.0, PANEL);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(GAP, GAP * 0.5))), |ui| {
+            egui::ScrollArea::horizontal().id_salt("manager-palettes").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for (name, colors) in &self.packs.palettes {
+                        let (rect, hit) = ui.allocate_exact_size(egui::vec2(132.0, TOUCH), egui::Sense::click());
+                        let this = ("palette".to_owned(), name.clone());
+                        if hit.clicked() {
+                            match picked.iter().position(|p| *p == this) {
+                                Some(at) => drop(picked.remove(at)),
+                                None => picked.push(this.clone()),
+                            }
+                        }
+                        let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+                        for (i, color) in colors.iter().enumerate() {
+                            let w = rect.width() / colors.len() as f32;
+                            let at = egui::Rect::from_min_size(rect.min + egui::vec2(w * i as f32, 0.0), egui::vec2(w, rect.height() * 0.5));
+                            p.rect_filled(at, 0.0, egui::Color32::from_hex(color).unwrap_or(DIM));
+                        }
+                        p.text(rect.left_bottom() + egui::vec2(6.0, -4.0), egui::Align2::LEFT_BOTTOM, name, egui::FontId::proportional(12.0), TEXT);
+                        let edge = if picked.contains(&this) { egui::Stroke::new(3.0, TEAL) } else { egui::Stroke::new(1.0, DIM) };
+                        p.rect_stroke(rect, 2.0, edge, egui::StrokeKind::Inside);
+                    }
+                });
+            });
+        });
+    }
+
     /// The bar under the shelves while a pack is being picked.
     fn picking_ui(&mut self, ui: &mut egui::Ui, bar: egui::Rect, out: &mut Vec<Intent>) {
         ui.painter().rect_filled(bar, 0.0, PANEL);
@@ -863,8 +905,12 @@ impl Manager {
                 }
                 ui.add_space(GAP);
                 let (row, _) = ui.allocate_exact_size(egui::vec2(w, TOUCH), egui::Sense::hover());
-                if button(ui, row, ("manager", "pack-new"), "MAKE A PACK", BtnLook::Plain, 13.0) {
+                let (new, png) = row.split_left_right_at_fraction(0.5);
+                if button(ui, new.with_max_x(new.right() - GAP * 0.5), ("manager", "pack-new"), "MAKE A PACK", BtnLook::Plain, 13.0) {
                     self.pick_for("", vec![]);
+                }
+                if button(ui, png.with_min_x(png.left() + GAP * 0.5), ("manager", "pack-png"), "PNG TO CUT", BtnLook::Plain, 13.0) {
+                    out.push(Intent::OpenPng);
                 }
                 ui.add_space(GAP);
                 if !self.said.is_empty() {
@@ -877,7 +923,8 @@ impl Manager {
                 }
                 for pack in self.packs.packs.clone() {
                     let by = if pack.author.is_empty() { String::new() } else { format!(" · {}", pack.author) };
-                    let about = format!("v{}{by} · {} cuts · {} scenes", pack.version, pack.cuts, pack.scenes);
+                    let of = |n: u32, what: &str| if n == 0 { String::new() } else { format!(" · {n} {what}{}", if n == 1 { "" } else { "s" }) };
+                    let about = format!("v{}{by}{}{}{}", pack.version, of(pack.cuts, "cut"), of(pack.scenes, "scene"), of(pack.palettes, "palette"));
                     let sure = self.removing.as_deref() == Some(&pack.id);
                     let remove = if sure { "SURE?" } else { "REMOVE" };
                     let mut buttons = vec![(if pack.url.is_empty() { "CHANGE" } else { "REFRESH" }, BtnLook::Plain), ("DOWNLOAD", BtnLook::Plain)];

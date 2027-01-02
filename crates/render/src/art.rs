@@ -13,10 +13,29 @@ pub const PALETTES: [(&str, [u32; 4]); 6] = [
     ("mono", [0x0b0b0f, 0x5a5a66, 0xb4b4c0, 0xffffff]),
 ];
 
+/// The palettes the packs add; one wins over a built-in of its name.
+static ADDED: std::sync::RwLock<Vec<(String, [u32; 4])>> = std::sync::RwLock::new(vec![]);
+
+pub fn add_palettes(palettes: Vec<(String, [u32; 4])>) {
+    *ADDED.write().unwrap() = palettes;
+}
+
+/// Every palette there is, by name.
+pub fn palettes() -> Vec<(String, [u32; 4])> {
+    let added = ADDED.read().unwrap().clone();
+    let own = PALETTES.iter().filter(|(n, _)| added.iter().all(|(a, _)| a != n)).map(|(n, c)| ((*n).to_owned(), *c));
+    own.chain(added.iter().cloned()).collect()
+}
+
+fn stops(name: &str) -> Option<[u32; 4]> {
+    let added = ADDED.read().unwrap().iter().find(|(n, _)| n == name).map(|(_, c)| *c);
+    added.or_else(|| PALETTES.iter().find(|(n, _)| *n == name).map(|(_, c)| *c))
+}
+
 /// The three accents of the palette of this name, which a native scene is
 /// colored with.
 pub fn scene_accents(palette: &str) -> [[f32; 3]; 3] {
-    let (_, stops) = PALETTES.iter().find(|(name, _)| *name == palette).unwrap_or(&PALETTES[0]);
+    let stops = stops(palette).unwrap_or(PALETTES[0].1);
     let rgb = |hex: u32| [16, 8, 0].map(|shift| ((hex >> shift) & 0xff) as f32 / 255.0);
     [rgb(stops[1]), rgb(stops[2]), rgb(stops[3])]
 }
@@ -26,8 +45,7 @@ fn rgb(hex: u32) -> Color {
 }
 
 pub fn named_palette(name: &str) -> Option<Palette> {
-    let (_, stops) = PALETTES.iter().find(|(n, _)| *n == name)?;
-    let stops = stops.map(rgb);
+    let stops = stops(name)?.map(rgb);
     let mut out = [[0.0; 3]; 9];
     for (i, o) in out.iter_mut().enumerate() {
         let t = i as f32 / 8.0 * 3.0;
@@ -884,6 +902,16 @@ impl ArtLayer {
 #[cfg(test)]
 mod palette_tests {
     use super::*;
+
+    #[test]
+    fn a_packs_palette_is_named_like_the_rest() {
+        add_palettes(vec![("brand".into(), [0, 0xff0000, 0x00ff00, 0x0000ff])]);
+        assert_eq!(scene_accents("brand"), [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        assert!(named_palette("brand").is_some());
+        assert_eq!(palettes().len(), PALETTES.len() + 1);
+        add_palettes(vec![]);
+        assert!(named_palette("brand").is_none());
+    }
 
     #[test]
     fn named_palettes() {

@@ -252,6 +252,9 @@ impl Store {
     pub fn for_pack(&self, kind: pack::Kind, name: &str) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
         let of = kind.as_str();
         let shipped = || std::fs::read(self.root.join("cut-sources").join(format!("{name}.js"))).ok().filter(|_| of == "cut" && scene::is_safe(name));
+        if kind == pack::Kind::Palette {
+            return Some((pack::shelf().source(kind, name)?, None));
+        }
         Some((self.source(of, name).or_else(shipped)?, self.thumb(of, name)))
     }
 

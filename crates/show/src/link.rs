@@ -47,13 +47,7 @@ impl Link {
             lights_on: true,
             lights_level: 1.0,
             qr: Some(true),
-            palettes: render::art::PALETTES
-                .iter()
-                .map(|(name, stops)| hud::protocol::Palette {
-                    name: (*name).into(),
-                    colors: stops.iter().map(|c| format!("#{c:06x}")).collect(),
-                })
-                .collect(),
+            palettes: palettes(),
             ..Default::default()
         });
         hub.art().set_dir(files.root.with_file_name("art"));
@@ -357,4 +351,10 @@ fn cover(
         Some(bytes)
     })?;
     Some(render::art::decode(&bytes, &Path::new("now").join(key)))
+}
+
+/// Every palette there is, the packs' too, as the pages list them.
+pub fn palettes() -> Vec<hud::protocol::Palette> {
+    render::art::add_palettes(crate::packs::palettes());
+    render::art::palettes().into_iter().map(|(name, stops)| hud::protocol::Palette { name, colors: stops.iter().map(|c| format!("#{c:06x}")).collect() }).collect()
 }

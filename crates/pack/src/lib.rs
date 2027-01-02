@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 pub const FORMAT: u32 = 1;
 pub const MAX_PACK: usize = 64 << 20;
 const MAX_MANIFEST: u64 = 1 << 20;
-const MAX_SOURCE: u64 = 256 << 10;
+/// Room for a cut with a picture inside it.
+pub const MAX_SOURCE: u64 = 2 << 20;
 const MAX_THUMB: u64 = 512 << 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -22,6 +23,7 @@ const MAX_THUMB: u64 = 512 << 10;
 pub enum Kind {
     Cut,
     Scene,
+    Palette,
 }
 
 impl Kind {
@@ -29,6 +31,7 @@ impl Kind {
         match kind {
             "cut" => Some(Self::Cut),
             "scene" => Some(Self::Scene),
+            "palette" => Some(Self::Palette),
             _ => None,
         }
     }
@@ -37,13 +40,14 @@ impl Kind {
         match self {
             Self::Cut => "cut",
             Self::Scene => "scene",
+            Self::Palette => "palette",
         }
     }
 
     fn names(self, name: &str) -> bool {
         scene::is_safe(name)
             && match self {
-                Self::Cut => !name.contains('/'),
+                Self::Cut | Self::Palette => !name.contains('/'),
                 Self::Scene => name.starts_with("native/"),
             }
     }
@@ -68,6 +72,17 @@ pub struct Manifest {
     #[serde(default)]
     pub version: u32,
     pub pieces: Vec<Piece>,
+}
+
+/// A palette's four colors, darkest first, as its file lists them: `["#3a0a4f", ...]`.
+pub fn palette(source: &[u8]) -> anyhow::Result<[u32; 4]> {
+    let colors: [String; 4] = serde_json::from_slice(source).context("a palette is four colors")?;
+    let mut out = [0; 4];
+    for (to, hex) in out.iter_mut().zip(&colors) {
+        let digits = hex.strip_prefix('#').filter(|d| d.len() == 6 && d.bytes().all(|b| b.is_ascii_hexdigit()));
+        *to = digits.and_then(|d| u32::from_str_radix(d, 16).ok()).with_context(|| format!("bad color {hex:?}"))?;
+    }
+    Ok(out)
 }
 
 pub fn sha256(bytes: &[u8]) -> String {
@@ -96,8 +111,12 @@ pub fn check(bytes: &[u8]) -> anyhow::Result<Manifest> {
     for piece in &manifest.pieces {
         ensure!(piece.kind.names(&piece.name), "bad {:?} name {:?}", piece.kind, piece.name);
         ensure!(seen.insert((piece.kind, &piece.name)), "{} is listed twice", piece.name);
-        if std::str::from_utf8(&read(&mut zip, &piece.file, MAX_SOURCE)?).is_err() {
+        let source = read(&mut zip, &piece.file, MAX_SOURCE)?;
+        if std::str::from_utf8(&source).is_err() {
             bail!("{} is not text", piece.file);
+        }
+        if piece.kind == Kind::Palette {
+            palette(&source).with_context(|| piece.file.clone())?;
         }
         if let Some(thumb) = &piece.thumb {
             ensure!(read(&mut zip, thumb, MAX_THUMB)?.starts_with(&[0xff, 0xd8, 0xff]), "{thumb} is not a jpeg");
