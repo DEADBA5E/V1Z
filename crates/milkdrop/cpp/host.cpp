@@ -145,14 +145,29 @@ int md_load(void *gpu, const char *preset, float blendSeconds) {
     return reportErrors() ? 65 : 0;
 }
 
+struct Window {
+    unsigned char l[AudioSource::windowSize], r[AudioSource::windowSize];
+    Window(double now, const unsigned char *&left, const unsigned char *&right) {
+        if (left)
+            return;
+        fixture.window(std::llround(now * AudioSource::sampleRate), l, r);
+        left = l;
+        right = r;
+    }
+};
+
+void md_listen(double now, const unsigned char *left, const unsigned char *right) {
+    Window fallback(now, left, right);
+    md3_set_clock(now);
+    g_plugin.PluginListen(const_cast<unsigned char *>(left), const_cast<unsigned char *>(right));
+    g_plugin.DoCustomSoundAnalysis();
+    for (int i = 0; i < 3; i++)
+        levels[i] = g_plugin.mysound.imm_rel[i];
+}
+
 int md_frame(void *gpu, double now, const unsigned char *left, const unsigned char *right) {
     bridge_set_context(gpu);
-    unsigned char fl[AudioSource::windowSize], fr[AudioSource::windowSize];
-    if (!left) {
-        fixture.window(std::llround(now * AudioSource::sampleRate), fl, fr);
-        left = fl;
-        right = fr;
-    }
+    Window fallback(now, left, right);
     md3_set_clock(now);
     if (!g_plugin.PluginRender(const_cast<unsigned char *>(left), const_cast<unsigned char *>(right)))
         return 70;

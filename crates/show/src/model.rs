@@ -5,13 +5,18 @@
 
 use droid::model::Builder as Core;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tracker::Model;
 
-pub struct Builder(Core);
+const CONTROLS_EVERY: Duration = Duration::from_millis(100);
+
+type Shown = (String, String, bool, usize);
+
+pub struct Builder(Core, Option<(Instant, Shown)>);
 
 impl Builder {
     pub fn new(presets: Vec<String>, cuts: Vec<String>) -> Self {
-        Builder(Core::new(presets, cuts))
+        Builder(Core::new(presets, cuts), None)
     }
 
     /// A cut's or scene's picture has arrived: keep it for the tracker to
@@ -49,6 +54,23 @@ impl Builder {
         self.0.shown()
     }
 
+    /// The drawer's controls name every cut, too much to list each frame.
+    fn stale(&mut self, state: &hud::State, blackout: bool, skipped: usize) -> bool {
+        let now = Instant::now();
+        if let Some((at, (preset, cut, was_black, were_skipped))) = &self.1
+            && now - *at < CONTROLS_EVERY
+            && *preset == state.preset
+            && *cut == state.cut
+            && *was_black == blackout
+            && *were_skipped == skipped
+        {
+            return false;
+        }
+        let shown = (state.preset.clone(), state.cut.clone(), blackout, skipped);
+        self.1 = Some((now, shown));
+        true
+    }
+
     pub fn build(
         &mut self,
         state: &hud::State,
@@ -57,7 +79,9 @@ impl Builder {
         skipped: usize,
     ) -> Arc<Model> {
         let snap = decks.map(|d| d.snapshot()).unwrap_or_default();
-        let controls = crate::controls::list(state, &self.0.cuts(), blackout, skipped);
+        let controls = self.stale(state, blackout, skipped).then(|| {
+            crate::controls::list(state, &self.0.cuts(), blackout, skipped)
+        });
         let lights = crate::lights::lane_on(state);
         let now = crate::mic::now_ms();
         self.0.set_battery(crate::battery::read());

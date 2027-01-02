@@ -21,6 +21,7 @@ unsafe extern "C" {
     fn md_start(gpu: *mut c_void, root: *const c_char, preset_dir: *const c_char, w: c_int, h: c_int, seed: u32, fixed_fps: f64, patience: f64, mesh: c_int) -> c_int;
     fn md_load(gpu: *mut c_void, preset: *const c_char, blend: f32) -> c_int;
     fn md_frame(gpu: *mut c_void, now: f64, left: *const u8, right: *const u8) -> c_int;
+    fn md_listen(now: f64, left: *const u8, right: *const u8);
     fn md_backbuffer(gpu: *mut c_void) -> u32;
     fn md_loading() -> c_int;
     fn md_resize(gpu: *mut c_void, w: c_int, h: c_int) -> c_int;
@@ -133,6 +134,14 @@ fn cstr(p: &Path) -> anyhow::Result<CString> {
     Ok(CString::new(p.to_str().context("path is not UTF-8")?)?)
 }
 
+fn window(audio: Option<(&[u8], &[u8])>) -> (*const u8, *const u8) {
+    let n = window_size();
+    match audio {
+        Some((l, r)) if l.len() >= n && r.len() >= n => (l.as_ptr(), r.as_ptr()),
+        _ => (std::ptr::null(), std::ptr::null()),
+    }
+}
+
 pub fn window_size() -> usize {
     unsafe { md_window_size() as usize }
 }
@@ -188,17 +197,19 @@ impl Milkdrop {
     }
 
     pub fn frame(&mut self, now: f64, audio: Option<(&[u8], &[u8])>) -> anyhow::Result<()> {
-        let n = window_size();
-        let (l, r) = match audio {
-            Some((l, r)) if l.len() >= n && r.len() >= n => (l.as_ptr(), r.as_ptr()),
-            _ => (std::ptr::null(), std::ptr::null()),
-        };
+        let (l, r) = window(audio);
         let p = self.ptr();
         let rc = unsafe { md_frame(p, now, l, r) };
         if rc == 70 {
             bail!("MilkDrop render failed");
         }
         Ok(())
+    }
+
+    /// Analyse the sound and draw nothing.
+    pub fn listen(&mut self, now: f64, audio: Option<(&[u8], &[u8])>) {
+        let (l, r) = window(audio);
+        unsafe { md_listen(now, l, r) };
     }
 
     pub fn loading(&self) -> bool {

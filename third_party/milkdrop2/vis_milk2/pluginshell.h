@@ -260,6 +260,7 @@ public:
     int  PluginPreInitialize(HWND hWinampWnd, HINSTANCE hWinampInstance);    
     int  PluginInitialize();                                                
     int  PluginRender(unsigned char *pWaveL, unsigned char *pWaveR);
+    void PluginListen(unsigned char *pWaveL, unsigned char *pWaveR);
     void PluginQuit();
 
     float m_fixed_frame_time;

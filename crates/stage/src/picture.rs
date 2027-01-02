@@ -9,6 +9,7 @@ use web_time::{Duration, Instant};
 pub const QUIET: &str = "[preset00]\nfDecay=0.000\nnWaveMode=0\nfWaveAlpha=0.000\nbAdditiveWaves=0\nbMaximizeWaveColor=0\nfWarpAnimSpeed=0.000\nwarp=0.000\nzoom=1.000\nrot=0.000\nob_size=0.000\nib_size=0.000\nnMotionVectorsX=0.000\nnMotionVectorsY=0.000\nmv_a=0.000\n";
 const REDUCED: f32 = 2.0 / 3.0;
 const UNSEEN: f32 = 0.1;
+const BEFORE_RESTING: u32 = 30;
 const NYQUIST: f32 = 22050.0;
 
 pub struct Setup {
@@ -61,6 +62,7 @@ pub struct Picture {
     root: PathBuf,
     quiet: PathBuf,
     quieted: bool,
+    unseen_frames: u32,
     reduced: bool,
     small: Option<Small>,
     size: (u32, u32),
@@ -90,6 +92,7 @@ impl Picture {
             root,
             quiet,
             quieted: false,
+            unseen_frames: 0,
             reduced: false,
             small: None,
             size,
@@ -137,6 +140,16 @@ impl Picture {
         self.native.is_some()
     }
 
+    /// MilkDrop is under a native scene and its quiet preset has settled: it only has to hear.
+    fn resting(&mut self) -> bool {
+        if self.native.is_none() || !self.quieted || self.md.loading() {
+            self.unseen_frames = 0;
+            return false;
+        }
+        self.unseen_frames = self.unseen_frames.saturating_add(1);
+        self.unseen_frames > BEFORE_RESTING
+    }
+
     pub fn set_reduced(&mut self, reduced: bool) {
         self.reduced = reduced;
         self.rescale();
@@ -168,7 +181,12 @@ impl Picture {
 
     pub fn frame(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, info: &render::FrameInfo, heard: &Heard<'_>) -> anyhow::Result<()> {
         let began = Instant::now();
-        let stepped = self.md.frame(info.time, heard.audio);
+        let stepped = if self.resting() {
+            self.md.listen(info.time, heard.audio);
+            Ok(())
+        } else {
+            self.md.frame(info.time, heard.audio)
+        };
         let drawn = Instant::now();
         let ms = |d: Duration| d.as_secs_f32() * 1000.0;
         self.cost = [ms(drawn - began), 0.0];
